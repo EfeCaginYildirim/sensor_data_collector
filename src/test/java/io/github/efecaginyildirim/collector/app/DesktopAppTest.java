@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -80,6 +81,41 @@ class DesktopAppTest {
         }
         window.close();
         assertEquals(0, app.get(20, TimeUnit.SECONDS), "closing twice is harmless");
+    }
+
+    @Test
+    void theDatabaseOpensWhileTheWindowDoes() throws Exception {
+        Path database = dir.resolve("data/demo.mv.db");
+        CompletableFuture<Boolean> ready = new CompletableFuture<>();
+        launch(app(Optional.of(h -> {
+            for (int i = 0; i < 500 && !Files.exists(database); i++) {
+                pause();
+            }
+            ready.complete(Files.exists(database));
+            return window.open(h);
+        })));
+
+        assertTrue(ready.get(20, TimeUnit.SECONDS), "the start is quicker if neither waits for the other");
+        assertEquals(303, get(window.awaitPage()).statusCode());
+    }
+
+    @Test
+    void aWindowThatCannotOpenLeavesTheDataFolderFree() throws Exception {
+        CompletableFuture<Integer> app = launch(app(Optional.of(h -> {
+            throw new IllegalStateException("no web view");
+        })));
+
+        ExecutionException e = assertThrows(ExecutionException.class, () -> app.get(20, TimeUnit.SECONDS));
+
+        assertEquals("no web view", e.getCause().getMessage());
+        assertInstanceOf(SingleInstance.Acquired.class, SingleInstance.acquire(dir));
+        Path database = dir.resolve("data/demo.mv.db");
+        if (Files.exists(database)) {
+            try (FileChannel file = FileChannel.open(database, StandardOpenOption.WRITE)) {
+                assertNotNull(file.tryLock(), "the database is closed");
+            }
+        }
+        apps.clear();
     }
 
     @Test
@@ -286,6 +322,14 @@ class DesktopAppTest {
     }
 
     // ─── helpers ─────────────────────────────────────────────────────────────────
+
+    private static void pause() {
+        try {
+            Thread.sleep(10);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
 
     private static void awaitQuietly(CountDownLatch latch) {
         try {

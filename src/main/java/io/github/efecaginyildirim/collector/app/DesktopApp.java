@@ -157,10 +157,11 @@ final class DesktopApp {
     // ─── The two ways to show the UI ─────────────────────────────────────────────
 
     private int runInWindow(WindowToolkit windows, Backend backend) {
+        // the window and the database take about as long to open, so neither waits for the other
+        Thread.ofPlatform().name("prepare").start(backend::prepare);
         AppWindow window = windows.open(backend);
         endWith(window::close);
         AtomicBoolean failed = new AtomicBoolean();
-        // the window is on the screen already while the database opens
         Thread.ofPlatform().name("start").start(() -> {
             try {
                 backend.start(Optional.of(window), window::requestClose).ifPresent(window::show);
@@ -220,12 +221,27 @@ final class DesktopApp {
             this.instance = instance;
         }
 
+        /** Opens the database ahead of {@link #start}, which tries again and reports the problem if this fails. */
+        synchronized void prepare() {
+            try {
+                openDatabase();
+            } catch (IOException | RuntimeException e) {
+                LOG.log(System.Logger.Level.DEBUG, "the database could not be opened yet", e);
+            }
+        }
+
+        private void openDatabase() throws IOException {
+            if (service == null && !closed) {
+                service = new CollectorService(dataDirectory, Clock.systemUTC());
+            }
+        }
+
         /** @return the link to the UI; empty if the app was closed before it could start */
         synchronized Optional<URI> start(Optional<AppWindow> window, Runnable onQuit) throws IOException {
             if (closed) {
                 return Optional.empty();
             }
-            service = new CollectorService(dataDirectory, Clock.systemUTC());
+            openDatabase();
             server = UiServer.start(service, port, onQuit, window);
             instance.orElseThrow().publish(server.launchUri());
             return Optional.of(server.launchUri());
