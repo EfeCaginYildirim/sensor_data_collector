@@ -1,0 +1,268 @@
+package io.github.efecaginyildirim.collector.app;
+
+import io.github.efecaginyildirim.collector.ui.CollectorService;
+import io.github.efecaginyildirim.collector.ui.RunningInstance;
+import io.github.efecaginyildirim.collector.ui.SettingsStore;
+import io.github.efecaginyildirim.collector.ui.SingleInstance;
+import io.github.efecaginyildirim.collector.ui.UiServer;
+import io.github.efecaginyildirim.collector.window.AppWindow;
+import io.github.efecaginyildirim.collector.window.WindowText;
+import io.github.efecaginyildirim.collector.window.WindowToolkit;
+
+import java.io.IOException;
+import java.io.PrintStream;
+import java.net.URI;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
+
+/**
+ * The desktop app: the local web UI in the app's own window, or in the browser where there is no
+ * window toolkit.
+ *
+ * <p>There is one instance per data folder. A second launch brings the running one to the front and
+ * ends. Closing the window ends the app.
+ */
+final class DesktopApp {
+
+    /** Longer than a running instance may take to close its database. */
+    private static final Duration HANDOVER_PATIENCE = Duration.ofSeconds(35);
+    private static final System.Logger LOG = System.getLogger(DesktopApp.class.getName());
+
+    private final Path dataDirectory;
+    private final int port;
+    private final PrintStream out;
+    private final Optional<WindowToolkit> toolkit;
+    private final Predicate<URI> browser;
+    private final Duration patience;
+
+    private final CountDownLatch ended = new CountDownLatch(1);
+    private volatile Runnable ending = () -> { };
+    private volatile boolean stopping;
+
+    /**
+     * @param dataDirectory where settings, databases and logs are kept
+     * @param port          port of the local UI server, 0 for any free one
+     * @param out           where messages for a terminal go
+     * @param toolkit       opens the app's window; empty to use the browser
+     * @param browser       opens a link in the user's browser and tells whether that worked
+     */
+    DesktopApp(Path dataDirectory, int port, PrintStream out, Optional<WindowToolkit> toolkit, Predicate<URI> browser) {
+        this(dataDirectory, port, out, toolkit, browser, HANDOVER_PATIENCE);
+    }
+
+    /** With a different time to wait for a running instance that does not answer; for tests. */
+    DesktopApp(Path dataDirectory, int port, PrintStream out, Optional<WindowToolkit> toolkit, Predicate<URI> browser,
+               Duration patience) {
+        this.dataDirectory = dataDirectory;
+        this.port = port;
+        this.out = out;
+        this.toolkit = toolkit;
+        this.browser = browser;
+        this.patience = patience;
+    }
+
+    /**
+     * Runs the app until the user closes it. The window belongs to the calling thread, which has to
+     * be the process's first thread on macOS.
+     *
+     * @return process exit code
+     * @throws IOException          if the app cannot start and there is no window to say so
+     * @throws InterruptedException if interrupted while waiting
+     */
+    int run() throws IOException, InterruptedException {
+        try {
+            Optional<SingleInstance> instance = becomeOnlyInstance();
+            if (instance.isEmpty()) {
+                return 0;
+            }
+            try (Backend backend = new Backend(instance)) {
+                return toolkit.isPresent() ? runInWindow(toolkit.get(), backend) : runInBrowser(backend);
+            }
+        } catch (IOException e) {
+            if (toolkit.isEmpty()) {
+                throw e;
+            }
+            Backend nothing = new Backend(Optional.empty());
+            AppWindow window = toolkit.get().open(nothing);
+            explain(window, nothing, e);
+            window.runUntilClosed();
+            return 1;
+        } finally {
+            ended.countDown();
+        }
+    }
+
+    /** Ends the app from another thread, as Ctrl+C or a log-off does, and waits until its database is closed. */
+    void stop() {
+        stopping = true;
+        ending.run();
+        try {
+            if (!ended.await(30, TimeUnit.SECONDS)) {
+                LOG.log(System.Logger.Level.WARNING, "the app did not close in time");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    // ─── One instance per data folder ────────────────────────────────────────────
+
+    /** @return the lock on the data folder; empty if a running instance has it and shows the UI, or the app was stopped */
+    private Optional<SingleInstance> becomeOnlyInstance() throws IOException, InterruptedException {
+        long start = System.nanoTime();
+        while (!stopping) {
+            SingleInstance.Acquisition acquisition = SingleInstance.acquire(dataDirectory);
+            if (acquisition instanceof SingleInstance.Acquired acquired) {
+                return Optional.of(acquired.instance());
+            }
+            Optional<URI> link = ((SingleInstance.AlreadyRunning) acquisition).launchUrl();
+            if (link.isPresent() && handOver(link.get())) {
+                return Optional.empty();
+            }
+            // it is still starting, or already closing
+            if (System.nanoTime() - start > patience.toNanos()) {
+                throw new IOException(WindowText.NOT_RESPONDING.in(new Backend(Optional.empty()).language()));
+            }
+            Thread.sleep(200);
+        }
+        return Optional.empty();
+    }
+
+    /** @return whether the running instance could show itself */
+    private boolean handOver(URI link) throws InterruptedException {
+        return switch (RunningInstance.showWindow(link)) {
+            case SHOWN -> {
+                out.println("Sensor Data Collector is already running; its window is in front now.");
+                yield true;
+            }
+            case NO_WINDOW -> {
+                out.println("Sensor Data Collector is already running.");
+                openInBrowser(link);
+                yield true;
+            }
+            case UNREACHABLE -> false;
+        };
+    }
+
+    // ─── The two ways to show the UI ─────────────────────────────────────────────
+
+    private int runInWindow(WindowToolkit windows, Backend backend) {
+        AppWindow window = windows.open(backend);
+        endWith(window::close);
+        AtomicBoolean failed = new AtomicBoolean();
+        // the window is on the screen already while the database opens
+        Thread.ofPlatform().name("start").start(() -> {
+            try {
+                backend.start(Optional.of(window), window::requestClose).ifPresent(window::show);
+            } catch (IOException | RuntimeException | Error e) {
+                failed.set(true);
+                explain(window, backend, e);
+            }
+        });
+        window.runUntilClosed();
+        return failed.get() ? 1 : 0;
+    }
+
+    private void explain(AppWindow window, Backend backend, Throwable e) {
+        LOG.log(System.Logger.Level.ERROR, "the app could not start", e);
+        window.fail(WindowText.START_FAILED.in(backend.language(), e.getMessage(), dataDirectory.resolve("logs")));
+    }
+
+    private int runInBrowser(Backend backend) throws IOException, InterruptedException {
+        CountDownLatch quit = new CountDownLatch(1);
+        endWith(quit::countDown);
+        Optional<URI> link = backend.start(Optional.empty(), quit::countDown);
+        if (link.isPresent()) {
+            out.println("Sensor Data Collector is running at " + link.get().resolve("/"));
+            out.println("Data folder: " + dataDirectory);
+            out.println("Quit from Settings > Quit app, or press Ctrl+C here.");
+            openInBrowser(link.get());
+            quit.await();
+        }
+        return 0;
+    }
+
+    private void openInBrowser(URI link) {
+        if (!browser.test(link)) {
+            out.println("Open this link in your browser: " + link);
+        }
+    }
+
+    private void endWith(Runnable end) {
+        ending = end;
+        if (stopping) {
+            end.run();
+        }
+    }
+
+    // ─── Behind the UI ───────────────────────────────────────────────────────────
+
+    /** What the UI needs behind it, opened and closed as one: the data folder's lock, the collector and the UI server. */
+    private final class Backend implements WindowToolkit.Host, AutoCloseable {
+
+        private final Optional<SingleInstance> instance;
+        private final SettingsStore settings = SettingsStore.in(dataDirectory);
+        private volatile CollectorService service;
+        private UiServer server;
+        private boolean closed;
+
+        Backend(Optional<SingleInstance> instance) {
+            this.instance = instance;
+        }
+
+        /** @return the link to the UI; empty if the app was closed before it could start */
+        synchronized Optional<URI> start(Optional<AppWindow> window, Runnable onQuit) throws IOException {
+            if (closed) {
+                return Optional.empty();
+            }
+            service = new CollectorService(dataDirectory, Clock.systemUTC());
+            server = UiServer.start(service, port, onQuit, window);
+            instance.orElseThrow().publish(server.launchUri());
+            return Optional.of(server.launchUri());
+        }
+
+        @Override
+        public String language() {
+            try {
+                return settings.load().get("ui.language");
+            } catch (RuntimeException e) { // unreadable settings are reported by the start itself
+                return SettingsStore.LANGUAGES.get(0);
+            }
+        }
+
+        @Override
+        public boolean collecting() {
+            CollectorService running = service;
+            return running != null && running.status().running();
+        }
+
+        @Override
+        public void closing() {
+            close();
+        }
+
+        @Override
+        public synchronized void close() {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            try {
+                if (server != null) {
+                    server.close();
+                }
+                if (service != null) {
+                    service.close();
+                }
+            } finally {
+                instance.ifPresent(SingleInstance::close);
+            }
+        }
+    }
+}

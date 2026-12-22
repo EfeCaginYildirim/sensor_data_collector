@@ -25,12 +25,10 @@ import io.github.efecaginyildirim.collector.persistence.MotorDataRepository;
 import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.ui.AppPaths;
 import io.github.efecaginyildirim.collector.ui.Browser;
-import io.github.efecaginyildirim.collector.ui.CollectorService;
-import io.github.efecaginyildirim.collector.ui.SingleInstance;
-import io.github.efecaginyildirim.collector.ui.UiServer;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -59,7 +57,7 @@ import java.util.stream.IntStream;
  *   demo       full backfill + incremental run against the built-in fake API, no setup needed
  *   benchmark  compare request concurrency levels against the fake API with artificial latency
  *   fake-api   serve the fake vendor API on a port, e.g. for trying "run" by hand
- *   ui         the desktop app: a local web UI opened in the browser
+ *   ui         the desktop app: a local web UI in the app's own window, or in the browser when run from the jar
  * </pre>
  */
 public final class Main {
@@ -267,47 +265,17 @@ public final class Main {
 
     private static int ui(Options o, PrintStream out, Map<String, String> env) throws IOException, InterruptedException {
         Path dataDirectory = dataDirectory(o, env);
-        boolean openBrowser = !o.flag("no-browser");
-        Logging.configure(o.flag("verbose") ? Level.INFO : Level.WARNING, Optional.of(dataDirectory.resolve("logs")));
-
-        SingleInstance.Acquisition acquisition = SingleInstance.acquire(dataDirectory);
-        if (acquisition instanceof SingleInstance.AlreadyRunning running) {
-            if (running.launchUrl().isEmpty()) {
-                out.println("Another instance is starting with the data folder " + dataDirectory + "; try again in a moment.");
-                return 1;
-            }
-            out.println("Sensor Data Collector is already running; opening its window.");
-            if (openBrowser) {
-                Browser.open(running.launchUrl().get());
-            }
-            return 0;
+        Level consoleLevel = o.flag("verbose") ? Level.INFO : Level.WARNING;
+        try {
+            Logging.configure(consoleLevel, Optional.of(dataDirectory.resolve("logs")));
+        } catch (UncheckedIOException e) { // if the data folder itself is the problem, the app explains that in its window
+            Logging.configure(consoleLevel, Optional.empty());
+            out.println("warning: " + e.getMessage());
         }
-        SingleInstance instance = ((SingleInstance.Acquired) acquisition).instance();
-        CountDownLatch stop = new CountDownLatch(1);
-        CountDownLatch closed = new CountDownLatch(1);
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            stop.countDown();
-            try {
-                closed.await(30, java.util.concurrent.TimeUnit.SECONDS); // let the main thread close the database
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }, "shutdown"));
-        try (instance;
-             CollectorService service = new CollectorService(dataDirectory, Clock.systemUTC());
-             UiServer server = UiServer.start(service, o.intOption("port", 0), stop::countDown, Optional.empty())) {
-            instance.publish(server.launchUri());
-            out.println("Sensor Data Collector is running at " + server.baseUri());
-            out.println("Data folder: " + dataDirectory);
-            out.println("Quit from Settings > Quit app, or press Ctrl+C here.");
-            if (!openBrowser || !Browser.open(server.launchUri())) {
-                out.println("Open this link in your browser: " + server.launchUri());
-            }
-            stop.await();
-        } finally {
-            closed.countDown();
-        }
-        return 0;
+        DesktopApp app = new DesktopApp(dataDirectory, o.intOption("port", 0), out, Optional.empty(),
+            o.flag("no-browser") ? link -> false : Browser::open);
+        Runtime.getRuntime().addShutdownHook(new Thread(app::stop, "shutdown"));
+        return app.run();
     }
 
     /** The desktop app's data folder: {@code --data-dir}, else {@code SDC_DATA_DIR}, else the platform's app-data folder. */
@@ -407,7 +375,8 @@ public final class Main {
               demo       Backfill + incremental run against a built-in fake API. No setup needed.
               benchmark  Compare request concurrency levels against the fake API.
               fake-api   Serve the fake vendor API (default port 8080).
-              ui         Open the desktop app in the browser (local web UI, demo mode by default).
+              ui         Open the desktop app (local web UI, demo mode by default). It has its own window when
+                         installed as an app; this jar opens it in the browser.
               help       Show this text.
 
             Options:

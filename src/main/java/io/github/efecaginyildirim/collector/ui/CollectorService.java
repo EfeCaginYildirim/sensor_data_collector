@@ -128,7 +128,7 @@ public final class CollectorService implements AutoCloseable {
     public CollectorService(Path dataDirectory, Clock clock) {
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.settings = new SettingsStore(dataDirectory.resolve("settings.properties"), ZoneId.systemDefault());
+        this.settings = SettingsStore.in(dataDirectory);
         this.presets = new PresetStore(dataDirectory.resolve("presets.json"));
         synchronized (lock) {
             repositoryFor(SettingsStore.mode(settings.load()));
