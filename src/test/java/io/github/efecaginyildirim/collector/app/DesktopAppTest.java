@@ -25,9 +25,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.StreamHandler;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -116,6 +122,31 @@ class DesktopAppTest {
             }
         }
         apps.clear();
+    }
+
+    @Test
+    void aWindowLibraryThatDoesNotLoadIsLogged() throws Exception {
+        UnsatisfiedLinkError missing = new UnsatisfiedLinkError("no swt in java.library.path");
+        List<LogRecord> log = new CopyOnWriteArrayList<>();
+        Logger logger = Logger.getLogger(DesktopApp.class.getName());
+        Handler handler = new StreamHandler() {
+            @Override
+            public void publish(LogRecord entry) {
+                log.add(entry);
+            }
+        };
+        logger.addHandler(handler);
+        try {
+            CompletableFuture<Integer> app = launch(app(Optional.of(h -> {
+                throw missing;
+            })));
+            assertSame(missing, assertThrows(ExecutionException.class, () -> app.get(20, TimeUnit.SECONDS)).getCause());
+        } finally {
+            logger.removeHandler(handler);
+        }
+        apps.clear();
+        assertTrue(log.stream().anyMatch(entry -> entry.getLevel() == Level.SEVERE && entry.getThrown() == missing),
+            "a double-clicked app has no console, so the log is the only trace");
     }
 
     @Test
@@ -355,7 +386,7 @@ class DesktopAppTest {
         Thread.ofPlatform().daemon().start(() -> {
             try {
                 result.complete(app.run());
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 result.completeExceptionally(e);
             }
         });

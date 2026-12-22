@@ -90,7 +90,7 @@ final class DesktopApp {
                 throw e;
             }
             Backend nothing = new Backend(Optional.empty());
-            AppWindow window = toolkit.get().open(nothing);
+            AppWindow window = open(toolkit.get(), nothing);
             explain(window, nothing, e);
             window.runUntilClosed();
             return 1;
@@ -159,7 +159,7 @@ final class DesktopApp {
     private int runInWindow(WindowToolkit windows, Backend backend) {
         // the window and the database take about as long to open, so neither waits for the other
         Thread.ofPlatform().name("prepare").start(backend::prepare);
-        AppWindow window = windows.open(backend);
+        AppWindow window = open(windows, backend);
         endWith(window::close);
         AtomicBoolean failed = new AtomicBoolean();
         Thread.ofPlatform().name("start").start(() -> {
@@ -172,6 +172,15 @@ final class DesktopApp {
         });
         window.runUntilClosed();
         return failed.get() ? 1 : 0;
+    }
+
+    private static AppWindow open(WindowToolkit windows, Backend backend) {
+        try {
+            return windows.open(backend);
+        } catch (RuntimeException | Error e) { // a double-clicked app has no console to print this to
+            LOG.log(System.Logger.Level.ERROR, "the window could not be opened", e);
+            throw e;
+        }
     }
 
     private void explain(AppWindow window, Backend backend, Throwable e) {
