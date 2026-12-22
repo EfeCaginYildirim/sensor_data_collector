@@ -226,9 +226,10 @@ class WindowApiTest {
     }
 
     private HttpResponse<String> send(UiServer to, String method, String path, String body) throws Exception {
-        String token = to.launchUri().getQuery().substring("token=".length());
+        HttpResponse<Void> login = http.send(HttpRequest.newBuilder(to.launchUri()).build(), HttpResponse.BodyHandlers.discarding());
+        String cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
         return http.send(HttpRequest.newBuilder(to.baseUri().resolve(path))
-            .header("Cookie", "sdc_session=" + token).header("Content-Type", "application/json")
+            .header("Cookie", cookie).header("Content-Type", "application/json")
             .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body))
             .build(), HttpResponse.BodyHandlers.ofString());
     }

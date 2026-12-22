@@ -262,7 +262,7 @@ class UiServerTest {
         try {
             for (String client : List.of("WebView/1", "WebView/1", "x".repeat(5000))) {
                 http.send(HttpRequest.newBuilder(server.baseUri().resolve("/api/status")).header("User-Agent", client)
-                    .header("Cookie", "sdc_session=" + server.launchUri().getQuery().substring("token=".length())).build(),
+                    .header("Cookie", cookie).build(),
                     HttpResponse.BodyHandlers.discarding());
             }
         } finally {

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.net.CookieManager;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -47,7 +48,7 @@ class DesktopAppTest {
     final CompletableFuture<URI> browser = new CompletableFuture<>();
     final ByteArrayOutputStream console = new ByteArrayOutputStream();
     final List<CompletableFuture<Integer>> apps = new ArrayList<>();
-    final HttpClient http = HttpClient.newHttpClient();
+    final HttpClient http = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
 
     @AfterEach
     void closeEverything() {
@@ -417,14 +418,13 @@ class DesktopAppTest {
         return http.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private HttpResponse<String> post(URI page, String path, String body) throws Exception {
-        return send(page, "POST", path, body);
+    private HttpResponse<String> post(URI link, String path, String body) throws Exception {
+        return send(link, "POST", path, body);
     }
 
-    private HttpResponse<String> send(URI page, String method, String path, String body) throws Exception {
-        return http.send(HttpRequest.newBuilder(page.resolve(path))
-            .header("Cookie", "sdc_session=" + page.getQuery().substring("token=".length()))
-            .header("Content-Type", "application/json")
+    private HttpResponse<String> send(URI link, String method, String path, String body) throws Exception {
+        get(link); // signs in
+        return http.send(HttpRequest.newBuilder(link.resolve(path)).header("Content-Type", "application/json")
             .method(method, HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
 }
