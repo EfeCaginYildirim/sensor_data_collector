@@ -11,6 +11,8 @@ What changes for the people who use the app or the collector. Dates and download
   a browser. Closing the window ends the app, which asks first while a collection is running.
   Starting the app again brings its window back. Started from the jar, it still uses the browser.
 - In the window, a CSV export asks where to save the file.
+- Packages for Linux: a `.deb` for Ubuntu 22.04, Debian 12 and newer, and a `.tar.gz` for other
+  systems. The app has its own window there too, or opens in the browser if the system cannot show it.
 - The time zone in the settings is a list by region.
 
 ### Changed
@@ -36,6 +38,8 @@ What changes for the people who use the app or the collector. Dates and download
 - Closing the app or saving its settings took 30 seconds if the daily collection was just starting.
 - A configuration file that starts with a byte order mark, which some Windows editors add, was
   misread.
+- On Windows, the app did not start from a folder with letters that the system's language does not
+  know, for example in the user folder of `Łukasz` on an English or French computer.
 
 ### Security
 

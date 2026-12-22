@@ -17,7 +17,7 @@ The jar keeps each dependency's own license and notice files under `META-INF/`, 
 `LICENSE` under `META-INF/sensor-data-collector/`. In the desktop packages, both files sit next to
 the jar in the `app` folder, and the trimmed Java runtime carries the OpenJDK license texts in its
 `legal` folder (`SensorDataCollector.app/Contents/runtime/Contents/Home/legal` on macOS,
-`SensorDataCollector/runtime/legal` on Windows).
+`SensorDataCollector/runtime/legal` on Windows, `SensorDataCollector/lib/runtime/legal` on Linux).
 
 SWT's `swt.jar` is in the same `app` folder, with its native libraries next to it. The packages leave
 out the files the app does not use; the remaining ones are unchanged. The license notes of SWT and its
