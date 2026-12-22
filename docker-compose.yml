@@ -38,6 +38,7 @@ services:
   collector:
     build: .
     command: ["daemon", "--config", "/app/config/collector.example.properties", "--run-now"]
+    stop_grace_period: 40s # when stopped, the daemon waits up to 30 s for a run in progress
     depends_on:
       db-init: { condition: service_completed_successfully }
       fake-api: { condition: service_started }
