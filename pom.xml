@@ -141,6 +141,22 @@
         </configuration>
       </plugin>
       <plugin>
+        <!-- "mvn dependency:copy" fetches this system's SWT for packaging/package.sh -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <version>3.11.0</version>
+        <configuration>
+          <artifactItems>
+            <artifactItem>
+              <groupId>org.eclipse.platform</groupId>
+              <artifactId>${swt.artifact}</artifactId>
+              <version>${swt.version}</version>
+              <destFileName>swt.jar</destFileName>
+            </artifactItem>
+          </artifactItems>
+        </configuration>
+      </plugin>
+      <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-shade-plugin</artifactId>
         <version>3.6.0</version>
