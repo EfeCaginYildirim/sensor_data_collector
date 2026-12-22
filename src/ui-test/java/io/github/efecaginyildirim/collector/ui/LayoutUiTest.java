@@ -28,7 +28,7 @@ class LayoutUiTest extends AbstractUiTest {
         collect();
         for (int width : new int[] {1180, 640, 390}) { // the window at first, the smallest it gets, and a zoomed-in browser
             page.setViewportSize(width, 800);
-            page.navigate(server.launchUri().toString());
+            page.navigate(server.newLink().toString());
             // wide fonts, so that it does not depend on the system: the first for macOS and Windows, the second for Linux
             page.evaluate("() => document.documentElement.style.setProperty('--font', 'Verdana, \"DejaVu Sans\"')");
             onEveryTab(tab -> {

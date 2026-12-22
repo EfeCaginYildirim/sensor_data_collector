@@ -240,12 +240,12 @@ class SettingsAndPathsTest {
         Acquired acquired = assertInstanceOf(Acquired.class, first);
 
         AlreadyRunning beforePublish = assertInstanceOf(AlreadyRunning.class, SingleInstance.acquire(dir));
-        assertTrue(beforePublish.launchUrl().isEmpty());
+        assertTrue(beforePublish.address().isEmpty());
 
         URI url = URI.create("http://127.0.0.1:51234/?token=abc");
         acquired.instance().publish(url);
         AlreadyRunning running = assertInstanceOf(AlreadyRunning.class, SingleInstance.acquire(dir));
-        assertEquals(url, running.launchUrl().orElseThrow());
+        assertEquals(url, running.address().orElseThrow());
         assertEquals(url.toString(), Files.readString(dir.resolve("instance.url"), StandardCharsets.UTF_8));
 
         acquired.instance().close();

@@ -103,8 +103,8 @@ on Windows, `~/Library/Application Support/SensorDataCollector` on macOS), in on
 file per mode.
 
 The page comes from a small web server inside the app that only listens on `127.0.0.1`. The link
-the app opens carries a random 256-bit token, which is exchanged for an `HttpOnly`,
-`SameSite=Strict` cookie; requests with a foreign `Host` header (DNS rebinding), cross-origin or
+the app opens works only once: its random 256-bit token is exchanged for an `HttpOnly`,
+`SameSite=Strict` cookie. Requests with a foreign `Host` header (DNS rebinding), cross-origin or
 non-JSON writes are refused, and a strict Content-Security-Policy allows only the app's own
 scripts. The window shows nothing but these pages: other addresses and pop-ups are blocked.
 

@@ -125,8 +125,8 @@ final class DesktopApp {
             if (acquisition instanceof SingleInstance.Acquired acquired) {
                 return Optional.of(acquired.instance());
             }
-            Optional<URI> link = ((SingleInstance.AlreadyRunning) acquisition).launchUrl();
-            if (link.isPresent() && handOver(link.get())) {
+            Optional<URI> address = ((SingleInstance.AlreadyRunning) acquisition).address();
+            if (address.isPresent() && handOver(address.get())) {
                 return Optional.empty();
             }
             // it is still starting, or already closing
@@ -139,18 +139,18 @@ final class DesktopApp {
     }
 
     /** @return whether the running instance could show itself */
-    private boolean handOver(URI link) throws InterruptedException {
-        return switch (RunningInstance.showWindow(link)) {
-            case SHOWN -> {
+    private boolean handOver(URI address) throws InterruptedException {
+        return switch (RunningInstance.showWindow(address)) {
+            case RunningInstance.Shown() -> {
                 out.println("Sensor Data Collector is already running; its window is in front now.");
                 yield true;
             }
-            case NO_WINDOW -> {
+            case RunningInstance.NoWindow(URI link) -> {
                 out.println("Sensor Data Collector is already running.");
                 openInBrowser(link);
                 yield true;
             }
-            case UNREACHABLE -> false;
+            case RunningInstance.Unreachable() -> false;
         };
     }
 
@@ -252,8 +252,8 @@ final class DesktopApp {
             }
             openDatabase();
             server = UiServer.start(service, port, onQuit, window);
-            instance.orElseThrow().publish(server.launchUri());
-            return Optional.of(server.launchUri());
+            instance.orElseThrow().publish(server.sessionUri());
+            return Optional.of(server.newLink());
         }
 
         @Override

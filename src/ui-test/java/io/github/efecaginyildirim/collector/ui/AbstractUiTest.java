@@ -101,7 +101,7 @@ abstract class AbstractUiTest {
 
     /** Opens the page like the app does, with the link that signs it in. */
     void open(String tab) {
-        page.navigate(server.launchUri().toString());
+        page.navigate(server.newLink().toString());
         tab(tab).click();
     }
 

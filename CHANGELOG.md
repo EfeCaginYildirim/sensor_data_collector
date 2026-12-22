@@ -41,6 +41,7 @@ What changes for the people who use the app or the collector. Dates and download
 
 - If the base URL of the vendor API changes to a different server, the app asks for the password
   again instead of sending the saved one there.
+- The link that opens the app in the browser works only once. Starting the app again opens a new one.
 - The updated SQL Server driver no longer accepts the certificate of another server
   (CVE-2025-59250). Jackson is up to date as well.
 

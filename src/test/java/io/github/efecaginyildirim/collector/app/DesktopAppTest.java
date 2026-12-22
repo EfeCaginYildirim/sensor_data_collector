@@ -62,7 +62,7 @@ class DesktopAppTest {
     void theWindowShowsTheSignedInUiAndClosingItEndsTheApp() throws Exception {
         CompletableFuture<Integer> app = launchInWindow();
         URI page = window.awaitPage();
-        assertEquals(303, get(page).statusCode(), "the link signs the window in");
+        assertEquals(200, send(page, "GET", "/api/status", "").statusCode(), "the link signs the window in");
         assertTrue(Files.exists(dir.resolve("instance.url")));
 
         window.close();
@@ -315,12 +315,12 @@ class DesktopAppTest {
     void withoutAWindowToolkitTheUiOpensInTheBrowser() throws Exception {
         CompletableFuture<Integer> app = launch(app(Optional.empty()));
         URI page = browser.get(20, TimeUnit.SECONDS);
-        assertEquals(303, get(page).statusCode());
+        assertNotEquals(Files.readString(dir.resolve("instance.url")), page.toString(), "the browser only gets a link that works once");
 
         assertEquals(0, app(Optional.empty()).run(), "a second launch opens the running session again");
         assertTrue(console().contains("already running"), console());
 
-        post(page, "/api/shutdown", "{}");
+        assertEquals(202, post(page, "/api/shutdown", "{}").statusCode());
         assertEquals(0, app.get(20, TimeUnit.SECONDS));
     }
 
@@ -349,8 +349,8 @@ class DesktopAppTest {
 
         assertEquals(0, new DesktopApp(dir, 0, out(), Optional.of(h -> fail("the running instance has no window")), reopened::complete).run());
 
-        assertEquals(page, reopened.get());
-        post(page, "/api/shutdown", "{}");
+        assertNotEquals(page, reopened.get(), "the first link may have been used already");
+        assertEquals(202, post(reopened.get(), "/api/shutdown", "{}").statusCode());
     }
 
     @Test

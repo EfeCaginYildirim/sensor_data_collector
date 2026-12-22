@@ -34,6 +34,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,12 +54,14 @@ final class UiApi {
     private final CollectorService service;
     private final Runnable onShutdownRequest;
     private final Optional<AppWindow> window;
+    private final Supplier<String> newLinkToken;
     private final Set<String> knownClients = ConcurrentHashMap.newKeySet();
 
-    UiApi(CollectorService service, Runnable onShutdownRequest, Optional<AppWindow> window) {
+    UiApi(CollectorService service, Runnable onShutdownRequest, Optional<AppWindow> window, Supplier<String> newLinkToken) {
         this.service = service;
         this.onShutdownRequest = onShutdownRequest;
         this.window = window;
+        this.newLinkToken = newLinkToken;
     }
 
     void handle(HttpExchange ex, String path) throws IOException {
@@ -103,8 +106,12 @@ final class UiApi {
                 Http.sendJson(ex, removed ? 200 : 404, JSON.createObjectNode().put("removed", removed));
             }
             case "POST /api/window/show" -> {
-                requireWindow().toFront();
-                Http.sendJson(ex, 200, JSON.createObjectNode().put("shown", true));
+                window.ifPresent(AppWindow::toFront);
+                ObjectNode answer = JSON.createObjectNode().put("shown", window.isPresent());
+                if (window.isEmpty()) {
+                    answer.put("token", newLinkToken.get()); // of a link for the browser
+                }
+                Http.sendJson(ex, 200, answer);
             }
             case "POST /api/shutdown" -> {
                 Http.sendJson(ex, 202, JSON.createObjectNode().put("stopping", true));
@@ -210,7 +217,7 @@ final class UiApi {
 
     /** Exports through the window's save dialog; web views have no downloads of their own. */
     private void datasetSave(HttpExchange ex) throws IOException {
-        AppWindow dialogs = requireWindow();
+        AppWindow dialogs = window.orElseThrow(() -> new HttpError(409, "the app is running in the browser, without a window"));
         JsonNode body = Http.readJson(ex);
         DatasetSpec spec = DatasetJson.spec(body.get("spec"));
         CsvWriter.Format format = DatasetJson.format(body.get("format"));
@@ -255,10 +262,6 @@ final class UiApi {
 
     private static String exportFileName() {
         return "dataset-" + FILE_TIME.format(Instant.now()) + ".csv";
-    }
-
-    private AppWindow requireWindow() {
-        return window.orElseThrow(() -> new HttpError(409, "the app is running in the browser, without a window"));
     }
 
     private ArrayNode exclusions(String monitorList) {

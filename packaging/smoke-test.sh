@@ -144,7 +144,7 @@ ended() { ! kill -0 "$1" 2>/dev/null; }
 launch > /dev/null 2>&1 &
 first=$!
 wait_for 60 test -s "$data/instance.url" || fail "the app did not start within 60 s"
-url=$(cat "$data/instance.url")
+url=$(cat "$data/instance.url") # with the secret of the session, which is the cookie's value
 base=${url%%\?*}
 port=${base##*:}
 port=${port%/}
@@ -158,9 +158,7 @@ if [ "$window" = true ]; then
   [ -z "$screenshot" ] || { sleep 2; take_screenshot "$screenshot"; }
 fi
 
-cookies=$(mktemp)
-curl -sf -c "$cookies" -o /dev/null "$url" || fail "sign-in"
-api() { curl -sf -b "$cookies" -H 'Content-Type: application/json' "$@"; }
+api() { curl -sf -b "sdc_session=${url#*token=}" -H 'Content-Type: application/json' "$@"; }
 
 status=$(api "${base}api/status") || fail "status"
 echo "status: $status"
@@ -229,4 +227,4 @@ fi
 wait_for 30 ended "$first" || fail "the app is still running after its window was closed"
 [ ! -e "$data/instance.url" ] || fail "the app did not end cleanly"
 echo "closed: the app has ended"
-rm -rf "$data" "$cookies" 2>/dev/null || true # Windows may still hold the web view's cache
+rm -rf "$data" 2>/dev/null || true # Windows may still hold the web view's cache
