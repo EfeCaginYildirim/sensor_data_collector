@@ -110,8 +110,8 @@ case "$os" in
   windows)
     powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$here/utf8-manifest.ps1")" \
       "$(cygpath -w "$work/image/$name/$name.exe")"
-    powershell -NoProfile -Command \
-      "Compress-Archive -Path '$(cygpath -w "$work/image/$name")' -DestinationPath '$(cygpath -w "$out")\\$base.zip' -Force"
+    # not Compress-Archive, which writes the folders with backslashes, against the zip format
+    jar --create --no-manifest --file "$out/$base.zip" -C "$work/image" "$name"
     ;;
   linux)
     tar -C "$work/image" -czf "$out/$base.tar.gz" "$name"
