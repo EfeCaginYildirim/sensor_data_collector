@@ -33,6 +33,7 @@ What changes for the people who use the app or the collector. Dates and download
 - What is wrong with the settings is listed with the names of the fields, also when testing the
   connection, and the page scrolls to that list.
 - "Motors" in the demo's settings was the number of monitors; each motor has two.
+- Closing the app or saving its settings took 30 seconds if the daily collection was just starting.
 - A configuration file that starts with a byte order mark, which some Windows editors add, was
   misread.
 

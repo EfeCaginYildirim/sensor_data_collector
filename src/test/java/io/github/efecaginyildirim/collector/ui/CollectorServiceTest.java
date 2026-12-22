@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -187,6 +188,55 @@ class CollectorServiceTest {
 
         service.updateSettings(Map.of("schedule.enabled", "false"));
         assertTrue(service.status().nextRun().isEmpty());
+    }
+
+    @Test
+    @Timeout(20)
+    void savingSettingsJustWhenTheScheduleFiresIsQuick() throws Exception {
+        Duration elapsed = whileTheScheduleFires(() -> service.updateSettings(Map.of("schedule.enabled", "false")));
+
+        assertTrue(elapsed.compareTo(Duration.ofSeconds(5)) < 0, "saving took " + elapsed);
+        assertTrue(service.status().nextRun().isEmpty());
+    }
+
+    @Test
+    @Timeout(20)
+    void closingJustWhenTheScheduleFiresIsQuickAndStartsNothing() throws Exception {
+        Duration elapsed = whileTheScheduleFires(() -> service.close());
+
+        assertTrue(elapsed.compareTo(Duration.ofSeconds(5)) < 0, "closing took " + elapsed);
+        assertFalse(service.status().running());
+        service = new CollectorService(dir, CLOCK);
+        assertEquals(List.of(), service.runs(1));
+    }
+
+    /**
+     * Runs something that ends the schedule while its thread wants to start a collection but does not get the lock.
+     *
+     * @return how long that took; the thread has ended by then
+     */
+    private Duration whileTheScheduleFires(Runnable action) throws InterruptedException {
+        Clock almostNine = Clock.fixed(Instant.parse("2025-06-01T08:59:59.900Z"), ZoneOffset.UTC); // it is 09:00 every 100 ms
+        service = new CollectorService(dir, almostNine);
+        Duration elapsed;
+        synchronized (service.lock) {
+            assertEquals(List.of(), service.updateSettings(Map.of("schedule.enabled", "true", "schedule.daily-time", "09:00",
+                "schedule.zone", "UTC")));
+            while (schedulerThreads().noneMatch(t -> t.getState() == Thread.State.BLOCKED)) {
+                Thread.sleep(5);
+            }
+            long start = System.nanoTime();
+            action.run();
+            elapsed = Duration.ofNanos(System.nanoTime() - start);
+        }
+        while (schedulerThreads().findAny().isPresent()) {
+            Thread.sleep(5);
+        }
+        return elapsed;
+    }
+
+    private static Stream<Thread> schedulerThreads() {
+        return Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().equals("daily-scheduler"));
     }
 
     @Test

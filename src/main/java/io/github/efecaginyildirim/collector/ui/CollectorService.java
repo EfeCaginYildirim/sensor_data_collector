@@ -79,7 +79,7 @@ public final class CollectorService implements AutoCloseable {
     public enum StartResult {
         /** The run was queued. */
         STARTED,
-        /** Another run is in progress. */
+        /** Another run is in progress, or the app is closing. */
         ALREADY_RUNNING,
         /** The settings are incomplete or invalid; see {@link ProgressTracker.Progress#lastSummary()}. */
         INVALID_SETTINGS
@@ -113,7 +113,7 @@ public final class CollectorService implements AutoCloseable {
     private final Clock clock;
     private final ProgressTracker progress = new ProgressTracker();
     private final ExecutorService runner = Executors.newSingleThreadExecutor(r -> new Thread(r, "collection-run"));
-    private final Object lock = new Object();
+    final Object lock = new Object(); // not private, because a test has to hold it
 
     private boolean busy;
     private CollectionJob job;
@@ -146,36 +146,36 @@ public final class CollectorService implements AutoCloseable {
      * @return whether the run was started
      */
     public StartResult startRun() {
-        CollectionJob next;
-        JdbcMotorDataRepository repo;
         synchronized (lock) {
-            if (busy) {
+            if (busy || runner.isShutdown()) {
                 return StartResult.ALREADY_RUNNING;
             }
             Map<String, String> s = settings.load();
             try {
-                repo = repositoryFor(SettingsStore.mode(s));
-                next = buildJob(s, repo);
+                JdbcMotorDataRepository repo = repositoryFor(SettingsStore.mode(s));
+                CollectionJob next = buildJob(s, repo);
+                busy = true;
+                job = next;
+                runner.execute(() -> run(next, repo));
+                return StartResult.STARTED;
             } catch (ConfigException e) {
                 progress.runAborted("INVALID_SETTINGS", e.getMessage());
                 return StartResult.INVALID_SETTINGS;
             }
-            busy = true;
-            job = next;
         }
-        runner.execute(() -> {
-            try {
-                next.run(RunListener.all(progress, new RunHistoryListener(repo)));
-            } catch (RuntimeException | Error e) {
-                LOG.log(System.Logger.Level.ERROR, "collection run failed unexpectedly", e);
-                progress.runAborted("FAILED", "Run failed unexpectedly: " + e);
-            } finally {
-                synchronized (lock) {
-                    busy = false;
-                }
+    }
+
+    private void run(CollectionJob next, JdbcMotorDataRepository repo) {
+        try {
+            next.run(RunListener.all(progress, new RunHistoryListener(repo)));
+        } catch (RuntimeException | Error e) {
+            LOG.log(System.Logger.Level.ERROR, "collection run failed unexpectedly", e);
+            progress.runAborted("FAILED", "Run failed unexpectedly: " + e);
+        } finally {
+            synchronized (lock) {
+                busy = false;
             }
-        });
-        return StartResult.STARTED;
+        }
     }
 
     /** @return current progress */
@@ -560,10 +560,10 @@ public final class CollectorService implements AutoCloseable {
     }
 
     private void applySchedule() {
-        Map<String, String> s = settings.load();
         synchronized (lock) {
+            Map<String, String> s = settings.load();
             if (scheduler != null) {
-                scheduler.close();
+                scheduler.stop(); // not close(): its thread may be waiting for this lock
                 scheduler = null;
             }
             if (Boolean.parseBoolean(s.get("schedule.enabled"))) {
@@ -582,13 +582,13 @@ public final class CollectorService implements AutoCloseable {
     public void close() {
         synchronized (lock) {
             if (scheduler != null) {
-                scheduler.close();
+                scheduler.stop();
             }
             if (job != null) {
                 job.stop();
             }
+            runner.shutdown();
         }
-        runner.shutdown();
         try {
             if (!runner.awaitTermination(30, TimeUnit.SECONDS)) { // normally immediate: only a database write may still run
                 runner.shutdownNow();

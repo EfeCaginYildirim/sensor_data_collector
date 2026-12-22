@@ -111,13 +111,18 @@ public final class DailyScheduler implements AutoCloseable {
         }
     }
 
-    /** Stops scheduling and waits up to 30 s for a run in progress. */
-    @Override
-    public void close() {
+    /** Stops scheduling without waiting for a run in progress. */
+    public void stop() {
         synchronized (this) {
             closed = true;
         }
         executor.shutdown();
+    }
+
+    /** Stops scheduling and waits up to 30 s for a run in progress. */
+    @Override
+    public void close() {
+        stop();
         try {
             if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
                 executor.shutdownNow();
