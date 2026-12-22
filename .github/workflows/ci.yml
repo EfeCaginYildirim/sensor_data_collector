@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop] # pull requests start with the downloads that develop left in the cache
   pull_request:
 
 permissions:
@@ -48,6 +48,7 @@ jobs:
 
   ui:
     name: UI tests (${{ matrix.browser }})
+    needs: build # which leaves its downloads in the cache
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -57,10 +58,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v6 # without the Maven cache, which Playwright would make 230 MB larger for every job
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
+          cache: maven
+          cache-read-only: true # Playwright would make the cache 230 MB larger for every job
 
       - name: Test the page in ${{ matrix.browser }}
         run: mvn -B -ntp -Pui-tests test -Dui.browser=${{ matrix.browser }} -Dui.install=--with-deps
