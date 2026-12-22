@@ -27,6 +27,7 @@ const state = {
   chart: null,
   wasRunning: false,
   settings: null,
+  window: false, // whether the page is shown in the app's own window instead of a browser
 };
 
 // ── HTTP ─────────────────────────────────────────────────────────────────
@@ -362,7 +363,10 @@ async function loadSettings() {
     if (value === undefined) return;
     if (input.type === "radio") input.checked = input.value === value;
     else if (input.type === "checkbox") input.checked = value === "true";
-    else input.value = value;
+    else {
+      if (input.name === "schedule.zone" && !zoneOption(value)) input.add(new Option(value));
+      input.value = value;
+    }
   });
   const password = $('#settings-form [name="api.password"]');
   password.value = "";
@@ -435,6 +439,7 @@ async function testConnection() {
 
 async function quit() {
   await api("/api/shutdown", { method: "POST" }).catch(() => {});
+  if (state.window) return; // it closes by itself, or asks first while a collection is running
   document.querySelector("main").innerHTML = '<div class="empty"><p></p></div>';
   $("main .empty p").textContent = t("quit.done");
   $("#status").textContent = t("status.stopped");
@@ -516,7 +521,7 @@ function buildFilters() {
   $("#columns-all").addEventListener("click", () => { columns().forEach((c) => { c.checked = true; }); scheduleRefresh(); });
   $("#columns-none").addEventListener("click", () => { columns().forEach((c) => { c.checked = false; }); scheduleRefresh(); });
   $("#add-rule").addEventListener("click", () => { addRule(); });
-  $("#filters").addEventListener("input", scheduleRefresh);
+  $("#filters").addEventListener("input", (e) => { if (!halfTyped(e.target)) scheduleRefresh(); });
   $("#filters").addEventListener("change", scheduleRefresh);
   $("#filters").addEventListener("submit", (e) => e.preventDefault());
   $("#chart-monitor").addEventListener("change", () => loadDataChart());
@@ -560,6 +565,14 @@ function addRule(rule = { feature: "IDLE", op: ">", value: "" }) {
   $("#rules").appendChild(row);
   if (rule.value === "") value.focus();
   return row;
+}
+
+/**
+ * Not every web view has a date picker; where there is none, dates are typed. An incomplete one is
+ * not an error yet: that is decided when the user leaves the field.
+ */
+function halfTyped(input) {
+  return input.getAttribute("type") === "date" && input.value !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(input.value);
 }
 
 function currentSpec() {
@@ -892,35 +905,48 @@ function renderExclusions() {
 
 // ── Export and presets ────────────────────────────────────────────────────
 
+/** The app's window asks where to put the file. Resolves to null if the user cancels. */
+async function saveDataset(request) {
+  const file = await api("/api/dataset/save", { method: "POST", body: request });
+  return file.saved ? file : null;
+}
+
+async function downloadDataset(request) {
+  const response = await fetch("/api/dataset/export", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, body);
+  }
+  const name = (/filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "") || [])[1] || "dataset.csv";
+  const blob = await response.blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  return { name, bytes: blob.size };
+}
+
 async function exportCsv(event) {
   event.preventDefault();
   const result = $("#export-result");
   const button = $("#export-button");
+  const request = { spec: currentSpec(), format: EXPORT_FORMATS[$("#export-format").value] };
   button.disabled = true;
   result.className = "result";
-  result.textContent = t("export.preparing");
+  result.textContent = state.window ? "" : t("export.preparing");
   try {
-    const response = await fetch("/api/dataset/export", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ spec: currentSpec(), format: EXPORT_FORMATS[$("#export-format").value] }),
-    });
-    if (!response.ok) {
-      const body = await response.json().catch(() => null);
-      throw new ApiError(response.status, body);
-    }
-    const name = (/filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "") || [])[1] || "dataset.csv";
-    const blob = await response.blob();
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = name;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    const file = await (state.window ? saveDataset(request) : downloadDataset(request));
     result.className = "result ok";
-    result.textContent = t("export.done", { name, size: formatCount(blob.size / 1024) });
+    result.textContent = file
+      ? t(state.window ? "export.saved" : "export.done", { name: file.name, size: formatCount(file.bytes / 1024) }) : "";
   } catch (e) {
     result.className = "result bad";
     result.textContent = e instanceof ApiError ? sentence(I18N.server(e.message)) : t("export.failed");
@@ -980,10 +1006,29 @@ async function changeLanguage(event) {
 
 // ── Start-up ─────────────────────────────────────────────────────────────
 
+const zoneSelect = () => $('#settings-form [name="schedule.zone"]');
+const zoneOption = (zone) => Array.from(zoneSelect().options).find((o) => o.value === zone);
+
+/** Time zones by region, after this computer's own zone and UTC. */
 function fillZones() {
-  if (!Intl.supportedValuesOf) return;
-  const list = $("#zones");
-  Intl.supportedValuesOf("timeZone").forEach((z) => list.appendChild(new Option(z)));
+  const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  zoneSelect().append(...Array.from(new Set([own, "UTC"]), (zone) => new Option(zone)));
+  const regions = new Map();
+  (Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : []).filter((zone) => zone.includes("/")).forEach((zone) => {
+    const [region, ...place] = zone.split("/");
+    if (!regions.has(region)) {
+      const group = document.createElement("optgroup");
+      group.label = region;
+      regions.set(region, group);
+    }
+    regions.get(region).append(new Option(place.join(", ").replaceAll("_", " "), zone));
+  });
+  zoneSelect().append(...regions.values());
+}
+
+/** Reload, Back and Inspect make no sense in the app's window; copy and paste do. */
+function limitContextMenu(event) {
+  if (!event.target.closest("input, select") && String(getSelection()) === "") event.preventDefault();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -1000,6 +1045,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   try {
     const status = await api("/api/status");
+    state.window = status.window;
+    if (state.window) {
+      $("#export-button").dataset.i18n = "export.save";
+      document.addEventListener("contextmenu", limitContextMenu);
+    }
     I18N.setLanguage(status.language);
     $("#language").value = I18N.language;
     $("#language").addEventListener("change", changeLanguage);

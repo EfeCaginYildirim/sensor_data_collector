@@ -36,6 +36,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -51,6 +52,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -96,6 +99,7 @@ public final class UiServer implements AutoCloseable {
     private final CollectorService service;
     private final Runnable onShutdownRequest;
     private final Optional<AppWindow> window;
+    private final Set<String> knownClients = ConcurrentHashMap.newKeySet();
     private final String token;
     private final String version;
 
@@ -257,7 +261,10 @@ public final class UiServer implements AutoCloseable {
         String route = method + " " + (monitor.matches() ? "/api/monitors/{id}/" + monitor.group(2)
             : exclusion.matches() ? "/api/exclusions/{id}" : path);
         switch (route) {
-            case "GET /api/status" -> sendJson(ex, 200, status());
+            case "GET /api/status" -> {
+                logClient(ex.getRequestHeaders().getFirst("User-Agent"));
+                sendJson(ex, 200, status());
+            }
             case "GET /api/features" -> sendJson(ex, 200, features());
             case "GET /api/monitors" -> sendJson(ex, 200, monitors());
             case "GET /api/monitors/{id}/history" -> sendJson(ex, 200,
@@ -600,10 +607,20 @@ public final class UiServer implements AutoCloseable {
             service.exportTo(spec, target.get(), format);
         } catch (IOException | UncheckedIOException e) {
             LOG.log(System.Logger.Level.ERROR, "export to " + target.get() + " failed", e);
-            throw new HttpError(500, "the file could not be saved: " + e);
+            throw new HttpError(500, "the file could not be saved: "
+                + (e instanceof AccessDeniedException denied ? "no permission to write " + denied.getFile() : e.getMessage()));
         }
         sendJson(ex, 200, JSON.createObjectNode().put("saved", true)
             .put("name", target.get().getFileName().toString()).put("bytes", Files.size(target.get())));
+    }
+
+    /** Notes which web engine shows the UI, for bug reports; each one once, since the page asks for the status all the time. */
+    private void logClient(String userAgent) {
+        String client = String.valueOf(userAgent);
+        String name = client.substring(0, Math.min(client.length(), 200));
+        if (knownClients.size() < 20 && knownClients.add(name)) {
+            LOG.log(System.Logger.Level.INFO, () -> "UI opened in " + name);
+        }
     }
 
     private static String exportFileName() {

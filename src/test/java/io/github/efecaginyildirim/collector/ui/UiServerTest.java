@@ -16,14 +16,20 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -96,6 +102,18 @@ class UiServerTest {
         HttpRequest sameSite = request("/api/settings", cookie).header("Content-Type", "application/json")
             .header("Origin", "http://127.0.0.1:" + server.baseUri().getPort()).PUT(HttpRequest.BodyPublishers.ofString("{}")).build();
         assertEquals(200, http.send(sameSite, HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
+    @Test
+    void theBrowserTabHasTheAppsIcon() throws Exception {
+        HttpResponse<String> page = http.send(HttpRequest.newBuilder(server.baseUri()).build(), HttpResponse.BodyHandlers.ofString());
+        assertTrue(page.body().contains("<link rel=\"icon\" href=\"/icon.ico\">"));
+
+        HttpResponse<byte[]> icon = http.send(HttpRequest.newBuilder(server.baseUri().resolve("/icon.ico")).build(),
+            HttpResponse.BodyHandlers.ofByteArray());
+
+        assertEquals("image/x-icon", icon.headers().firstValue("Content-Type").orElse(""));
+        assertArrayEquals(Files.readAllBytes(Path.of("packaging/icon.ico")), icon.body());
     }
 
     @Test
@@ -212,6 +230,38 @@ class UiServerTest {
     void theUiCanAskTheAppToQuit() throws Exception {
         assertEquals(202, post("/api/shutdown", "").statusCode());
         assertTrue(shutdownRequested.await(2, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void theLogNamesEachKindOfClientOnce() throws Exception {
+        List<String> logged = new CopyOnWriteArrayList<>();
+        Logger logger = Logger.getLogger(UiServer.class.getName());
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord r) {
+                logged.add(r.getMessage());
+            }
+
+            @Override
+            public void flush() { }
+
+            @Override
+            public void close() { }
+        };
+        logger.addHandler(handler);
+        try {
+            for (String client : List.of("WebView/1", "WebView/1", "x".repeat(5000))) {
+                http.send(HttpRequest.newBuilder(server.baseUri().resolve("/api/status")).header("User-Agent", client)
+                    .header("Cookie", "sdc_session=" + server.launchUri().getQuery().substring("token=".length())).build(),
+                    HttpResponse.BodyHandlers.discarding());
+            }
+        } finally {
+            logger.removeHandler(handler);
+        }
+
+        assertEquals("UI opened in WebView/1", logged.get(0));
+        assertEquals(2, logged.size(), "the page asks for the status every second");
+        assertTrue(logged.get(1).length() < 300, "a client cannot flood the log");
     }
 
     // ─── helpers ─────────────────────────────────────────────────────────────────

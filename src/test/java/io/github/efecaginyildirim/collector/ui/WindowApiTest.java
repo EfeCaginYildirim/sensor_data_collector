@@ -134,8 +134,19 @@ class WindowApiTest {
         HttpResponse<String> r = send(server, "POST", "/api/dataset/save", EXPORT);
 
         assertEquals(500, r.statusCode());
-        assertTrue(json(r).get("error").asText().startsWith("the file could not be saved"), r.body());
+        assertTrue(json(r).get("error").asText().startsWith("the file could not be saved: "), r.body());
         assertEquals(List.of(), drafts());
+    }
+
+    @Test
+    void aFileThatCannotBeReplacedIsReportedInPlainWords() throws Exception {
+        collect();
+        window.saveAs = Optional.of(Files.createDirectory(dir.resolve("motor.csv")));
+
+        String error = json(send(server, "POST", "/api/dataset/save", EXPORT)).get("error").asText();
+
+        assertFalse(error.contains("Exception"), error);
+        assertTrue(error.contains("motor.csv"), error);
     }
 
     @Test

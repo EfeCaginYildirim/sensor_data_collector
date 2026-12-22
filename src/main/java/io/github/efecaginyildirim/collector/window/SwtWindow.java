@@ -302,7 +302,7 @@ final class SwtWindow implements AppWindow {
     }
 
     private void setIcons() {
-        try (InputStream in = SwtWindow.class.getResourceAsStream("icon.ico")) {
+        try (InputStream in = SwtWindow.class.getResourceAsStream("/ui/icon.ico")) {
             Image[] sizes = Arrays.stream(new ImageLoader().load(in)).map(data -> new Image(display, data)).toArray(Image[]::new);
             shell.setImages(sizes);
             shell.addDisposeListener(e -> Arrays.stream(sizes).forEach(Image::dispose));
