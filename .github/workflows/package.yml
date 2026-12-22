@@ -2,7 +2,8 @@ name: Desktop app
 
 # Builds the double-click app for Windows and macOS, starts each package on its own OS and uses it
 # through its window. Pull requests keep the zips and a screenshot of each window as workflow
-# artifacts; a version tag (v2.0.0) publishes the zips as a GitHub release.
+# artifacts. A version tag (v2.1.0) publishes the zips as a GitHub release, with the notes
+# from CHANGELOG.md.
 
 on:
   pull_request:
@@ -31,19 +32,24 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: mvn -B -q versions:set -DnewVersion="${GITHUB_REF_NAME#v}" -DgenerateBackupPoms=false
 
-      - name: Build the jar (tests run in the CI workflow)
+      - name: Build the jar (pull requests run the tests in the CI workflow)
         run: mvn -B -DskipTests package
 
-      - id: version
+      - name: Take the release notes from the changelog
+        id: version
         run: |
           version=$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          cp target/sensor-data-collector.jar app.jar
+          cp target/sensor-data-collector.jar "sensor-data-collector-$version.jar"
+          awk -v version="${version%-SNAPSHOT}" '/^## / { found = $2 == version; next } found' CHANGELOG.md > notes.md
+          grep . notes.md || { echo "::error::CHANGELOG.md says nothing about ${version%-SNAPSHOT}"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: app-jar
-          path: app.jar
+          name: jar
+          path: |
+            sensor-data-collector-*.jar
+            notes.md
 
   package:
     needs: jar
@@ -66,10 +72,10 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: app-jar
+          name: jar
 
       - name: Package
-        run: packaging/package.sh app.jar "${{ needs.jar.outputs.version }}" dist
+        run: packaging/package.sh sensor-data-collector-*.jar "${{ needs.jar.outputs.version }}" dist
 
       - name: Open the package as a double-click would, collect, query, save, close the window
         timeout-minutes: 10 # a dialog nobody answers would wait for hours
@@ -100,31 +106,34 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [jar, package]
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      # by name like above, so that an update of the action that breaks this shows in its pull request
       - uses: actions/download-artifact@v4
         with:
-          pattern: desktop-*
-          merge-multiple: true
-          path: dist
+          name: jar
 
       - uses: actions/download-artifact@v4
         with:
-          name: app-jar
-          path: dist
+          name: desktop-Windows
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-macOS
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          mv dist/app.jar "dist/sensor-data-collector-${{ needs.jar.outputs.version }}.jar"
-          # a release drafted in the GitHub UI creates the tag itself; attach the files to it then
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          # a release made in the GitHub UI creates the tag itself: add the files, and the notes if it has none
+          if text=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body 2> /dev/null); then
+            gh release upload "$GITHUB_REF_NAME" ./*.jar ./*.zip --clobber
+            [ -n "$text" ] || gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes \
-              --title "Sensor Data Collector ${{ needs.jar.outputs.version }}"
+            gh release create "$GITHUB_REF_NAME" ./*.jar ./*.zip --notes-file notes.md \
+              --title "Sensor Data Collector ${GITHUB_REF_NAME#v}"
           fi

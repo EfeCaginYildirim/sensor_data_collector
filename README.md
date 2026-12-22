@@ -27,7 +27,7 @@ switch to your vendor API in Settings.
 
 The [releases](https://github.com/EfeCaginYildirim/sensor_data_collector/releases) page has a zip
 per platform. It contains its own trimmed Java runtime, so nothing else needs to be installed
-(about 35 MB to download, 48 MB unpacked).
+(about 35 MB to download, 48 MB unpacked). The [changelog](CHANGELOG.md) says what is new.
 
 - **Windows**: unzip, open the `SensorDataCollector` folder and double-click
   `SensorDataCollector.exe`. The app is not code-signed, so the first start shows *Windows
