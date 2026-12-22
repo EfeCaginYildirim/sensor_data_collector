@@ -5,9 +5,10 @@
 # an empty data folder of its own (SDC_DATA_DIR), so running this on your own computer leaves your
 # settings and data alone.
 #
-# On the build server (CI=true) it also presses keys and buttons, to save a file through the system's
-# dialog and to close the window with the mouse. Elsewhere it does not: the keys would go to whatever
-# window you are using, and macOS asks for a permission first.
+# On the build server (CI=true) it also presses keys and buttons: to use a menu shortcut, to work in
+# another program, to save a file through the system's dialog and to close the window with the mouse.
+# Elsewhere it does not: the keys would go to whatever window you are using, and macOS asks for a
+# permission first.
 #
 # Usage: packaging/smoke-test.sh <unpacked-app-dir> <expected-version> [<screenshot.png>]
 set -euo pipefail
@@ -21,7 +22,8 @@ data=$(mktemp -d)
 window=true
 
 # launch            starts the app and returns when it has ended
-# window_on_screen  true if the app's window can be seen
+# window_on_screen  true if the app's window is open
+# window_in_front   true if it is also the one the user sees
 # stop_app          ends the app after a failure
 # hide_window, close_window, press_enter, take_screenshot <file>
 case "$(uname -s)" in
@@ -40,7 +42,14 @@ case "$(uname -s)" in
         app.activationPolicy == 0 && ObjC.deepUnwrap(ObjC.castRefToObject(windows)).some((w) =>
           w.kCGWindowOwnerPID == app.processIdentifier && w.kCGWindowLayer == 0)")" = true ]
     }
-    hide_window() { app 'app.hide' > /dev/null; }
+    window_in_front() { window_on_screen; }
+    hide_window() {
+      if [ "${CI:-}" = true ]; then # "Minimize" in the Window menu
+        osascript -e 'tell application "System Events" to keystroke "m" using command down'
+      else
+        app 'app.hide' > /dev/null
+      fi
+    }
     close_window() {
       if [ "${CI:-}" = true ]; then
         osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid)) \
@@ -58,6 +67,7 @@ case "$(uname -s)" in
     app() {
       powershell -NoProfile -Command "\$ErrorActionPreference = 'Stop'
         Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+        Add-Type -Namespace Win -Name Api -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();'
         \$app = Get-Process -Id (Get-NetTCPConnection -State Listen -LocalPort $port).OwningProcess
         \$window = [Windows.Automation.AutomationElement]::FromHandle(\$app.MainWindowHandle).GetCurrentPattern(
           [Windows.Automation.WindowPattern]::Pattern)
@@ -67,7 +77,14 @@ case "$(uname -s)" in
     window_on_screen() {
       [ "$(app '"$($app.MainWindowTitle), $($window.Current.WindowVisualState)"')" = "$title, Normal" ]
     }
-    hide_window() { app '$window.SetWindowVisualState("Minimized")'; }
+    window_in_front() { [ "$(app '[Win.Api]::GetForegroundWindow() -eq $app.MainWindowHandle')" = True ]; }
+    hide_window() {
+      if [ "${CI:-}" = true ]; then # Windows is strict about programs that come to the front while you type in another
+        app 'Start-Process notepad; Start-Sleep 3; [Windows.Forms.SendKeys]::SendWait("x")'
+      else
+        app '$window.SetWindowVisualState("Minimized")'
+      fi
+    }
     close_window() { app '$window.Close()'; }
     press_enter() { app '[Windows.Forms.SendKeys]::SendWait("{ENTER}")'; }
     take_screenshot() {
@@ -134,13 +151,17 @@ case "$status" in *"\"version\":\"$expected\""*) ;; *) fail "expected version $e
 case "$status" in *"\"window\":$window"*) ;; *) fail "expected \"window\":$window" ;; esac
 
 # a second start must bring back the window that is open and then end
-[ "$window" = false ] || hide_window
+if [ "$window" = true ]; then
+  hide_window
+  in_background() { ! window_in_front; }
+  wait_for 5 in_background || fail "the window did not go to the background"
+fi
 launch > /dev/null 2>&1 &
 wait_for 30 ended $! || fail "a second start did not end by itself"
 [ "$(cat "$data/instance.url")" = "$url" ] || fail "a second start replaced the running instance"
 api "${base}api/status" > /dev/null || fail "the first instance stopped answering"
 if [ "$window" = true ]; then
-  wait_for 10 window_on_screen || fail "a second start did not bring the window back"
+  wait_for 10 window_in_front || fail "a second start did not bring the window back"
   echo "second start: window is back"
 fi
 
