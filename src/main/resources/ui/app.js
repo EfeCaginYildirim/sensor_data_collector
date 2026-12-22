@@ -941,7 +941,7 @@ async function exportCsv(event) {
   const request = { spec: currentSpec(), format: EXPORT_FORMATS[$("#export-format").value] };
   button.disabled = true;
   result.className = "result";
-  result.textContent = state.window ? "" : t("export.preparing");
+  result.textContent = t("export.preparing");
   try {
     const file = await (state.window ? saveDataset(request) : downloadDataset(request));
     result.className = "result ok";
