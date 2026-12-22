@@ -49,6 +49,6 @@ final class Batches {
                 computed.add(new ComputedFeatureSample(day.plus(Duration.ofHours(h)), v));
             }
         }
-        return new MonitorBatch(placement(monitorId), window.end(), window, basic, computed);
+        return new MonitorBatch(placement(monitorId), window.end().plusSeconds(5), window, basic, computed);
     }
 }

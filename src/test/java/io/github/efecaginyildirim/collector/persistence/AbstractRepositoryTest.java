@@ -6,6 +6,10 @@ import io.github.efecaginyildirim.collector.dataset.Sampling;
 import io.github.efecaginyildirim.collector.model.BasicFeature;
 import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.model.ComputedFeatureSample;
+import io.github.efecaginyildirim.collector.model.MonitorInfo;
+import io.github.efecaginyildirim.collector.model.MonitorInfo.MonitorStatus;
+import io.github.efecaginyildirim.collector.model.Plant;
+import io.github.efecaginyildirim.collector.model.Plant.MonitorPlacement;
 import io.github.efecaginyildirim.collector.persistence.MotorDataReader.MonitorSummary;
 import io.github.efecaginyildirim.collector.persistence.MotorDataReader.StatusSnapshot;
 import io.github.efecaginyildirim.collector.persistence.MotorDataRepository.SaveResult;
@@ -16,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
@@ -25,13 +30,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.StringJoiner;
+import java.util.TimeZone;
 
 import static io.github.efecaginyildirim.collector.persistence.Batches.T0;
 import static io.github.efecaginyildirim.collector.persistence.Batches.batch;
 import static io.github.efecaginyildirim.collector.persistence.Batches.placement;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** What the repository has to do on every database it supports. */
+/** What the repository has to do on every database it supports. A column without Unicode would lose the Ω in the texts. */
 abstract class AbstractRepositoryTest {
 
     static final TimeWindow ALL = new TimeWindow(Instant.EPOCH, Instant.parse("2100-01-01T00:00:00Z"));
@@ -117,18 +124,67 @@ abstract class AbstractRepositoryTest {
     }
 
     @Test
+    void aMonitorThatMovedGetsItsNewPlace() throws Exception {
+        String places = "SELECT monitor_id, plant_id, area_id, area_name, machine_group_id, machine_group_name, "
+            + "machine_id, machine_name, monitor_name, device_identifier, orientation_code FROM dbo.monitor";
+        repo.save(batch(101, T0, 1));
+        assertEquals(List.of("101 1 10 Hall A 20 Line 1 30 Motor M-01 Bearing DE SN-1 H"), select(places));
+
+        MonitorInfo monitor = new MonitorInfo(101, "Bearing Ω", "SN-Ω", "Ω", MonitorStatus.UNKNOWN);
+        Plant.Machine machine = new Plant.Machine(31, "Motor Ω", List.of(monitor));
+        Plant.MachineGroup group = new Plant.MachineGroup(21, "Line Ω", List.of(machine));
+        Plant.Area area = new Plant.Area(11, "Hall Ω", List.of(group));
+        MonitorBatch next = batch(101, T0.plus(Duration.ofDays(1)), 1);
+        repo.save(new MonitorBatch(new MonitorPlacement(2, area, group, machine, monitor), next.collectedAt(), next.window(),
+            next.basic(), next.computed()));
+        assertEquals(List.of("101 2 11 Hall Ω 21 Line Ω 31 Motor Ω Bearing Ω SN-Ω Ω"), select(places));
+    }
+
+    @Test
     void valuesRoundTripExactlyIncludingNullsAndUnicode() {
         Map<ComputedFeature, Double> values = new EnumMap<>(ComputedFeature.class);
         values.put(ComputedFeature.RPM, 1479.123456789);
         values.put(ComputedFeature.LOAD, 0.0);
-        ComputedFeatureSample sample = new ComputedFeatureSample(T0.plusMillis(250), values);
-        BasicFeature basic = new BasicFeature(T0, "Łódź-ž", "{\"note\":\"vibration Ω\"}", "{}", "{}");
+        ComputedFeatureSample sample = new ComputedFeatureSample(T0.plusMillis(251), values);
+        BasicFeature basic = new BasicFeature(T0, "bf-Ω", "{\"note\":\"" + "vibration Ω ".repeat(1_000) + "\"}", "{\"min\":\"Ω\"}", "{\"max\":\"Ω\"}");
         TimeWindow w = new TimeWindow(T0, T0.plusSeconds(60));
 
         repo.save(new MonitorBatch(placement(7), w.end(), w, List.of(basic), List.of(sample)));
 
         assertEquals(List.of(sample), computed(7), "millisecond time, exact double, 0.0 kept, missing stays missing");
         assertEquals(List.of(basic), repo.basicFeatures(7, ALL));
+    }
+
+    @Test
+    void aLongHistoryIsWrittenInSeveralBatches() {
+        MonitorBatch history = batch(101, T0, 300); // 1,200 computed samples, sent 1,000 at a time
+        repo.save(history);
+        assertEquals(history.basic(), repo.basicFeatures(101, ALL));
+        assertEquals(history.computed(), computed(101));
+    }
+
+    @Test
+    void timesAreStoredInUtcWhereverTheComputerIs() throws Exception {
+        MonitorBatch night = batch(101, Instant.parse("2025-03-30T02:30:00Z"), 1); // no clock in Paris showed 02:30 that night
+        RunRecord run = new RunRecord("a", night.window().start(), Duration.ofMillis(1200), "SUCCESS", Optional.empty(), 1, 0, 5, "summary");
+        TimeZone before = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"));
+            repo.save(night);
+            repo.record(run);
+            SampleExclusion exclusion = repo.addExclusion(101, night.window(), "maintenance", night.window().start());
+
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tokyo"));
+            assertEquals(night.basic(), repo.basicFeatures(101, ALL));
+            assertEquals(night.computed(), computed(101));
+            assertEquals(night.window().end(), repo.watermark(101).orElseThrow());
+            assertEquals(night.collectedAt(), repo.statusHistory(101, 1).get(0).collectedAt());
+            assertEquals(List.of(run), repo.recentRuns(1));
+            assertEquals(List.of(exclusion), repo.exclusions(List.of()));
+            assertEquals(List.of("1"), select("SELECT COUNT(*) FROM dbo.basic_feature WHERE sample_time = '2025-03-30T02:30:00'"));
+        } finally {
+            TimeZone.setDefault(before);
+        }
     }
 
     @Test
@@ -152,7 +208,8 @@ abstract class AbstractRepositoryTest {
     void monitorSummariesShowHierarchyWatermarkLatestStatusAndCounts() {
         repo.save(batch(102, T0, 2));
         repo.save(batch(101, T0, 1));
-        repo.save(batch(101, T0.plus(Duration.ofDays(1)), 1));
+        MonitorBatch latest = batch(101, T0.plus(Duration.ofDays(1)), 1);
+        repo.save(latest);
 
         List<MonitorSummary> monitors = repo.monitors();
 
@@ -161,9 +218,8 @@ abstract class AbstractRepositoryTest {
         assertEquals("Motor M-01", m.machineName());
         assertEquals("Hall A", m.areaName());
         assertEquals(Optional.of(T0.plus(Duration.ofDays(2))), m.collectedUntil());
-        assertEquals(T0.plus(Duration.ofDays(2)), m.latestStatus().orElseThrow().collectedAt(), "latest of two snapshots");
-        assertEquals(87, m.latestStatus().orElseThrow().status().healthScore());
-        assertNull(m.latestStatus().orElseThrow().status().alarms(), "NULL stays null when read back");
+        assertEquals(new StatusSnapshot(latest.collectedAt(), latest.placement().monitor().status()), m.latestStatus().orElseThrow(),
+            "latest of two snapshots; NULL stays null when read back");
         assertEquals(2, m.basicSamples());
         assertEquals(8, m.computedSamples());
     }
@@ -181,7 +237,7 @@ abstract class AbstractRepositoryTest {
         }
         List<StatusSnapshot> history = repo.statusHistory(101, 3);
         assertEquals(3, history.size());
-        assertEquals(T0.plus(Duration.ofDays(4)), history.get(0).collectedAt());
+        assertEquals(batch(101, T0.plus(Duration.ofDays(3)), 1).collectedAt(), history.get(0).collectedAt());
         assertTrue(history.get(0).collectedAt().isAfter(history.get(1).collectedAt()));
     }
 
@@ -222,13 +278,13 @@ abstract class AbstractRepositoryTest {
     void runHistoryIsNewestFirst() {
         repo.record(new RunRecord("a", T0, Duration.ofMillis(1200), "SUCCESS", Optional.empty(), 3, 0, 15, "summary a"));
         repo.record(new RunRecord("b", T0.plus(Duration.ofDays(1)), Duration.ofMillis(800), "PARTIAL",
-            Optional.of("x".repeat(3000)), 3, 1, 5, "summary b — ž"));
+            Optional.of("Ω".repeat(3000)), 3, 1, 5, "summary b Ω"));
 
         List<RunRecord> runs = repo.recentRuns(10);
         assertEquals(List.of("b", "a"), runs.stream().map(RunRecord::runId).toList());
         assertEquals(Duration.ofMillis(800), runs.get(0).elapsed());
-        assertEquals(2000, runs.get(0).failure().orElseThrow().length(), "long failures are truncated");
-        assertEquals("summary b — ž", runs.get(0).summary());
+        assertEquals("Ω".repeat(2000), runs.get(0).failure().orElseThrow(), "long failures are truncated");
+        assertEquals("summary b Ω", runs.get(0).summary());
         assertEquals(1, repo.recentRuns(1).size());
     }
 
@@ -241,7 +297,7 @@ abstract class AbstractRepositoryTest {
         TimeWindow day2 = new TimeWindow(T0.plus(Duration.ofDays(1)), T0.plus(Duration.ofDays(2)));
 
         SampleExclusion a = repo.addExclusion(101, day2, "  bearing replaced  ", T0);
-        SampleExclusion b = repo.addExclusion(102, new TimeWindow(T0, T0.plusSeconds(3600)), "sensor unplugged — ž", T0);
+        SampleExclusion b = repo.addExclusion(102, new TimeWindow(T0, T0.plusSeconds(3600)), "cable has 40 Ω", T0);
 
         assertTrue(a.id() > 0 && b.id() > a.id());
         assertEquals("bearing replaced", a.reason(), "reasons are trimmed");
@@ -295,6 +351,21 @@ abstract class AbstractRepositoryTest {
             out.add(new ComputedFeatureSample(row.time(), v));
         });
         return out;
+    }
+
+    /** @return the rows of a query on the repository's database, with a space between the columns */
+    List<String> select(String sql) throws Exception {
+        try (Connection c = connect(); Statement s = c.createStatement(); ResultSet rs = s.executeQuery(sql)) {
+            List<String> rows = new ArrayList<>();
+            while (rs.next()) {
+                StringJoiner row = new StringJoiner(" ");
+                for (int i = 1; i <= rs.getMetaData().getColumnCount(); i++) {
+                    row.add(rs.getString(i));
+                }
+                rows.add(row.toString());
+            }
+            return rows;
+        }
     }
 
     /** A connection to the repository's own database, reached through its connection factory. */
