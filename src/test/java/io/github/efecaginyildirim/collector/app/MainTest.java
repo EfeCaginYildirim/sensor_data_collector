@@ -12,6 +12,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.net.CookieManager;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -196,9 +197,9 @@ class MainTest {
         URI link = URI.create(bytes.toString(StandardCharsets.UTF_8).lines().filter(l -> l.contains("?token=")).findFirst().orElseThrow()
             .replaceFirst(".*http", "http"));
 
-        try (HttpClient http = HttpClient.newHttpClient()) {
-            http.send(HttpRequest.newBuilder(link.resolve("/api/shutdown"))
-                .header("Cookie", "sdc_session=" + link.getQuery().substring("token=".length())).header("Content-Type", "application/json")
+        try (HttpClient http = HttpClient.newBuilder().cookieHandler(new CookieManager()).build()) {
+            http.send(HttpRequest.newBuilder(link).build(), HttpResponse.BodyHandlers.discarding()); // signs in
+            http.send(HttpRequest.newBuilder(link.resolve("/api/shutdown")).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.discarding());
         }
 

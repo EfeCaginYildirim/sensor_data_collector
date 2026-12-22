@@ -34,8 +34,9 @@ The app opens in a window of its own. In Settings, you switch from the demo data
   features. The demo fleet includes two motors with a developing bearing defect.
 - **Collect** — run a collection, watch it fetch time range by time range, read the run history.
 - **Data** — choose what goes into a CSV file without touching the collected data (see below).
-- **Settings** — demo or vendor API, credentials (the password is saved in your user folder and
-  never sent back to the browser), and an optional daily schedule.
+- **Settings** — demo or vendor API, credentials, and an optional daily schedule. The password is
+  saved in your user folder and never sent back to the page. If the base URL changes to a different
+  server, the app asks for it again.
 - **Language** — English or French, chosen in the top bar and remembered with the settings
   (English on first launch). Numbers, dates and chart axes follow the chosen language rather than
   the computer's or the browser's: `2,80` and `8 nov. 2026, 13:30` in French. Console and log
@@ -102,8 +103,8 @@ on Windows, `~/Library/Application Support/SensorDataCollector` on macOS), in on
 file per mode.
 
 The page comes from a small web server inside the app that only listens on `127.0.0.1`. The link
-the app opens carries a random 256-bit token, which is exchanged for an `HttpOnly`,
-`SameSite=Strict` cookie; requests with a foreign `Host` header (DNS rebinding), cross-origin or
+the app opens works only once: its random 256-bit token is exchanged for an `HttpOnly`,
+`SameSite=Strict` cookie. Requests with a foreign `Host` header (DNS rebinding), cross-origin or
 non-JSON writes are refused, and a strict Content-Security-Policy allows only the app's own
 scripts. The window shows nothing but these pages: other addresses and pop-ups are blocked.
 
@@ -216,9 +217,9 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 365 tests and runs in under a minute. It covers 94 % of the lines, leaving out the
+The suite has 379 tests and runs in under a minute. It covers 94 % of the lines, leaving out the
 native window: that needs a screen, so `packaging/smoke-test.sh` tries it out in the finished package.
-Another 28 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit
+Another 31 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit
 and in Chromium, the engines of the app's window on macOS and Windows: the first collection, charts,
 filters, excluding a range by dragging, CSV export, saved selections, settings, both languages and
 narrow windows. They also fail if the page logs an error. Examples of what the tests pin down:

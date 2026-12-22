@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.util.List;
+
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -41,6 +43,27 @@ class SettingsUiTest extends AbstractUiTest {
             assertThat(page.locator("#settings-result")).hasText("Settings saved.");
             assertThat(field("Password")).hasValue("");
             assertThat(field("Password")).hasAttribute("placeholder", "Saved. Leave empty to keep it");
+            button("Test connection").click();
+            assertThat(page.locator("#settings-result")).hasText("Connected to plant 1 (Demo Plant): 2 of 2 monitors found");
+        }
+    }
+
+    @Test
+    void aDifferentServerNeedsThePasswordAgain() throws Exception {
+        try (FakeMonitoringServer vendor = vendor(11, 12); FakeMonitoringServer other = vendor(11, 12)) {
+            useVendor(vendor);
+            open("Settings");
+            assertThat(field("Base URL")).hasValue(vendor.baseUri().toString());
+            field("Base URL").fill(other.baseUri().toString());
+
+            for (String button : List.of("Test connection", "Save settings")) {
+                button(button).click();
+                assertThat(page.locator("#problems li")).hasText("“Password” must be entered again, because the base URL has changed");
+            }
+            assertThat(field("Password")).hasClass("invalid");
+            assertEquals(List.of(), other.requests());
+
+            field("Password").fill("secret");
             button("Test connection").click();
             assertThat(page.locator("#settings-result")).hasText("Connected to plant 1 (Demo Plant): 2 of 2 monitors found");
         }

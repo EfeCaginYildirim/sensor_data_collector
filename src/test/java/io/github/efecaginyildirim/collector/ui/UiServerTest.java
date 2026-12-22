@@ -50,7 +50,7 @@ class UiServerTest {
     void start() throws Exception {
         service = new CollectorService(dir, CLOCK);
         server = UiServer.start(service, 0, shutdownRequested::countDown, Optional.empty());
-        HttpResponse<String> login = http.send(HttpRequest.newBuilder(server.launchUri()).build(), HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> login = http.send(HttpRequest.newBuilder(server.newLink()).build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(303, login.statusCode());
         cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
     }
@@ -65,18 +65,36 @@ class UiServerTest {
 
     @Test
     void launchLinkIsExchangedForAStrictHttpOnlyCookie() throws Exception {
-        HttpResponse<String> r = http.send(HttpRequest.newBuilder(server.launchUri()).build(), HttpResponse.BodyHandlers.ofString());
+        URI link = server.newLink();
+        HttpResponse<String> r = get(link, null);
         String setCookie = r.headers().firstValue("Set-Cookie").orElseThrow();
         assertTrue(setCookie.contains("HttpOnly"), setCookie);
         assertTrue(setCookie.contains("SameSite=Strict"), setCookie);
         assertEquals("/", r.headers().firstValue("Location").orElseThrow(), "the token does not stay in the address bar");
-        assertTrue(server.launchUri().toString().startsWith("http://127.0.0.1:"));
-        assertTrue(server.launchUri().getQuery().length() > 40, "256-bit token");
+        assertTrue(link.toString().startsWith("http://127.0.0.1:"));
+        assertTrue(link.getQuery().length() > 40, "256-bit token");
+    }
+
+    @Test
+    void aLinkSignsInOnlyOnce() throws Exception {
+        URI link = server.newLink();
+        URI another = server.newLink();
+
+        assertTrue(signsIn(link));
+
+        assertFalse(signsIn(link), "other users of the computer can see it in the list of processes");
+        assertTrue(signsIn(another), "each link works on its own");
+    }
+
+    @Test
+    void aLinkDoesNotContainTheSecretOfTheSession() throws Exception {
+        String token = server.newLink().getQuery().substring("token=".length());
+        assertEquals(401, get("/api/status", "sdc_session=" + token).statusCode());
     }
 
     @Test
     void wrongTokensAndMissingSessionsAreRejected() throws Exception {
-        assertEquals(403, get(URI.create(server.baseUri() + "?token=guess"), null).statusCode());
+        assertFalse(signsIn(URI.create(server.baseUri() + "?token=guess")));
         assertEquals(401, get("/api/status", null).statusCode());
         assertEquals(401, get("/api/status", "sdc_session=guess").statusCode());
         assertEquals(200, get("/api/status", cookie).statusCode());
@@ -262,7 +280,7 @@ class UiServerTest {
         try {
             for (String client : List.of("WebView/1", "WebView/1", "x".repeat(5000))) {
                 http.send(HttpRequest.newBuilder(server.baseUri().resolve("/api/status")).header("User-Agent", client)
-                    .header("Cookie", "sdc_session=" + server.launchUri().getQuery().substring("token=".length())).build(),
+                    .header("Cookie", cookie).build(),
                     HttpResponse.BodyHandlers.discarding());
             }
         } finally {
@@ -275,6 +293,14 @@ class UiServerTest {
     }
 
     // ─── helpers ─────────────────────────────────────────────────────────────────
+
+    /** @return whether the link starts a session; either way it leads to the page, which says what to do without one */
+    boolean signsIn(URI link) throws Exception {
+        HttpResponse<String> r = get(link, null);
+        assertEquals(303, r.statusCode());
+        assertEquals("/", r.headers().firstValue("Location").orElseThrow());
+        return r.headers().firstValue("Set-Cookie").isPresent();
+    }
 
     JsonNode awaitIdle() throws Exception {
         long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();

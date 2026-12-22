@@ -70,11 +70,21 @@ class WindowApiTest {
 
     @Test
     void aSecondLaunchCanBringTheWindowToTheFront() throws Exception {
-        assertEquals(RunningInstance.Answer.SHOWN, RunningInstance.showWindow(server.launchUri()));
+        assertEquals(new RunningInstance.Shown(), RunningInstance.showWindow(server.sessionUri()));
         assertEquals(1, window.broughtToFront.get());
+    }
 
+    @Test
+    void withoutAWindowASecondLaunchGetsANewLinkForTheBrowser() throws Exception {
         try (UiServer inBrowser = UiServer.start(service, 0, () -> { }, Optional.empty())) {
-            assertEquals(RunningInstance.Answer.NO_WINDOW, RunningInstance.showWindow(inBrowser.launchUri()));
+            for (int launch = 0; launch < 2; launch++) {
+                RunningInstance.Answer answer = RunningInstance.showWindow(inBrowser.sessionUri());
+
+                URI link = assertInstanceOf(RunningInstance.NoWindow.class, answer).link();
+                assertEquals(inBrowser.baseUri(), link.resolve("/"));
+                HttpResponse<Void> login = http.send(HttpRequest.newBuilder(link).build(), HttpResponse.BodyHandlers.discarding());
+                assertTrue(login.headers().firstValue("Set-Cookie").isPresent());
+            }
         }
     }
 
@@ -87,8 +97,8 @@ class WindowApiTest {
         });
         older.start();
         try {
-            assertEquals(RunningInstance.Answer.NO_WINDOW,
-                RunningInstance.showWindow(URI.create("http://127.0.0.1:" + older.getAddress().getPort() + "/?token=abc")));
+            URI published = URI.create("http://127.0.0.1:" + older.getAddress().getPort() + "/?token=abc");
+            assertEquals(new RunningInstance.NoWindow(published), RunningInstance.showWindow(published), "there it is the link, too");
         } finally {
             older.stop(0);
         }
@@ -100,9 +110,9 @@ class WindowApiTest {
         try (ServerSocket s = new ServerSocket(0)) {
             freePort = s.getLocalPort();
         }
-        assertEquals(RunningInstance.Answer.UNREACHABLE,
+        assertEquals(new RunningInstance.Unreachable(),
             RunningInstance.showWindow(URI.create("http://127.0.0.1:" + freePort + "/?token=abc")));
-        assertEquals(RunningInstance.Answer.UNREACHABLE,
+        assertEquals(new RunningInstance.Unreachable(),
             RunningInstance.showWindow(URI.create(server.baseUri() + "?token=guess")));
         assertEquals(0, window.broughtToFront.get());
     }
@@ -226,9 +236,10 @@ class WindowApiTest {
     }
 
     private HttpResponse<String> send(UiServer to, String method, String path, String body) throws Exception {
-        String token = to.launchUri().getQuery().substring("token=".length());
+        HttpResponse<Void> login = http.send(HttpRequest.newBuilder(to.newLink()).build(), HttpResponse.BodyHandlers.discarding());
+        String cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
         return http.send(HttpRequest.newBuilder(to.baseUri().resolve(path))
-            .header("Cookie", "sdc_session=" + token).header("Content-Type", "application/json")
+            .header("Cookie", cookie).header("Content-Type", "application/json")
             .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body))
             .build(), HttpResponse.BodyHandlers.ofString());
     }

@@ -1,6 +1,7 @@
 package io.github.efecaginyildirim.collector.ui;
 
 import com.microsoft.playwright.Route;
+import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -57,6 +58,21 @@ class LanguageUiTest extends AbstractUiTest {
         chooseVendorApi();
         button("Enregistrer les paramètres").click();
         assertThat(page.locator("#problems li").first()).hasText("« URL de base » est obligatoire");
+    }
+
+    @Test
+    void theReasonToEnterThePasswordAgainIsTranslated() throws Exception {
+        try (FakeMonitoringServer vendor = vendor(11)) {
+            useVendor(vendor);
+            assertEquals(List.of(), service.setLanguage("fr"));
+            open("Paramètres");
+            assertThat(field("URL de base")).hasValue(vendor.baseUri().toString());
+            field("URL de base").fill("https://api.example.org/v1");
+
+            button("Tester la connexion").click();
+
+            assertThat(page.locator("#problems li")).hasText("« Mot de passe » doit être saisi à nouveau, car l'URL de base a changé");
+        }
     }
 
     @Test

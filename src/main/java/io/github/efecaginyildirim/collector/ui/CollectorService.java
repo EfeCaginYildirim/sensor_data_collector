@@ -449,13 +449,8 @@ public final class CollectorService implements AutoCloseable {
      * @return the result
      */
     public ConnectionCheck testConnection(Map<String, String> changes) {
-        Map<String, String> s = new LinkedHashMap<>(settings.load());
-        changes.forEach((k, v) -> {
-            if (!(SettingsStore.SECRET_KEYS.contains(k) && (v == null || v.isEmpty()))) {
-                s.put(k, v == null ? "" : v.strip());
-            }
-        });
-        List<String> problems = SettingsStore.validate(s);
+        List<String> problems = new ArrayList<>();
+        Map<String, String> s = settings.merge(changes, problems);
         if (!problems.isEmpty()) {
             return new ConnectionCheck(false, "", List.of(), List.of(), problems);
         }

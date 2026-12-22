@@ -15,9 +15,9 @@ public interface AppWindow {
     /**
      * Loads the UI into the window.
      *
-     * @param page the server's launch URL
+     * @param link a link of the server, which signs the window in
      */
-    void show(URI page);
+    void show(URI link);
 
     /** Handles input and repaints until the window is closed. */
     void runUntilClosed();

@@ -144,8 +144,9 @@ ended() { ! kill -0 "$1" 2>/dev/null; }
 launch > /dev/null 2>&1 &
 first=$!
 wait_for 60 test -s "$data/instance.url" || fail "the app did not start within 60 s"
-url=$(cat "$data/instance.url")
-base=${url%%\?*}
+instance=$(cat "$data/instance.url") # two lines: the app's address and the secret of its session
+base=${instance%%$'\n'*}
+secret=${instance#*$'\n'}
 port=${base##*:}
 port=${port%/}
 echo "started: $base"
@@ -158,9 +159,7 @@ if [ "$window" = true ]; then
   [ -z "$screenshot" ] || { sleep 2; take_screenshot "$screenshot"; }
 fi
 
-cookies=$(mktemp)
-curl -sf -c "$cookies" -o /dev/null "$url" || fail "sign-in"
-api() { curl -sf -b "$cookies" -H 'Content-Type: application/json' "$@"; }
+api() { curl -sf -b "sdc_session=$secret" -H 'Content-Type: application/json' "$@"; }
 
 status=$(api "${base}api/status") || fail "status"
 echo "status: $status"
@@ -175,7 +174,7 @@ if [ "$window" = true ]; then
 fi
 launch > /dev/null 2>&1 &
 wait_for 30 ended $! || fail "a second start did not end by itself"
-[ "$(cat "$data/instance.url")" = "$url" ] || fail "a second start replaced the running instance"
+[ "$(cat "$data/instance.url")" = "$instance" ] || fail "a second start replaced the running instance"
 api "${base}api/status" > /dev/null || fail "the first instance stopped answering"
 if [ "$window" = true ]; then
   wait_for 10 window_on_screen || fail "a second start did not bring the window back"
@@ -229,4 +228,4 @@ fi
 wait_for 30 ended "$first" || fail "the app is still running after its window was closed"
 [ ! -e "$data/instance.url" ] || fail "the app did not end cleanly"
 echo "closed: the app has ended"
-rm -rf "$data" "$cookies" 2>/dev/null || true # Windows may still hold the web view's cache
+rm -rf "$data" 2>/dev/null || true # Windows may still hold the web view's cache

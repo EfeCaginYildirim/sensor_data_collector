@@ -16,9 +16,9 @@ import java.util.Optional;
  *
  * <p>The guard is an operating-system file lock on {@code instance.lock}: it is released
  * automatically when the process exits, even after a crash, so a stale lock can never block the
- * next start. The running instance writes its launch URL (including the session token) to
- * {@code instance.url}, readable only by the user; a second launch opens that URL instead of
- * starting another server on the same database.
+ * next start. The running instance writes its address and the secret of its session to
+ * {@code instance.url}, readable only by the user; with them, a second launch asks it to show itself
+ * (see {@link RunningInstance}) instead of starting another server on the same database.
  */
 public final class SingleInstance implements AutoCloseable {
 
@@ -45,9 +45,9 @@ public final class SingleInstance implements AutoCloseable {
     /**
      * Another process owns the data directory.
      *
-     * @param launchUrl the URL it published, if it has started its server
+     * @param address what it published, if it has started its server
      */
-    public record AlreadyRunning(Optional<URI> launchUrl) implements Acquisition { }
+    public record AlreadyRunning(Optional<URI> address) implements Acquisition { }
 
     /**
      * Tries to become the instance for {@code dataDirectory}.
@@ -76,28 +76,30 @@ public final class SingleInstance implements AutoCloseable {
     }
 
     /**
-     * Publishes the launch URL for later launches.
+     * Tells later launches how to reach this one.
      *
-     * @param launchUrl URL including the session token
+     * @param address see {@link UiServer#sessionUri()}
      * @throws IOException if the file cannot be written
      */
-    public void publish(URI launchUrl) throws IOException {
+    public void publish(URI address) throws IOException {
         Path temp = Files.createTempFile(urlFile.getParent(), ".instance-", ".tmp");
         SettingsStore.restrictToOwner(temp);
-        Files.writeString(temp, launchUrl.toString(), StandardCharsets.UTF_8);
+        // the secret gets a line of its own: version 2.0.2 would open a link in the browser
+        Files.writeString(temp, address.toString().replace("?token=", "\n"), StandardCharsets.UTF_8);
         Files.move(temp, urlFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
 
     private static Optional<URI> readUrl(Path urlFile) {
         try {
-            return Files.exists(urlFile) ? Optional.of(URI.create(Files.readString(urlFile, StandardCharsets.UTF_8).strip()))
+            return Files.exists(urlFile)
+                ? Optional.of(URI.create(Files.readString(urlFile, StandardCharsets.UTF_8).strip().replace("\n", "?token=")))
                 : Optional.empty();
         } catch (IOException | IllegalArgumentException e) {
             return Optional.empty();
         }
     }
 
-    /** Removes the published URL and releases the lock. */
+    /** Removes the published address and releases the lock. */
     @Override
     public void close() {
         try {

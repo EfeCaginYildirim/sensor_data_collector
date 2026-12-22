@@ -18,6 +18,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -31,9 +33,11 @@ import java.util.concurrent.TimeUnit;
  * processes and against web pages open in the same browser:
  * <ul>
  *   <li>binds to {@code 127.0.0.1} only;</li>
- *   <li>a random 256-bit token is generated per launch and passed in the URL the app opens; the
- *       first request exchanges it for an {@code HttpOnly}, {@code SameSite=Strict} session cookie
- *       and redirects to a clean URL; every API call requires that cookie;</li>
+ *   <li>the link that the app opens carries a random 256-bit token, which is exchanged for an
+ *       {@code HttpOnly}, {@code SameSite=Strict} session cookie, and redirects to a clean URL;
+ *       every API call requires that cookie. A link works only once, because a browser gets it as
+ *       an argument, which other users of the computer can see. If one of them is quicker than the
+ *       browser, the page says that it is not signed in;</li>
  *   <li>requests whose {@code Host} header is not this server are refused (DNS rebinding);</li>
  *   <li>state-changing requests must be JSON and, when an {@code Origin} is sent, same-origin —
  *       a cross-site form cannot produce such a request without a CORS preflight, which this
@@ -54,12 +58,12 @@ public final class UiServer implements AutoCloseable {
     private final HttpServer server;
     private final ExecutorService executor;
     private final UiApi api;
-    private final String token;
+    private final String session = randomToken();
+    private final Set<String> unusedLinks = ConcurrentHashMap.newKeySet();
 
-    private UiServer(HttpServer server, UiApi api, String token) {
+    private UiServer(HttpServer server, CollectorService service, Runnable onShutdownRequest, Optional<AppWindow> window) {
         this.server = server;
-        this.api = api;
-        this.token = token;
+        this.api = new UiApi(service, onShutdownRequest, window, this::newLinkToken);
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);
         server.createContext("/", this::handle);
@@ -77,12 +81,9 @@ public final class UiServer implements AutoCloseable {
      */
     public static UiServer start(CollectorService service, int port, Runnable onShutdownRequest, Optional<AppWindow> window)
         throws IOException {
-        UiApi api = new UiApi(Objects.requireNonNull(service), Objects.requireNonNull(onShutdownRequest), Objects.requireNonNull(window));
-        byte[] secret = new byte[32];
-        new SecureRandom().nextBytes(secret);
-        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
         HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
-        UiServer ui = new UiServer(http, api, token);
+        UiServer ui = new UiServer(http, Objects.requireNonNull(service), Objects.requireNonNull(onShutdownRequest),
+            Objects.requireNonNull(window));
         http.start();
         return ui;
     }
@@ -92,9 +93,30 @@ public final class UiServer implements AutoCloseable {
         return URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
     }
 
-    /** @return the URI to open in the window or browser; it carries the session token */
-    public URI launchUri() {
-        return URI.create(baseUri() + "?token=" + token);
+    /** @return a new link that signs the window or a browser in; it works only once */
+    public URI newLink() {
+        return withToken(baseUri(), newLinkToken());
+    }
+
+    /** @return the address with the secret of the session, for {@link SingleInstance#publish}; not for a browser */
+    public URI sessionUri() {
+        return withToken(baseUri(), session);
+    }
+
+    static URI withToken(URI address, String token) {
+        return address.resolve("/?token=" + token);
+    }
+
+    private String newLinkToken() {
+        String token = randomToken();
+        unusedLinks.add(token);
+        return token;
+    }
+
+    private static String randomToken() {
+        byte[] bytes = new byte[32];
+        new SecureRandom().nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     /**
@@ -155,13 +177,12 @@ public final class UiServer implements AutoCloseable {
             throw new HttpError(405, "method not allowed");
         }
         if (path.equals("/")) {
-            Optional<String> offered = Http.queryParam(ex, "token");
-            if (offered.isPresent()) {
-                if (!constantTimeEquals(offered.get(), token)) {
-                    throw new HttpError(403, "invalid or expired link - open the app again");
+            Optional<String> token = Http.queryParam(ex, "token");
+            if (token.isPresent()) {
+                if (unusedLinks.remove(token.get())) {
+                    ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + session + "; Path=/; HttpOnly; SameSite=Strict");
                 }
-                ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + token + "; Path=/; HttpOnly; SameSite=Strict");
-                ex.getResponseHeaders().set("Location", "/");
+                ex.getResponseHeaders().set("Location", "/"); // where the page says what to do if there is no session
                 ex.sendResponseHeaders(303, -1);
                 return;
             }
@@ -203,7 +224,7 @@ public final class UiServer implements AutoCloseable {
         for (String header : cookies) {
             for (String part : header.split(";")) {
                 String p = part.strip();
-                if (p.startsWith(COOKIE + "=") && constantTimeEquals(p.substring(COOKIE.length() + 1), token)) {
+                if (p.startsWith(COOKIE + "=") && constantTimeEquals(p.substring(COOKIE.length() + 1), session)) {
                     return true;
                 }
             }

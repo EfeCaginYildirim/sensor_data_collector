@@ -39,7 +39,7 @@ class BrowserUiTest extends AbstractUiTest {
 
     @Test
     void anAppThatStoppedIsReported() {
-        page.navigate(server.launchUri().toString());
+        page.navigate(server.newLink().toString());
         assertThat(page.getByText("No data yet. Collect once to fetch the history")).isVisible();
         page.evaluate("() => dispatchEvent(new Event('beforeunload'))"); // the user begins to leave, but stays
         server.close();
@@ -50,6 +50,21 @@ class BrowserUiTest extends AbstractUiTest {
     @Test
     void aPageOpenedWithoutTheAppsLinkSaysWhatToDo() {
         page.navigate(server.baseUri().toString());
+        assertThat(page.getByRole(AriaRole.ALERT)).hasText("This window is not signed in. Close it and start the app again; it opens a signed-in window.");
+        expectFailedRequests();
+    }
+
+    @Test
+    void theAppsLinkWorksOnlyOnce() {
+        String link = server.newLink().toString();
+        page.navigate(link);
+        assertThat(page.getByText("No data yet. Collect once to fetch the history")).isVisible();
+
+        page.navigate(link); // from the browser's history, for example; it is still signed in
+        assertThat(page.getByText("No data yet. Collect once to fetch the history")).isVisible();
+
+        page.context().clearCookies(); // like another browser
+        page.navigate(link);
         assertThat(page.getByRole(AriaRole.ALERT)).hasText("This window is not signed in. Close it and start the app again; it opens a signed-in window.");
         expectFailedRequests();
     }

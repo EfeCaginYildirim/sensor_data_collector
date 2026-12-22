@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.net.CookieManager;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -47,7 +48,7 @@ class DesktopAppTest {
     final CompletableFuture<URI> browser = new CompletableFuture<>();
     final ByteArrayOutputStream console = new ByteArrayOutputStream();
     final List<CompletableFuture<Integer>> apps = new ArrayList<>();
-    final HttpClient http = HttpClient.newHttpClient();
+    final HttpClient http = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
 
     @AfterEach
     void closeEverything() {
@@ -61,7 +62,7 @@ class DesktopAppTest {
     void theWindowShowsTheSignedInUiAndClosingItEndsTheApp() throws Exception {
         CompletableFuture<Integer> app = launchInWindow();
         URI page = window.awaitPage();
-        assertEquals(303, get(page).statusCode(), "the link signs the window in");
+        assertEquals(200, send(page, "GET", "/api/status", "").statusCode(), "the link signs the window in");
         assertTrue(Files.exists(dir.resolve("instance.url")));
 
         window.close();
@@ -314,12 +315,13 @@ class DesktopAppTest {
     void withoutAWindowToolkitTheUiOpensInTheBrowser() throws Exception {
         CompletableFuture<Integer> app = launch(app(Optional.empty()));
         URI page = browser.get(20, TimeUnit.SECONDS);
-        assertEquals(303, get(page).statusCode());
+        String secret = Files.readAllLines(dir.resolve("instance.url")).get(1);
+        assertFalse(page.toString().contains(secret), "the browser only gets a link that works once");
 
         assertEquals(0, app(Optional.empty()).run(), "a second launch opens the running session again");
         assertTrue(console().contains("already running"), console());
 
-        post(page, "/api/shutdown", "{}");
+        assertEquals(202, post(page, "/api/shutdown", "{}").statusCode());
         assertEquals(0, app.get(20, TimeUnit.SECONDS));
     }
 
@@ -348,8 +350,8 @@ class DesktopAppTest {
 
         assertEquals(0, new DesktopApp(dir, 0, out(), Optional.of(h -> fail("the running instance has no window")), reopened::complete).run());
 
-        assertEquals(page, reopened.get());
-        post(page, "/api/shutdown", "{}");
+        assertNotEquals(page, reopened.get(), "the first link may have been used already");
+        assertEquals(202, post(reopened.get(), "/api/shutdown", "{}").statusCode());
     }
 
     @Test
@@ -417,14 +419,13 @@ class DesktopAppTest {
         return http.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private HttpResponse<String> post(URI page, String path, String body) throws Exception {
-        return send(page, "POST", path, body);
+    private HttpResponse<String> post(URI link, String path, String body) throws Exception {
+        return send(link, "POST", path, body);
     }
 
-    private HttpResponse<String> send(URI page, String method, String path, String body) throws Exception {
-        return http.send(HttpRequest.newBuilder(page.resolve(path))
-            .header("Cookie", "sdc_session=" + page.getQuery().substring("token=".length()))
-            .header("Content-Type", "application/json")
+    private HttpResponse<String> send(URI link, String method, String path, String body) throws Exception {
+        get(link); // signs in
+        return http.send(HttpRequest.newBuilder(link.resolve(path)).header("Content-Type", "application/json")
             .method(method, HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
 }
