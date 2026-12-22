@@ -1,6 +1,5 @@
 package io.github.efecaginyildirim.collector.ui;
 
-import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -27,14 +26,12 @@ import io.github.efecaginyildirim.collector.window.AppWindow;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
@@ -46,7 +43,6 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -84,7 +80,6 @@ public final class UiServer implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(UiServer.class.getName());
     private static final ObjectMapper JSON = new ObjectMapper();
     static final String COOKIE = "sdc_session";
-    private static final int MAX_BODY = 64 * 1024;
     private static final Pattern MONITOR_PATH = Pattern.compile("^/api/monitors/(\\d{1,9})/(history|series)$");
     private static final Pattern EXCLUSION_PATH = Pattern.compile("^/api/exclusions/(\\d{1,18})$");
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm").withZone(ZoneOffset.UTC);
@@ -170,17 +165,6 @@ public final class UiServer implements AutoCloseable {
 
     // ─── Request pipeline ────────────────────────────────────────────────────────
 
-    /** An error that maps to an HTTP status. */
-    static final class HttpError extends RuntimeException {
-        private static final long serialVersionUID = 1L;
-        final int status;
-
-        HttpError(int status, String message) {
-            super(message);
-            this.status = status;
-        }
-    }
-
     private void handle(HttpExchange ex) throws IOException {
         try (ex) {
             ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
@@ -195,12 +179,12 @@ public final class UiServer implements AutoCloseable {
                     handleStatic(ex, path);
                 }
             } catch (HttpError e) {
-                sendJson(ex, e.status, JSON.createObjectNode().put("error", e.getMessage()));
+                Http.sendError(ex, e.status, e.getMessage());
             } catch (IllegalArgumentException e) {
-                sendJson(ex, 400, JSON.createObjectNode().put("error", e.getMessage()));
+                Http.sendError(ex, 400, e.getMessage());
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.ERROR, "request failed: " + ex.getRequestURI(), e);
-                sendJson(ex, 500, JSON.createObjectNode().put("error", e.getClass().getSimpleName() + ": " + e.getMessage()));
+                Http.sendError(ex, 500, e.getClass().getSimpleName() + ": " + e.getMessage());
             }
         }
     }
@@ -218,7 +202,7 @@ public final class UiServer implements AutoCloseable {
             throw new HttpError(405, "method not allowed");
         }
         if (path.equals("/")) {
-            Optional<String> offered = queryParam(ex, "token");
+            Optional<String> offered = Http.queryParam(ex, "token");
             if (offered.isPresent()) {
                 if (!constantTimeEquals(offered.get(), token)) {
                     throw new HttpError(403, "invalid or expired link - open the app again");
@@ -245,7 +229,7 @@ public final class UiServer implements AutoCloseable {
         if (extension.equals("html")) {
             ex.getResponseHeaders().set("Content-Security-Policy", CSP);
         }
-        send(ex, 200, type, body);
+        Http.send(ex, 200, type, body);
     }
 
     private void handleApi(HttpExchange ex, String path) throws IOException {
@@ -263,44 +247,44 @@ public final class UiServer implements AutoCloseable {
         switch (route) {
             case "GET /api/status" -> {
                 logClient(ex.getRequestHeaders().getFirst("User-Agent"));
-                sendJson(ex, 200, status());
+                Http.sendJson(ex, 200, status());
             }
-            case "GET /api/features" -> sendJson(ex, 200, features());
-            case "GET /api/monitors" -> sendJson(ex, 200, monitors());
-            case "GET /api/monitors/{id}/history" -> sendJson(ex, 200,
-                history(Integer.parseInt(monitor.group(1)), intParam(ex, "limit", 100, 1, 1000)));
-            case "GET /api/monitors/{id}/series" -> sendJson(ex, 200,
-                series(Integer.parseInt(monitor.group(1)), queryParam(ex, "features").orElse("KURTACCLX,BPFO"),
-                    intParam(ex, "points", 400, 10, 5000)));
-            case "GET /api/runs" -> sendJson(ex, 200, runs(intParam(ex, "limit", 20, 1, 500)));
+            case "GET /api/features" -> Http.sendJson(ex, 200, features());
+            case "GET /api/monitors" -> Http.sendJson(ex, 200, monitors());
+            case "GET /api/monitors/{id}/history" -> Http.sendJson(ex, 200,
+                history(Integer.parseInt(monitor.group(1)), Http.intParam(ex, "limit", 100, 1, 1000)));
+            case "GET /api/monitors/{id}/series" -> Http.sendJson(ex, 200,
+                series(Integer.parseInt(monitor.group(1)), Http.queryParam(ex, "features").orElse("KURTACCLX,BPFO"),
+                    Http.intParam(ex, "points", 400, 10, 5000)));
+            case "GET /api/runs" -> Http.sendJson(ex, 200, runs(Http.intParam(ex, "limit", 20, 1, 500)));
             case "POST /api/runs" -> startRun(ex);
-            case "GET /api/progress" -> sendJson(ex, 200, progress());
-            case "GET /api/settings" -> sendJson(ex, 200, settings());
+            case "GET /api/progress" -> Http.sendJson(ex, 200, progress());
+            case "GET /api/settings" -> Http.sendJson(ex, 200, settings());
             case "PUT /api/settings" -> saveSettings(ex);
             case "PUT /api/language" -> saveLanguage(ex);
-            case "POST /api/settings/test" -> sendJson(ex, 200, connectionCheck(service.testConnection(readStringMap(ex))));
+            case "POST /api/settings/test" -> Http.sendJson(ex, 200, connectionCheck(service.testConnection(Http.readStringMap(ex))));
             case "POST /api/dataset/preview" -> datasetPreview(ex);
             case "POST /api/dataset/series" -> datasetSeries(ex);
             case "POST /api/dataset/export" -> datasetExport(ex);
             case "POST /api/dataset/save" -> datasetSave(ex);
-            case "GET /api/exclusions" -> sendJson(ex, 200, exclusions(queryParam(ex, "monitors").orElse("")));
+            case "GET /api/exclusions" -> Http.sendJson(ex, 200, exclusions(Http.queryParam(ex, "monitors").orElse("")));
             case "POST /api/exclusions" -> addExclusion(ex);
             case "DELETE /api/exclusions/{id}" -> {
                 boolean removed = service.removeExclusion(Long.parseLong(exclusion.group(1)));
-                sendJson(ex, removed ? 200 : 404, JSON.createObjectNode().put("removed", removed));
+                Http.sendJson(ex, removed ? 200 : 404, JSON.createObjectNode().put("removed", removed));
             }
-            case "GET /api/presets" -> sendJson(ex, 200, presets());
+            case "GET /api/presets" -> Http.sendJson(ex, 200, presets());
             case "POST /api/presets" -> savePreset(ex);
             case "DELETE /api/presets" -> {
-                boolean removed = service.deletePreset(queryParam(ex, "name").orElse(""));
-                sendJson(ex, removed ? 200 : 404, JSON.createObjectNode().put("removed", removed));
+                boolean removed = service.deletePreset(Http.queryParam(ex, "name").orElse(""));
+                Http.sendJson(ex, removed ? 200 : 404, JSON.createObjectNode().put("removed", removed));
             }
             case "POST /api/window/show" -> {
                 requireWindow().toFront();
-                sendJson(ex, 200, JSON.createObjectNode().put("shown", true));
+                Http.sendJson(ex, 200, JSON.createObjectNode().put("shown", true));
             }
             case "POST /api/shutdown" -> {
-                sendJson(ex, 202, JSON.createObjectNode().put("stopping", true));
+                Http.sendJson(ex, 202, JSON.createObjectNode().put("stopping", true));
                 Thread.ofVirtual().start(onShutdownRequest);
             }
             default -> throw new HttpError(404, "no such endpoint: " + method + " " + path);
@@ -462,9 +446,9 @@ public final class UiServer implements AutoCloseable {
         StartResult result = service.startRun();
         ObjectNode n = JSON.createObjectNode().put("result", result.name());
         switch (result) {
-            case STARTED -> sendJson(ex, 202, n);
-            case ALREADY_RUNNING -> sendJson(ex, 409, n.put("error", "a collection run is already in progress"));
-            case INVALID_SETTINGS -> sendJson(ex, 422, n.put("error",
+            case STARTED -> Http.sendJson(ex, 202, n);
+            case ALREADY_RUNNING -> Http.sendJson(ex, 409, n.put("error", "a collection run is already in progress"));
+            case INVALID_SETTINGS -> Http.sendJson(ex, 422, n.put("error",
                 service.progress().lastSummary().orElse("the settings are incomplete")));
             default -> throw new IllegalStateException(result.name());
         }
@@ -501,28 +485,28 @@ public final class UiServer implements AutoCloseable {
     }
 
     private void saveLanguage(HttpExchange ex) throws IOException {
-        String language = readStringMap(ex).getOrDefault("language", "");
+        String language = Http.readStringMap(ex).getOrDefault("language", "");
         List<String> problems = service.setLanguage(language);
         if (problems.isEmpty()) {
-            sendJson(ex, 200, JSON.createObjectNode().put("saved", true).put("language", language));
+            Http.sendJson(ex, 200, JSON.createObjectNode().put("saved", true).put("language", language));
         } else {
             ObjectNode n = JSON.createObjectNode().put("saved", false);
             problems.forEach(n.putArray("problems")::add);
-            sendJson(ex, 400, n);
+            Http.sendJson(ex, 400, n);
         }
     }
 
     private void saveSettings(HttpExchange ex) throws IOException {
-        List<String> problems = service.updateSettings(readStringMap(ex));
+        List<String> problems = service.updateSettings(Http.readStringMap(ex));
         if (problems.isEmpty()) {
             ObjectNode n = settings();
             n.put("saved", true);
-            sendJson(ex, 200, n);
+            Http.sendJson(ex, 200, n);
         } else {
             ObjectNode n = JSON.createObjectNode().put("saved", false);
             ArrayNode list = n.putArray("problems");
             problems.forEach(list::add);
-            sendJson(ex, 400, n);
+            Http.sendJson(ex, 400, n);
         }
     }
 
@@ -539,7 +523,7 @@ public final class UiServer implements AutoCloseable {
     // ─── Datasets, exclusions, presets ──────────────────────────────────────────
 
     private void datasetPreview(HttpExchange ex) throws IOException {
-        JsonNode body = readJson(ex);
+        JsonNode body = Http.readJson(ex);
         DatasetSpec spec = DatasetJson.spec(body.get("spec"));
         int limit = Math.max(1, Math.min(1000, body.path("limit").asInt(100)));
         List<DatasetRow> rows = new ArrayList<>();
@@ -561,11 +545,11 @@ public final class UiServer implements AutoCloseable {
         }
         n.set("stats", DatasetJson.stats(stats));
         n.put("truncated", stats.written() > rows.size());
-        sendJson(ex, 200, n);
+        Http.sendJson(ex, 200, n);
     }
 
     private void datasetSeries(HttpExchange ex) throws IOException {
-        JsonNode body = readJson(ex);
+        JsonNode body = Http.readJson(ex);
         DatasetSpec spec = DatasetJson.spec(body.get("spec"));
         JsonNode monitorId = body.get("monitorId");
         if (monitorId == null || !monitorId.canConvertToInt()) {
@@ -575,11 +559,11 @@ public final class UiServer implements AutoCloseable {
         List<ComputedFeature> plot = body.has("plot")
             ? DatasetJson.features(body.get("plot"), "plot")
             : spec.features().subList(0, Math.min(2, spec.features().size()));
-        sendJson(ex, 200, seriesJson(service.datasetSeries(spec, monitorId.asInt(), plot, points)));
+        Http.sendJson(ex, 200, seriesJson(service.datasetSeries(spec, monitorId.asInt(), plot, points)));
     }
 
     private void datasetExport(HttpExchange ex) throws IOException {
-        JsonNode body = readJson(ex);
+        JsonNode body = Http.readJson(ex);
         DatasetSpec spec = DatasetJson.spec(body.get("spec"));
         CsvWriter.Format format = DatasetJson.format(body.get("format"));
         ex.getResponseHeaders().set("Content-Type", "text/csv; charset=utf-8");
@@ -596,12 +580,12 @@ public final class UiServer implements AutoCloseable {
     /** Exports through the window's save dialog; web views have no downloads of their own. */
     private void datasetSave(HttpExchange ex) throws IOException {
         AppWindow dialogs = requireWindow();
-        JsonNode body = readJson(ex);
+        JsonNode body = Http.readJson(ex);
         DatasetSpec spec = DatasetJson.spec(body.get("spec"));
         CsvWriter.Format format = DatasetJson.format(body.get("format"));
         Optional<Path> target = dialogs.chooseSaveFile(exportFileName());
         if (target.isEmpty()) {
-            sendJson(ex, 200, JSON.createObjectNode().put("saved", false));
+            Http.sendJson(ex, 200, JSON.createObjectNode().put("saved", false));
             return;
         }
         try {
@@ -610,7 +594,7 @@ public final class UiServer implements AutoCloseable {
             LOG.log(System.Logger.Level.ERROR, "export to " + target.get() + " failed", e);
             throw new HttpError(500, saveProblem(e));
         }
-        sendJson(ex, 200, JSON.createObjectNode().put("saved", true)
+        Http.sendJson(ex, 200, JSON.createObjectNode().put("saved", true)
             .put("name", target.get().getFileName().toString()).put("bytes", Files.size(target.get())));
     }
 
@@ -651,7 +635,7 @@ public final class UiServer implements AutoCloseable {
     }
 
     private void addExclusion(HttpExchange ex) throws IOException {
-        JsonNode body = readJson(ex);
+        JsonNode body = Http.readJson(ex);
         JsonNode monitorId = body.get("monitorId");
         if (monitorId == null || !monitorId.canConvertToInt()) {
             throw new IllegalArgumentException("monitorId is required");
@@ -664,7 +648,7 @@ public final class UiServer implements AutoCloseable {
             throw new IllegalArgumentException("the range must end after it starts");
         }
         SampleExclusion e = service.addExclusion(monitorId.asInt(), new TimeWindow(from, to), body.path("reason").asText(""));
-        sendJson(ex, 201, exclusionJson(e));
+        Http.sendJson(ex, 201, exclusionJson(e));
     }
 
     private static ObjectNode exclusionJson(SampleExclusion e) {
@@ -681,81 +665,12 @@ public final class UiServer implements AutoCloseable {
     }
 
     private void savePreset(HttpExchange ex) throws IOException {
-        JsonNode body = readJson(ex);
+        JsonNode body = Http.readJson(ex);
         PresetStore.Preset p = service.savePreset(body.path("name").asText(""), DatasetJson.spec(body.get("spec")));
-        sendJson(ex, 200, JSON.createObjectNode().put("name", p.name()).put("savedAt", p.savedAt().toString()));
+        Http.sendJson(ex, 200, JSON.createObjectNode().put("name", p.name()).put("savedAt", p.savedAt().toString()));
     }
 
     // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-    /** Reads a JSON object of string values; numbers and booleans are accepted as their text. */
-    private static Map<String, String> readStringMap(HttpExchange ex) throws IOException {
-        JsonNode root = readJson(ex);
-        Map<String, String> out = new LinkedHashMap<>();
-        for (Map.Entry<String, JsonNode> e : root.properties()) {
-            JsonNode v = e.getValue();
-            if (!v.isValueNode()) {
-                throw new HttpError(400, e.getKey() + " must be a string, number or boolean");
-            }
-            out.put(e.getKey(), v.isNull() ? "" : v.asText());
-        }
-        return out;
-    }
-
-    /** Reads the request body as a JSON object (an empty body counts as {@code {}}). */
-    private static JsonNode readJson(HttpExchange ex) throws IOException {
-        byte[] body;
-        try (InputStream in = ex.getRequestBody()) {
-            body = in.readNBytes(MAX_BODY + 1);
-        }
-        if (body.length > MAX_BODY) {
-            throw new HttpError(413, "request body too large");
-        }
-        if (body.length == 0) {
-            return JSON.createObjectNode();
-        }
-        JsonNode root;
-        try {
-            root = JSON.readTree(body);
-        } catch (JacksonException e) {
-            throw new HttpError(400, "body is not valid JSON");
-        }
-        if (root == null || !root.isObject()) {
-            throw new HttpError(400, "body must be a JSON object");
-        }
-        return root;
-    }
-
-    private static Optional<String> queryParam(HttpExchange ex, String name) {
-        String raw = ex.getRequestURI().getRawQuery();
-        if (raw == null) {
-            return Optional.empty();
-        }
-        for (String pair : raw.split("&")) {
-            int eq = pair.indexOf('=');
-            String key = URLDecoder.decode(eq < 0 ? pair : pair.substring(0, eq), StandardCharsets.UTF_8);
-            if (key.equals(name)) {
-                return Optional.of(eq < 0 ? "" : URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8));
-            }
-        }
-        return Optional.empty();
-    }
-
-    private static int intParam(HttpExchange ex, String name, int defaultValue, int min, int max) {
-        Optional<String> v = queryParam(ex, name);
-        if (v.isEmpty()) {
-            return defaultValue;
-        }
-        try {
-            int i = Integer.parseInt(v.get());
-            if (i < min || i > max) {
-                throw new IllegalArgumentException(name + " must be between " + min + " and " + max);
-            }
-            return i;
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(name + " must be an integer");
-        }
-    }
 
     private static void putOptional(ObjectNode n, String field, Optional<String> value) {
         value.ifPresentOrElse(v -> n.put(field, v), () -> n.putNull(field));
@@ -763,19 +678,5 @@ public final class UiServer implements AutoCloseable {
 
     private static boolean constantTimeEquals(String a, String b) {
         return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static void sendJson(HttpExchange ex, int status, JsonNode body) throws IOException {
-        send(ex, status, "application/json; charset=utf-8", JSON.writeValueAsBytes(body));
-    }
-
-    private static void send(HttpExchange ex, int status, String contentType, byte[] body) throws IOException {
-        ex.getResponseHeaders().set("Content-Type", contentType);
-        ex.sendResponseHeaders(status, body.length == 0 ? -1 : body.length);
-        if (body.length > 0) {
-            try (OutputStream out = ex.getResponseBody()) {
-                out.write(body);
-            }
-        }
     }
 }
