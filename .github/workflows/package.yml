@@ -20,9 +20,9 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -49,7 +49,7 @@ jobs:
           awk -v version="${version%-SNAPSHOT}" '/^## / { found = $2 == version; next } found' CHANGELOG.md > notes.md
           grep . notes.md || { echo "::error::CHANGELOG.md says nothing about ${version%-SNAPSHOT}"; exit 1; }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: jar
           path: |
@@ -67,15 +67,15 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: jar
 
@@ -97,14 +97,14 @@ jobs:
           jar --list --file "$(find unpacked -name swt.jar)" | grep about || { echo "SWT licence missing"; exit 1; }
           packaging/smoke-test.sh unpacked "${{ needs.jar.outputs.version }}" window.png
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: window-${{ runner.os }}
           path: window.png
           if-no-files-found: ignore
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ runner.os }}
           path: dist/*
@@ -117,15 +117,15 @@ jobs:
       contents: write
     steps:
       # by name like above, so that an update of the action that breaks this shows in its pull request
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: jar
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: desktop-Windows
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: desktop-macOS
 
