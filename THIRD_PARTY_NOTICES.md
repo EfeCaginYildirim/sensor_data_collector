@@ -5,9 +5,9 @@ desktop packages also contain the following components, each under its own licen
 
 | Component | Version | License | Where |
 |---|---|---|---|
-| [Jackson Databind, Core, Annotations](https://github.com/FasterXML/jackson) | 2.17.2 | Apache License 2.0 | jar, packages |
+| [Jackson Databind, Core, Annotations](https://github.com/FasterXML/jackson) | 2.21.10 | Apache License 2.0 | jar, packages |
 | [H2 Database Engine](https://h2database.com) | 2.3.232 | MPL 2.0 or EPL 1.0 | jar, packages |
-| [Microsoft JDBC Driver for SQL Server](https://github.com/microsoft/mssql-jdbc) | 12.8.1 | MIT | jar, packages |
+| [Microsoft JDBC Driver for SQL Server](https://github.com/microsoft/mssql-jdbc) | 12.8.2 | MIT | jar, packages |
 | [uPlot](https://github.com/leeoniya/uPlot) | 1.6.32 | MIT | jar, packages (`ui/vendor/uplot.LICENSE.txt`) |
 | [Eclipse SWT](https://eclipse.dev/eclipse/swt/) (the app's window) | 3.136.0 | EPL 2.0, parts under other licenses | packages only |
 | [WebView2 loader](https://www.nuget.org/packages/Microsoft.Web.WebView2) (part of SWT for Windows) | 1.0.721-prerelease | BSD 3-Clause | Windows package only |

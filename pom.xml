@@ -15,8 +15,8 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <main.class>io.github.efecaginyildirim.collector.app.Main</main.class>
 
-    <jackson.version>2.17.2</jackson.version>
-    <mssql-jdbc.version>12.8.1.jre11</mssql-jdbc.version>
+    <jackson.version>2.21.10</jackson.version> <!-- 2.21 is a long-term support branch -->
+    <mssql-jdbc.version>12.8.2.jre11</mssql-jdbc.version>
     <h2.version>2.3.232</h2.version>
     <junit.version>5.10.3</junit.version>
 

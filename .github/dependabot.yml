@@ -1,0 +1,25 @@
+# Once a month, Dependabot proposes updates as pull requests into develop, where the tests and both
+# desktop packages have to pass. It reads this file from the default branch only.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: monthly
+    groups:
+      build: # what only builds and tests the app comes in one pull request
+        patterns: ['org.apache.maven.plugins:*', 'org.jacoco:*', 'org.junit.jupiter:*']
+    ignore:
+      # Stay on 2.21, which gets fixes until 2028 at least; most others close as soon as the next one is out.
+      - dependency-name: 'com.fasterxml.jackson.core:*'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
