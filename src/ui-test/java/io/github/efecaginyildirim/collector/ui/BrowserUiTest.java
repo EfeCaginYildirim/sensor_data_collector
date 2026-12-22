@@ -18,26 +18,23 @@ class BrowserUiTest extends AbstractUiTest {
     @Test
     void quittingStopsTheAppAndSaysThatTheTabCanBeClosed() throws Exception {
         List<Route> open = new ArrayList<>();
-        List<Request> failed = new ArrayList<>();
-        page.onRequestFailed(failed::add);
+        List<Request> cutOff = new ArrayList<>();
+        page.route("**/api/settings", open::add);
+        page.onRequestFailed(cutOff::add);
         page.clock().install();
         open("Settings");
-        page.route("**/api/status", open::add);
-        page.clock().runFor(1_000);
         page.waitForCondition(() -> !open.isEmpty()); // the page is waiting for an answer
 
         button("Quit app").click();
         assertThat(page.getByText("The app has stopped. You can close this tab.")).isVisible();
         assertTrue(quit.await(5, TimeUnit.SECONDS));
+        page.waitForCondition(() -> !cutOff.isEmpty()); // which can no longer change the page
         server.close();
-        open.get(0).resume(); // which it will never get
-        page.waitForCondition(() -> !failed.isEmpty());
         page.setViewportSize(900, 700);
         page.clock().runFor(60_000);
 
         assertThat(page.getByRole(AriaRole.ALERT)).isHidden();
         assertThat(page.getByRole(AriaRole.TAB)).hasCount(0); // they would lead nowhere
-        expectFailedRequests();
     }
 
     @Test

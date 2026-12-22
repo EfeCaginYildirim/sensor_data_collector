@@ -29,7 +29,7 @@ const state = {
   wasRunning: false,
   settings: null,
   window: false, // whether the page is shown in the app's own window instead of a browser
-  timers: [],
+  requests: new AbortController(),
   leaving: false, // quitting or reloading, which cuts open requests off (WebKit reports that as a failure)
 };
 
@@ -44,7 +44,7 @@ class ApiError extends Error {
 }
 
 async function api(path, { method = "GET", body } = {}) {
-  const options = { method, credentials: "same-origin", headers: {} };
+  const options = { method, credentials: "same-origin", headers: {}, signal: state.requests.signal };
   if (method !== "GET") {
     options.headers["Content-Type"] = "application/json";
     options.body = body === undefined ? "{}" : JSON.stringify(body);
@@ -450,11 +450,9 @@ async function quit() {
   await api("/api/shutdown", { method: "POST" }).catch(() => {});
   if (state.window) return; // it closes by itself, or asks first while a collection is running
   state.leaving = true;
-  state.timers.forEach(clearInterval);
-  state.view = null;
-  $$(".tabs, .language").forEach((e) => { e.hidden = true; });
-  document.querySelector("main").innerHTML = '<div class="empty"><p></p></div>';
-  $("main .empty p").textContent = t("quit.done");
+  state.requests.abort(); // the open ones and all that the timers would still send
+  $$(".tabs, .language, main").forEach((e) => { e.hidden = true; });
+  $("#stopped").hidden = false;
   $("#status").textContent = t("status.stopped");
 }
 
@@ -1059,7 +1057,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     setTimeout(() => { state.leaving = false; }, 1000); // still here: the user stayed after all
   });
   let resizeTimer;
-  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state.view === "data") loadDataChart(); else if (state.view === "monitors") loadChart(); }, 200); });
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state.view === "data") loadDataChart(); else loadChart(); }, 200); });
   fillZones();
 
   try {
@@ -1081,11 +1079,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   show(location.hash.slice(1));
 
-  const followRuns = async () => {
+  setInterval(async () => {
     try {
       const status = await api("/api/status");
       if (status.running || state.wasRunning || state.view === "collect") await loadProgress();
     } catch (e) { /* notice already shown */ }
-  };
-  state.timers = [setInterval(followRuns, 1000), setInterval(() => loadStatus().catch(() => {}), 15000)];
+  }, 1000);
+  setInterval(() => loadStatus().catch(() => {}), 15000);
 });
