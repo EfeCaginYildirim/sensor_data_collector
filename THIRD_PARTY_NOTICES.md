@@ -5,9 +5,9 @@ desktop packages also contain the following components, each under its own licen
 
 | Component | Version | License | Where |
 |---|---|---|---|
-| [Jackson Databind, Core, Annotations](https://github.com/FasterXML/jackson) | 2.17.2 | Apache License 2.0 | jar, packages |
+| [Jackson Databind, Core, Annotations](https://github.com/FasterXML/jackson) | 2.21.10 | Apache License 2.0 | jar, packages |
 | [H2 Database Engine](https://h2database.com) | 2.3.232 | MPL 2.0 or EPL 1.0 | jar, packages |
-| [Microsoft JDBC Driver for SQL Server](https://github.com/microsoft/mssql-jdbc) | 12.8.1 | MIT | jar, packages |
+| [Microsoft JDBC Driver for SQL Server](https://github.com/microsoft/mssql-jdbc) | 12.8.2 | MIT | jar, packages |
 | [uPlot](https://github.com/leeoniya/uPlot) | 1.6.32 | MIT | jar, packages (`ui/vendor/uplot.LICENSE.txt`) |
 | [Eclipse Temurin](https://adoptium.net) (OpenJDK runtime) | 21 | GPL 2.0 with Classpath Exception | packages only |
 
