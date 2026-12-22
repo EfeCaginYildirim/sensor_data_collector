@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -37,7 +38,7 @@ class DatasetApiTest {
     @BeforeEach
     void start() throws Exception {
         service = new CollectorService(dir, CLOCK);
-        server = UiServer.start(service, 0, () -> { });
+        server = UiServer.start(service, 0, () -> { }, Optional.empty());
         HttpResponse<String> login = http.send(HttpRequest.newBuilder(server.launchUri()).build(), HttpResponse.BodyHandlers.ofString());
         cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
         assertEquals(CollectorService.StartResult.STARTED, service.startRun());

@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -42,7 +43,7 @@ class UiServerTest {
     @BeforeEach
     void start() throws Exception {
         service = new CollectorService(dir, CLOCK);
-        server = UiServer.start(service, 0, shutdownRequested::countDown);
+        server = UiServer.start(service, 0, shutdownRequested::countDown, Optional.empty());
         HttpResponse<String> login = http.send(HttpRequest.newBuilder(server.launchUri()).build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(303, login.statusCode());
         cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];

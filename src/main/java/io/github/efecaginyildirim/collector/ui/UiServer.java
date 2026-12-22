@@ -22,18 +22,22 @@ import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.time.Timestamps;
 import io.github.efecaginyildirim.collector.ui.CollectorService.ConnectionCheck;
 import io.github.efecaginyildirim.collector.ui.CollectorService.StartResult;
+import io.github.efecaginyildirim.collector.window.AppWindow;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
+import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -49,6 +53,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -75,7 +80,7 @@ public final class UiServer implements AutoCloseable {
 
     private static final System.Logger LOG = System.getLogger(UiServer.class.getName());
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final String COOKIE = "sdc_session";
+    static final String COOKIE = "sdc_session";
     private static final int MAX_BODY = 64 * 1024;
     private static final Pattern MONITOR_PATH = Pattern.compile("^/api/monitors/(\\d{1,9})/(history|series)$");
     private static final Pattern EXCLUSION_PATH = Pattern.compile("^/api/exclusions/(\\d{1,18})$");
@@ -90,13 +95,16 @@ public final class UiServer implements AutoCloseable {
     private final ExecutorService executor;
     private final CollectorService service;
     private final Runnable onShutdownRequest;
+    private final Optional<AppWindow> window;
     private final String token;
     private final String version;
 
-    private UiServer(HttpServer server, CollectorService service, Runnable onShutdownRequest, String token, String version) {
+    private UiServer(HttpServer server, CollectorService service, Runnable onShutdownRequest, Optional<AppWindow> window,
+                     String token, String version) {
         this.server = server;
         this.service = service;
         this.onShutdownRequest = onShutdownRequest;
+        this.window = window;
         this.token = token;
         this.version = version;
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -110,16 +118,19 @@ public final class UiServer implements AutoCloseable {
      * @param service           backend
      * @param port              TCP port, {@code 0} for any free port
      * @param onShutdownRequest called (on a separate thread) when the UI asks the app to quit
+     * @param window            the native window that shows the UI; empty when it runs in a browser
      * @return the running server
      * @throws IOException if the port cannot be bound
      */
-    public static UiServer start(CollectorService service, int port, Runnable onShutdownRequest) throws IOException {
+    public static UiServer start(CollectorService service, int port, Runnable onShutdownRequest, Optional<AppWindow> window)
+        throws IOException {
         byte[] secret = new byte[32];
         new SecureRandom().nextBytes(secret);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
         String version = Optional.ofNullable(UiServer.class.getPackage().getImplementationVersion()).orElse("dev");
         HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
-        UiServer ui = new UiServer(http, Objects.requireNonNull(service), Objects.requireNonNull(onShutdownRequest), token, version);
+        UiServer ui = new UiServer(http, Objects.requireNonNull(service), Objects.requireNonNull(onShutdownRequest),
+            Objects.requireNonNull(window), token, version);
         http.start();
         return ui;
     }
@@ -129,15 +140,28 @@ public final class UiServer implements AutoCloseable {
         return URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
     }
 
-    /** @return the URI to open in the browser; it carries the session token */
+    /** @return the URI to open in the window or browser; it carries the session token */
     public URI launchUri() {
         return URI.create(baseUri() + "?token=" + token);
     }
 
+    /**
+     * Stops answering. Requests in progress get two seconds to finish; after that they are
+     * interrupted, so that a connection test against a silent host cannot keep the app from closing.
+     */
     @Override
     public void close() {
         server.stop(0);
-        executor.close();
+        executor.shutdown();
+        try {
+            if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
+                executor.shutdownNow();
+                executor.awaitTermination(5, TimeUnit.SECONDS);
+            }
+        } catch (InterruptedException e) {
+            executor.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 
     // ─── Request pipeline ────────────────────────────────────────────────────────
@@ -251,6 +275,7 @@ public final class UiServer implements AutoCloseable {
             case "POST /api/dataset/preview" -> datasetPreview(ex);
             case "POST /api/dataset/series" -> datasetSeries(ex);
             case "POST /api/dataset/export" -> datasetExport(ex);
+            case "POST /api/dataset/save" -> datasetSave(ex);
             case "GET /api/exclusions" -> sendJson(ex, 200, exclusions(queryParam(ex, "monitors").orElse("")));
             case "POST /api/exclusions" -> addExclusion(ex);
             case "DELETE /api/exclusions/{id}" -> {
@@ -262,6 +287,10 @@ public final class UiServer implements AutoCloseable {
             case "DELETE /api/presets" -> {
                 boolean removed = service.deletePreset(queryParam(ex, "name").orElse(""));
                 sendJson(ex, removed ? 200 : 404, JSON.createObjectNode().put("removed", removed));
+            }
+            case "POST /api/window/show" -> {
+                requireWindow().toFront();
+                sendJson(ex, 200, JSON.createObjectNode().put("shown", true));
             }
             case "POST /api/shutdown" -> {
                 sendJson(ex, 202, JSON.createObjectNode().put("stopping", true));
@@ -309,6 +338,7 @@ public final class UiServer implements AutoCloseable {
         n.put("dataDirectory", s.dataDirectory().toAbsolutePath().toString());
         n.put("running", s.running());
         n.put("language", service.language());
+        n.put("window", window.isPresent());
         putOptional(n, "nextRun", s.nextRun().map(z -> z.toOffsetDateTime().toString()));
         putOptional(n, "nextRunZone", s.nextRun().map(z -> z.getZone().getId()));
         return n;
@@ -544,9 +574,8 @@ public final class UiServer implements AutoCloseable {
         JsonNode body = readJson(ex);
         DatasetSpec spec = DatasetJson.spec(body.get("spec"));
         CsvWriter.Format format = DatasetJson.format(body.get("format"));
-        String file = "dataset-" + FILE_TIME.format(Instant.now()) + ".csv";
         ex.getResponseHeaders().set("Content-Type", "text/csv; charset=utf-8");
-        ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + file + "\"");
+        ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + exportFileName() + "\"");
         ex.sendResponseHeaders(200, 0); // chunked: rows are streamed as they are produced
         try (Writer out = new BufferedWriter(new OutputStreamWriter(ex.getResponseBody(), StandardCharsets.UTF_8), 64 * 1024)) {
             service.export(spec, out, format);
@@ -554,6 +583,35 @@ public final class UiServer implements AutoCloseable {
             // headers are already sent; the truncated download is the only possible signal
             LOG.log(System.Logger.Level.ERROR, "export failed after the response started", e);
         }
+    }
+
+    /** Exports through the window's save dialog; web views have no downloads of their own. */
+    private void datasetSave(HttpExchange ex) throws IOException {
+        AppWindow dialogs = requireWindow();
+        JsonNode body = readJson(ex);
+        DatasetSpec spec = DatasetJson.spec(body.get("spec"));
+        CsvWriter.Format format = DatasetJson.format(body.get("format"));
+        Optional<Path> target = dialogs.chooseSaveFile(exportFileName());
+        if (target.isEmpty()) {
+            sendJson(ex, 200, JSON.createObjectNode().put("saved", false));
+            return;
+        }
+        try {
+            service.exportTo(spec, target.get(), format);
+        } catch (IOException | UncheckedIOException e) {
+            LOG.log(System.Logger.Level.ERROR, "export to " + target.get() + " failed", e);
+            throw new HttpError(500, "the file could not be saved: " + e);
+        }
+        sendJson(ex, 200, JSON.createObjectNode().put("saved", true)
+            .put("name", target.get().getFileName().toString()).put("bytes", Files.size(target.get())));
+    }
+
+    private static String exportFileName() {
+        return "dataset-" + FILE_TIME.format(Instant.now()) + ".csv";
+    }
+
+    private AppWindow requireWindow() {
+        return window.orElseThrow(() -> new HttpError(409, "the app is running in the browser, without a window"));
     }
 
     private ArrayNode exclusions(String monitorList) {

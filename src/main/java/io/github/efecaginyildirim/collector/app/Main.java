@@ -295,7 +295,7 @@ public final class Main {
         }, "shutdown"));
         try (instance;
              CollectorService service = new CollectorService(dataDirectory, Clock.systemUTC());
-             UiServer server = UiServer.start(service, o.intOption("port", 0), stop::countDown)) {
+             UiServer server = UiServer.start(service, o.intOption("port", 0), stop::countDown, Optional.empty())) {
             instance.publish(server.launchUri());
             out.println("Sensor Data Collector is running at " + server.baseUri());
             out.println("Data folder: " + dataDirectory);

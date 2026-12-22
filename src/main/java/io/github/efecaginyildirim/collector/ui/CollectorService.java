@@ -30,9 +30,12 @@ import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.ui.SettingsStore.Mode;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -256,6 +259,30 @@ public final class CollectorService implements AutoCloseable {
         MotorDataReaderAndExclusions store = store();
         CsvWriter csv = new CsvWriter(out, format, spec.features());
         return DatasetPipeline.run(store.reader(), spec, store.exclusions(spec), csv::write);
+    }
+
+    /**
+     * Writes a dataset to a CSV file. Rows go to a draft in the data folder first, so a failing export
+     * never leaves a truncated file behind or destroys the file it was going to replace.
+     *
+     * @param spec   the selection
+     * @param target the file to create or replace
+     * @param format separator and decimal mark
+     * @throws IOException if the file cannot be written
+     */
+    public void exportTo(DatasetSpec spec, Path target, CsvWriter.Format format) throws IOException {
+        Path draft = Files.createTempFile(dataDirectory, ".export-", ".csv");
+        try {
+            try (Writer out = Files.newBufferedWriter(draft, StandardCharsets.UTF_8)) {
+                export(spec, out, format);
+            }
+            // copied as a stream, not moved: the draft is private to the user, the export is an ordinary file
+            try (OutputStream out = Files.newOutputStream(target)) {
+                Files.copy(draft, out);
+            }
+        } finally {
+            Files.deleteIfExists(draft);
+        }
     }
 
     /**
