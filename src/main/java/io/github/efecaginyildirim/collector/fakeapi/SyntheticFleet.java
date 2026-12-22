@@ -28,8 +28,8 @@ import java.util.SplittableRandom;
  *
  * <p>The signal model is deliberately simple but physically plausible:
  * <ul>
- *   <li>every motor has a baseline RMS velocity, a nominal speed and a daily load cycle;</li>
- *   <li>every third motor develops an outer-race bearing defect: after an onset date its
+ *   <li>every monitor has a baseline RMS velocity, a nominal speed and a daily load cycle;</li>
+ *   <li>every third monitor sees an outer-race bearing defect develop: after an onset date its
  *       {@code wear} grows linearly from 0 to 1, raising kurtosis, crest factor, envelope
  *       values, the BPFO amplitude and temperature, and lowering the health score;</li>
  *   <li>Gaussian noise, occasional missing values and (optionally) duplicated samples make the

@@ -401,18 +401,18 @@ function showProblems(problems) {
     $("ul", box).appendChild(li);
     if (field) field.classList.add("invalid");
   });
+  box.scrollIntoView({ block: "nearest" }); // the buttons are at the other end of the form
 }
 
-/** "api.base-url is required (or set SDC_API_BASE_URL)" becomes "Base URL is required" ("URL de base est obligatoire"). */
+/** "api.base-url is required (or set SDC_API_BASE_URL)" becomes “Base URL” is required (« URL de base » est obligatoire). */
 function readableProblem(problem, key, field) {
   let text = problem.replace(/ \(or set SDC_[A-Z_]+\)$/, "");
   const label = field && field.closest("label");
   if (label) {
     const name = (label.querySelector("span") || label.firstChild).textContent.trim();
-    text = text.replace(new RegExp(`^${key.replace(/[.]/g, "\\.")}(='[^']*')?`), name);
+    text = text.replace(new RegExp(`^${key.replace(/[.]/g, "\\.")}(='[^']*')?`), t("settings.field", { name }));
   }
-  text = I18N.server(text);
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return I18N.server(text);
 }
 
 async function saveSettings(event) {
@@ -435,10 +435,12 @@ async function saveSettings(event) {
 
 async function testConnection() {
   const result = $("#settings-result");
+  showProblems([]);
   result.textContent = t("settings.testing");
   result.className = "result";
   try {
     const r = await api("/api/settings/test", { method: "POST", body: formValues() });
+    showProblems(r.problems);
     result.textContent = I18N.server(r.message);
     result.className = `result ${r.ok ? "ok" : "bad"}`;
   } catch (e) {

@@ -3,21 +3,27 @@ package io.github.efecaginyildirim.collector.ui;
 import com.microsoft.playwright.Locator;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SettingsUiTest extends AbstractUiTest {
 
-    @Test
-    void problemsAreNamedLikeTheFieldsOnThePage() {
+    @ParameterizedTest(name = "problemsAreNamedLikeTheFieldsOnThePage, {0}")
+    @CsvSource({"Save settings, Not saved.", "Test connection, ''"})
+    void problemsAreNamedLikeTheFieldsOnThePage(String button, String result) {
         open("Settings");
         chooseVendorApi();
-        button("Save settings").click();
+        field("Monitor ids").fill("11, x");
+        button(button).click();
 
-        assertThat(page.locator("#settings-result")).hasText("Not saved.");
-        assertThat(page.locator("#problems li")).hasText(new String[] {"Base URL is required", "Username is required",
-            "Password is required", "Plant id is required", "Monitor ids is required", "First day to collect is required"});
+        assertThat(page.locator("#problems li")).hasText(new String[] {"“Base URL” is required", "“Username” is required",
+            "“Password” is required", "“Plant id” is required", "“Monitor ids” is invalid: not positive integers: [x]",
+            "“First day to collect” is required"});
+        assertThat(page.locator("#problems")).isInViewport();
+        assertThat(page.locator("#settings-result")).hasText(result);
         assertThat(field("Base URL")).hasClass("invalid");
         assertEquals("demo", service.settingsForDisplay().get("ui.mode"));
     }

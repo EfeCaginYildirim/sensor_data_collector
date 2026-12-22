@@ -170,7 +170,8 @@ class CollectorServiceTest {
 
         ConnectionCheck incomplete = service.testConnection(Map.of("ui.mode", "api"));
         assertFalse(incomplete.ok());
-        assertTrue(incomplete.message().contains("api.base-url is required"), incomplete.message());
+        assertTrue(incomplete.problems().getFirst().startsWith("api.base-url is required"), incomplete.toString());
+        assertEquals(List.of("demo.monitors must be an integer"), service.testConnection(Map.of("demo.monitors", "")).problems());
     }
 
     @Test

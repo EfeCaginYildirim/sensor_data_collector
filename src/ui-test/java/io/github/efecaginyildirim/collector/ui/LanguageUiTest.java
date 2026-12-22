@@ -56,7 +56,7 @@ class LanguageUiTest extends AbstractUiTest {
 
         chooseVendorApi();
         button("Enregistrer les paramètres").click();
-        assertThat(page.locator("#problems li").first()).hasText("URL de base est obligatoire");
+        assertThat(page.locator("#problems li").first()).hasText("« URL de base » est obligatoire");
     }
 
     @Test

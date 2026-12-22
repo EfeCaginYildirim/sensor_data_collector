@@ -4,57 +4,30 @@
 [![Desktop app](https://github.com/EfeCaginYildirim/sensor_data_collector/actions/workflows/package.yml/badge.svg)](https://github.com/EfeCaginYildirim/sensor_data_collector/actions/workflows/package.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A Java 21 service that collects vibration and health data from industrial motor sensors through a
-vendor condition-monitoring API and stores it in SQL Server for a predictive-maintenance /
-digital-twin pipeline.
+Collects vibration and health data of industrial motors through a vendor's condition-monitoring
+API, shows the condition of every bearing, and exports clean CSV files. It is a desktop app for
+Windows and macOS, and a command line that fills a SQL Server every day for a predictive-maintenance
+or digital-twin pipeline. Written in Java 21.
+
+![The app's window on macOS. The Monitors tab lists six bearings on three motors, each with a health score and its vibration on a strip from normal to warning.](docs/screenshots/monitors.png)
 
 I first wrote it during an engineering internship to automate a manual export. This repository is
 a **ground-up rewrite** of that version: same purpose, but correct under failure, testable without
-the vendor, and measurably parallel. Data can go to SQL Server or to a single embedded H2 file. The original code is preserved in the Git history.
+the vendor, and measurably parallel. Data can go to SQL Server or to a single embedded H2 file. The
+original code is preserved in the Git history.
+
+To try it, [download the app](#download-and-run) or build it with Maven and a JDK 21. It starts with
+demo data, so you need no account and no database:
 
 ```bash
 mvn -q package -DskipTests
 java -jar target/sensor-data-collector.jar ui     # the app, in your browser
-java -jar target/sensor-data-collector.jar demo   # same idea on the console
+java -jar target/sensor-data-collector.jar demo   # two collections on the console
 ```
 
 ## Desktop app
 
-The app opens in a window of its own. It starts in demo mode, so it works without credentials;
-switch to your vendor API in Settings.
-
-### Download and run
-
-The [releases](https://github.com/EfeCaginYildirim/sensor_data_collector/releases) page has a zip
-per platform. It contains its own trimmed Java runtime, so nothing else needs to be installed
-(about 35 MB to download, 48 MB unpacked). The [changelog](CHANGELOG.md) says what is new.
-
-- **Windows**: unzip, open the `SensorDataCollector` folder and double-click
-  `SensorDataCollector.exe`. The app is not code-signed, so the first start shows *Windows
-  protected your PC*: click **More info**, then **Run anyway**. The window is drawn by Microsoft's
-  WebView2, which is part of Windows 11 and of up-to-date Windows 10; if it is missing, the app
-  offers to open its download page.
-- **macOS** (Apple Silicon): unzip and move `SensorDataCollector.app` to Applications. The first
-  time, macOS refuses to open it because the developer is not verified: open **System Settings >
-  Privacy & Security**, scroll down and click **Open Anyway**. If macOS says the app is
-  *damaged*, it was quarantined on download; run
-  `xattr -dr com.apple.quarantine /Applications/SensorDataCollector.app` once.
-
-Closing the window quits the app, and with it the daily schedule; if a collection is running, the
-app asks first. Double-clicking the app again while it runs brings its window back. Logs are in the
-`logs` folder of the data folder shown in Settings.
-
-Started from the jar (`java -jar … ui`), the app opens in your browser instead: one jar runs on
-every system, but the window needs a library made for each of them. Stop it with
-**Settings > Quit app** or Ctrl+C.
-
-The packages are built and tested on GitHub's Windows and macOS runners: each one is opened like a
-double-click would, its window has to show the UI, a demo collection runs, a dataset is saved
-through the system's dialog, and closing the window has to end the app
-(`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
-`mvn package -DskipTests && packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist`.
-
-![Monitors view: motors grouped by machine, each with a velocity strip against its alarm thresholds and a trend chart](docs/screenshots/monitors.png)
+The app opens in a window of its own. In Settings, you switch from the demo data to your vendor's API.
 
 - **Monitors** — every sensor with its health score and a strip showing RMS velocity against the
   vendor's own thresholds (normal, elevated, caution, warning), plus a trend chart of any two
@@ -70,7 +43,7 @@ through the system's dialog, and closing the window has to end the app
 
 ### Data tab
 
-![Data tab: filters on the left, a step-by-step count of what each filter removes, a chart with an excluded range hatched, and the export controls](docs/screenshots/data.png)
+![The app's window on Windows. The Data tab has the filters on the left; on the right it counts what each filter removes, and a chart shows the exported values with an excluded range hatched.](docs/screenshots/data.png)
 
 Pick monitors, a date range and columns (vibration features as a family-by-axis grid, so "all
 three axes of RMS velocity" is one click), then thin out the rows:
@@ -89,6 +62,40 @@ Files are written as UTF-8 CSV, comma-separated with a decimal point or semicolo
 decimal comma for Excel in Turkish, French or German. Nothing is deleted from the database:
 filters apply at export time, and manual exclusions are stored separately with their reasons.
 
+### Download and run
+
+The [releases](https://github.com/EfeCaginYildirim/sensor_data_collector/releases) page has a zip
+per platform. It contains its own trimmed Java runtime, so nothing else needs to be installed
+(about 35 MB to download, 48 MB unpacked). The [changelog](CHANGELOG.md) says what is new.
+
+- **Windows**: unzip, open the `SensorDataCollector` folder and double-click
+  `SensorDataCollector.exe`. The app is not code-signed, so the first start shows *Windows
+  protected your PC*: click **More info**, then **Run anyway**. The window is drawn by Microsoft's
+  WebView2, which is part of Windows 11 and of up-to-date Windows 10; if it is missing, the app
+  offers to open its download page.
+- **macOS** (Apple Silicon): unzip and move `SensorDataCollector.app` to Applications. The first
+  time, macOS refuses to open it because the developer is not verified: open **System Settings >
+  Privacy & Security**, scroll down and click **Open Anyway**. If macOS says the app is
+  *damaged*, it was quarantined on download; run
+  `xattr -dr com.apple.quarantine /Applications/SensorDataCollector.app` once.
+- **Linux and Intel Macs**: there is no package, but the jar runs there too, as shown at the top.
+
+Closing the window quits the app, and with it the daily schedule; if a collection is running, the
+app asks first. Double-clicking the app again while it runs brings its window back. Logs are in the
+`logs` folder of the data folder shown in Settings.
+
+Started from the jar (`java -jar … ui`), the app opens in your browser instead: one jar runs on
+every system, but the window needs a library made for each of them. Stop it with
+**Settings > Quit app** or Ctrl+C.
+
+The packages are built and tested on GitHub's Windows and macOS runners: each one is opened like a
+double-click would, its window has to show the UI, a demo collection runs, a dataset is saved
+through the system's dialog, and closing the window has to end the app
+(`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
+`mvn package -DskipTests && packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist`.
+
+### Inside the app
+
 It is deliberately light: no framework, no build step for the front end, one 50 KB chart library
 (uPlot). Data and settings live in the platform's app-data folder (`%APPDATA%\SensorDataCollector`
 on Windows, `~/Library/Application Support/SensorDataCollector` on macOS), in one embedded H2
@@ -100,9 +107,11 @@ the app opens carries a random 256-bit token, which is exchanged for an `HttpOnl
 non-JSON writes are refused, and a strict Content-Security-Policy allows only the app's own
 scripts. The window shows nothing but these pages: other addresses and pop-ups are blocked.
 
+## The demo on the console
+
 `demo` needs no credentials or database: it starts a built-in fake of the vendor API with six
-synthetic motors (two of them developing a bearing defect), backfills 60 days, runs again "one day
-later", and prints what it collected.
+monitors on three synthetic motors (two of them developing a bearing defect), backfills 60 days, runs
+again "one day later", and prints what it collected.
 
 ```
 == Run 1: initial backfill of 60 days ==
@@ -128,7 +137,7 @@ Fleet health (first week -> last week of collected data)
 ```mermaid
 flowchart LR
     API[(Vendor API)]
-    DB[(SQL Server)]
+    DB[(SQL Server<br/>or H2)]
     subgraph run [One collection run]
         P[WindowPlanner<br/>watermark − overlap → now] --> C[Split into 30-day chunks]
         C --> F[Parallel fetch<br/>virtual threads + Semaphore]
@@ -167,7 +176,7 @@ flowchart LR
 | **`run` as a one-shot command with exit codes** next to `daemon` | Lets cron / Windows Task Scheduler own scheduling, retries and alerting. |
 | **Two databases, one code path:** SQL Server for production, embedded **H2** for the desktop, the demo and tests | H2 runs in MSSQLServer mode, so inserts, deletes and selects are shared; only the DDL and two upserts differ (`SqlDialect`). The embedded store is a single file and needs no server. |
 | **Local web UI in a native window** (SWT) instead of Swing/JavaFX or Electron | One UI for the window and the browser: the JDK's HTTP server and plain HTML/JS. The window uses the web engine the system already has (WebKit or WebView2), so it adds less than 3 MB to the download, and the packaged runtime does not need `java.desktop`. |
-| No connection pool, no logging framework, no Mockito | One writer and a few connections per day do not need a pool; `System.Logger` + JUL is enough; hand-written fakes test more than mocks. The only runtime dependencies are Jackson and the SQL Server driver. |
+| No connection pool, no logging framework, no Mockito | One writer and a few connections per day do not need a pool; `System.Logger` + JUL is enough; hand-written fakes test more than mocks. The only runtime dependencies are Jackson, the SQL Server driver and H2, plus SWT for the window. |
 
 ## Benchmark
 
@@ -176,11 +185,11 @@ latency (10 monitors, 180 days → 142 requests). Reproduce with `java -jar … 
 
 | Concurrency | Time | Speed-up |
 |---:|---:|---:|
-| 1 | 13.89 s | 1.0× |
-| 2 | 6.81 s | 2.0× |
-| 4 | 3.44 s | 4.0× |
-| 8 | 1.77 s | 7.9× |
-| 16 | 0.93 s | 15.0× |
+| 1 | 8.6 s | 1.0× |
+| 2 | 4.2 s | 2.0× |
+| 4 | 2.1 s | 4.1× |
+| 8 | 1.1 s | 7.5× |
+| 16 | 0.6 s | 14.3× |
 
 The speed-up is near-linear because the work is I/O-bound. Against a real vendor the useful
 level is set by its rate limit, not by the CPU — which is why the limit is configurable rather
@@ -208,7 +217,7 @@ brings its own:
 
 The suite has 357 tests and runs in under a minute. It covers 94 % of the lines, leaving out the
 native window: that needs a screen, so `packaging/smoke-test.sh` tries it out in the finished package.
-Another 27 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit
+Another 28 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit
 and in Chromium, the engines of the app's window on macOS and Windows: the first collection, charts,
 filters, excluding a range by dragging, CSV export, saved selections, settings, both languages and
 narrow windows. They also fail if the page logs an error. Examples of what the tests pin down:
@@ -253,7 +262,7 @@ java -jar target/sensor-data-collector.jar daemon      # daily at schedule.daily
 
 The schema is created on first start (`src/main/resources/db/{sqlserver,h2}/schema.sql`,
 idempotent). Without a SQL Server, set `db.url=jdbc:h2:file:./data/collector` — no credentials
-needed; six motors take roughly 5 MB per year.
+needed; six monitors take about 4 MB per year.
 
 **Full stack in Docker** — SQL Server, the fake API and the collector daemon:
 
