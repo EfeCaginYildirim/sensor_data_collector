@@ -109,6 +109,19 @@ class DatasetApiTest {
     }
 
     @Test
+    void aMissingValueIsNullAndDoesNotMoveTheOthers() throws Exception {
+        String raw = "{\"monitorIds\":[1001],\"features\":[\"KURTACCLX\",\"BPFO\"]}"; // 2 % of the demo's values are missing
+
+        JsonNode preview = JSON.readTree(post("/api/dataset/preview", "{\"spec\":" + raw + ",\"limit\":1000}").body());
+        assertTrue(preview.get("rows").toString().contains("null"));
+        preview.get("rows").forEach(row -> assertEquals(preview.get("columns").size(), row.size(), row.toString()));
+
+        JsonNode series = JSON.readTree(post("/api/dataset/series", "{\"spec\":" + raw + ",\"monitorId\":1001,\"points\":5000}").body());
+        assertTrue(series.get("values").toString().contains("null"));
+        series.get("values").forEach(column -> assertEquals(series.get("times").size(), column.size()));
+    }
+
+    @Test
     void theChartKeepsExactlyTheRowsTheExportKeeps() throws Exception {
         // the change filter looks at all four columns, the chart plots only one of them
         String spec = "{\"monitorIds\":[1001],\"features\":[\"KURTACCLX\",\"BPFO\",\"RPM\",\"LOAD\"],"
@@ -147,6 +160,9 @@ class DatasetApiTest {
         HttpResponse<String> unknown = post("/api/exclusions", "{\"monitorId\":999,\"from\":\"2025-04-01T00:00:00Z\",\"to\":\"2025-04-02T00:00:00Z\",\"reason\":\"x\"}");
         assertEquals(400, unknown.statusCode());
         assertTrue(unknown.body().contains("999"));
+        HttpResponse<String> none = post("/api/exclusions", "{\"monitorId\":\"all\",\"from\":\"2025-04-01T00:00:00Z\",\"to\":\"2025-04-02T00:00:00Z\",\"reason\":\"x\"}");
+        assertEquals(400, none.statusCode());
+        assertTrue(none.body().contains("monitorId is required"), none.body());
     }
 
     @Test
