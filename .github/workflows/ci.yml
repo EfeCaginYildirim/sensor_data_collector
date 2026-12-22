@@ -46,6 +46,31 @@ jobs:
           name: jacoco-report
           path: target/site/jacoco/
 
+  sql-server:
+    name: SQL Server tests
+    needs: build # which leaves its downloads in the cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-read-only: true
+
+      - name: Start the server
+        run: docker compose up --detach --wait db
+
+      - name: Test the repository on it
+        run: mvn -B -ntp test -Dtest='SqlServer*IT'
+
+      - name: Show what the server said
+        if: failure()
+        run: docker compose logs db
+
   ui:
     name: UI tests (${{ matrix.browser }})
     needs: build # which leaves its downloads in the cache

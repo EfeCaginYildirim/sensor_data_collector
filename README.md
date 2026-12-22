@@ -207,15 +207,16 @@ brings its own:
   sample-by-sample with one big request.
 - **`FakeMonitoringServer`** (JDK HTTP server) serves that data and injects faults a real service
   cannot be asked for: status codes, `Retry-After`, malformed bodies, latency, token expiry.
-- **`H2RepositoryTest`** runs the repository against a real (embedded) database: idempotent saves,
-  rollback of a failed transaction, exact round-trips of values, NULLs and Unicode, reads and the
-  run history. It caught a bug the mocks could not: two runs within one second collided on the
-  status snapshot's primary key.
+- **`AbstractRepositoryTest`** says what the repository has to do on a real database: idempotent
+  saves, rollback of a failed transaction, exact round-trips of values, NULLs and Unicode, times in
+  UTC, reads and the run history. The same tests run on embedded H2 in every build and on a real SQL
+  Server on GitHub, there with and without bulk copy. They caught a bug the mocks could not: two runs
+  within one second collided on the status snapshot's primary key.
 - **`RecordingJdbc`** is a dynamic-proxy JDBC driver that records statements, parameters and
-  transaction boundaries, which covers the SQL Server-specific statements without a server.
-  `docker compose up` runs the same code against a real SQL Server.
+  transaction boundaries. It shows what a database does not: the order of the statements, the size
+  of the batches and that a save closes its connection, also after an error.
 
-The suite has 357 tests and runs in under a minute. It covers 94 % of the lines, leaving out the
+The suite has 360 tests and runs in under a minute. It covers 94 % of the lines, leaving out the
 native window: that needs a screen, so `packaging/smoke-test.sh` tries it out in the finished package.
 Another 28 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit
 and in Chromium, the engines of the app's window on macOS and Windows: the first collection, charts,
@@ -244,6 +245,8 @@ the original implementation, documenting two of the bugs before the rewrite fixe
 mvn verify                                  # tests, coverage minimum, JaCoCo report in target/site/jacoco
 mvn -Pui-tests test                         # UI tests in WebKit; the first run downloads about 330 MB
 mvn -Pui-tests test -Dui.browser=chromium   # the same in Chromium
+docker compose up --detach --wait db        # a SQL Server for the next line
+mvn test -Dtest='SqlServer*IT'              # the repository's tests on SQL Server
 mvn javadoc:javadoc                         # API docs in target/site/apidocs
 ```
 
@@ -340,9 +343,9 @@ version in `pom.xml` and starts a new section in the changelog.
 
 - The API contract is reconstructed; the points marked *Assumption* in `docs/API_CONTRACT.md`
   could not be verified against the real service.
-- The shared SQL runs against H2 in the tests, but the SQL Server-specific DDL and upserts are only
-  checked by the recording driver, not yet by an automated test against a real SQL Server. The
-  Docker Compose setup is there to run them for real; a Testcontainers test would be the next step.
+- The SQL Server tests run on version 2022. Versions 2017, 2019 and 2025 passed them once, in December
+  2026. Version 2016 SP1 has every statement the schema needs, but it was never tried: it does not run
+  on Linux.
 - The synthetic signal model is intentionally simple — good enough to exercise the pipeline and
   show a degrading bearing, not a physical simulation.
 

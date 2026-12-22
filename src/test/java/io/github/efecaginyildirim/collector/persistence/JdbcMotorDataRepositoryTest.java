@@ -4,14 +4,17 @@ import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.persistence.MotorDataRepository.SaveResult;
 import io.github.efecaginyildirim.collector.persistence.RecordingJdbc.Execution;
 import io.github.efecaginyildirim.collector.persistence.RecordingJdbc.SqlNull;
+import io.github.efecaginyildirim.collector.time.TimeWindow;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Types;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.OptionalInt;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
@@ -21,6 +24,8 @@ import static io.github.efecaginyildirim.collector.persistence.Batches.batch;
 import static org.junit.jupiter.api.Assertions.*;
 
 class JdbcMotorDataRepositoryTest {
+
+    static final TimeWindow DAY = new TimeWindow(T0, T0.plus(Duration.ofDays(1)));
 
     final RecordingJdbc jdbc = new RecordingJdbc();
 
@@ -178,5 +183,24 @@ class JdbcMotorDataRepositoryTest {
         jdbc.executions.clear();
         repo.save(batch(101, T0, 1));
         assertEquals(first, jdbc.executions);
+    }
+
+    @Test
+    void datasetSqlUsesOnlyWhitelistedColumnsAndBindParameters() {
+        DatasetQuery q = new DatasetQuery(List.of(1, 2, 3), DAY, List.of(ComputedFeature.LOAD, ComputedFeature.BPFO), OptionalInt.of(10));
+        String sql = JdbcMotorDataRepository.datasetSql(q);
+        assertTrue(sql.startsWith("SELECT monitor_id, sample_time, [load], [bpfo] FROM dbo.computed_feature"), sql);
+        assertTrue(sql.contains("monitor_id IN (?, ?, ?)"));
+        assertTrue(sql.endsWith("FETCH NEXT ? ROWS ONLY"));
+    }
+
+    @Test
+    void datasetQueryValidatesItsInput() {
+        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(), DAY, List.of(ComputedFeature.RPM), OptionalInt.empty()));
+        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(1, 1), DAY, List.of(ComputedFeature.RPM), OptionalInt.empty()));
+        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(1), DAY, List.of(), OptionalInt.empty()));
+        assertThrows(IllegalArgumentException.class,
+            () -> new DatasetQuery(List.of(1), DAY, List.of(ComputedFeature.RPM, ComputedFeature.RPM), OptionalInt.empty()));
+        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(1), DAY, List.of(ComputedFeature.RPM), OptionalInt.of(0)));
     }
 }
