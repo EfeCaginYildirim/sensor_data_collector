@@ -176,6 +176,24 @@ class CollectorServiceTest {
     }
 
     @Test
+    void theConnectionTestDoesNotSendTheSavedPasswordToADifferentServer() throws Exception {
+        SyntheticFleet fleet = SyntheticFleet.create(1, List.of(1001), SyntheticFleet.Options.defaults(1, NOW));
+        try (FakeMonitoringServer first = FakeMonitoringServer.start(fleet, CLOCK, "u", "pw");
+             FakeMonitoringServer other = FakeMonitoringServer.start(fleet, CLOCK, "u", "pw")) {
+            service = new CollectorService(dir, CLOCK);
+            assertEquals(List.of(), service.updateSettings(Map.of("ui.mode", "api", "api.base-url", first.baseUri().toString(), "api.username", "u",
+                "api.password", "pw", "collection.plant-id", "1", "collection.monitor-ids", "1001", "collection.initial-start-date", "2025-05-01")));
+            assertTrue(service.testConnection(Map.of("api.password", "")).ok());
+
+            ConnectionCheck check = service.testConnection(Map.of("api.base-url", other.baseUri().toString(), "api.password", ""));
+
+            assertEquals(List.of("api.password must be entered again, because the base URL has changed"), check.problems());
+            assertEquals(List.of(), other.requests());
+            assertTrue(service.testConnection(Map.of("api.base-url", other.baseUri().toString(), "api.password", "pw")).ok());
+        }
+    }
+
+    @Test
     void scheduleIsAppliedWhenEnabled() {
         service = new CollectorService(dir, Clock.systemUTC());
         assertTrue(service.status().nextRun().isEmpty());

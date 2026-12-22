@@ -34,8 +34,9 @@ The app opens in a window of its own. In Settings, you switch from the demo data
   features. The demo fleet includes two motors with a developing bearing defect.
 - **Collect** — run a collection, watch it fetch time range by time range, read the run history.
 - **Data** — choose what goes into a CSV file without touching the collected data (see below).
-- **Settings** — demo or vendor API, credentials (the password is saved in your user folder and
-  never sent back to the browser), and an optional daily schedule.
+- **Settings** — demo or vendor API, credentials, and an optional daily schedule. The password is
+  saved in your user folder and never sent back to the page. If the base URL changes to a different
+  server, the app asks for it again.
 - **Language** — English or French, chosen in the top bar and remembered with the settings
   (English on first launch). Numbers, dates and chart axes follow the chosen language rather than
   the computer's or the browser's: `2,80` and `8 nov. 2026, 13:30` in French. Console and log

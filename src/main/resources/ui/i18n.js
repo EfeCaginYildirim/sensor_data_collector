@@ -463,6 +463,7 @@ const I18N = (() => {
     [/a preset name needs 1 to 60 printable characters/, "le nom d'une sélection doit faire de 1 à 60 caractères imprimables"],
     [/at least one monitor id is required/, "au moins un identifiant de capteur est requis"],
     [/ is required/, " est obligatoire"],
+    [/ must be entered again, because the base URL has changed/, " doit être saisi à nouveau, car l'URL de base a changé"],
     [/ is invalid: /, " n'est pas valide : "],
     [/must be an absolute http\(s\) URL/, "doit être une URL http(s) absolue"],
     [/must be a positive integer/, "doit être un entier positif"],

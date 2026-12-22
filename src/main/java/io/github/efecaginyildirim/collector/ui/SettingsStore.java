@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.UncheckedIOException;
 import java.io.Writer;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -115,31 +116,60 @@ public final class SettingsStore {
     }
 
     /**
-     * Validates and saves user changes. An empty {@code api.password} keeps the saved one, so
-     * forms can leave the password field blank.
+     * Validates and saves user changes, see {@link #merge}.
      *
      * @param changes keys and new values; unknown and internal keys are rejected
      * @return problems found; empty if the settings were saved
      */
     public synchronized List<String> update(Map<String, String> changes) {
         List<String> problems = new ArrayList<>();
-        Map<String, String> merged = load();
-        changes.forEach((key, value) -> {
-            if (!KEYS.contains(key) || INTERNAL_KEYS.contains(key)) {
-                problems.add(key + " is not a setting");
-            } else if (SECRET_KEYS.contains(key) && (value == null || value.isEmpty())) {
-                // keep the stored secret
-            } else {
-                merged.put(key, value == null ? "" : value.strip());
-            }
-        });
-        if (problems.isEmpty()) {
-            problems.addAll(validate(merged));
-        }
+        Map<String, String> merged = merge(changes, problems);
         if (problems.isEmpty()) {
             save(merged);
         }
         return problems;
+    }
+
+    /**
+     * Applies user changes to the saved settings, without saving them. Without an {@code api.password}
+     * the saved one stays, so forms can leave the field blank, but only for the server it was entered for.
+     *
+     * @param changes  keys and new values; unknown and internal keys are rejected
+     * @param problems receives what is wrong with the changed settings
+     * @return the changed settings
+     */
+    synchronized Map<String, String> merge(Map<String, String> changes, List<String> problems) {
+        Map<String, String> saved = load();
+        Map<String, String> merged = new LinkedHashMap<>(saved);
+        merged.put("api.password", "");
+        changes.forEach((key, value) -> {
+            if (!KEYS.contains(key) || INTERNAL_KEYS.contains(key)) {
+                problems.add(key + " is not a setting");
+            } else {
+                merged.put(key, value == null ? "" : value.strip());
+            }
+        });
+        boolean sameServer = sameServer(saved.get("api.base-url"), merged.get("api.base-url"));
+        if (merged.get("api.password").isEmpty() && sameServer) {
+            merged.put("api.password", saved.get("api.password"));
+        }
+        if (problems.isEmpty()) {
+            problems.addAll(validate(merged));
+        }
+        if (!sameServer && !saved.get("api.password").isEmpty()) {
+            problems.replaceAll(p -> p.startsWith("api.password is required")
+                ? "api.password must be entered again, because the base URL has changed" : p);
+        }
+        return merged;
+    }
+
+    /** @return whether two addresses have the same scheme, host and port */
+    private static boolean sameServer(String a, String b) {
+        try {
+            return a.equals(b) || URI.create(a).resolve("/").equals(URI.create(b).resolve("/"));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     /**

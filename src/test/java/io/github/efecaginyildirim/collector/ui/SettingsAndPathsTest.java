@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -86,6 +87,66 @@ class SettingsAndPathsTest {
 
         assertEquals("first", store.load().get("api.password"));
         assertEquals("other", store.load().get("api.username"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://api.example.com/v2", "https://API.example.com/v1/"})
+    void anotherPathOnTheSameServerKeepsThePassword(String address, @TempDir Path dir) {
+        SettingsStore store = new SettingsStore(dir.resolve("s.properties"), PARIS);
+        store.update(apiSettings("first"));
+
+        assertEquals(List.of(), store.update(Map.of("api.base-url", address, "api.password", "")));
+
+        assertEquals("first", store.load().get("api.password"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://api.example.org/v1", "http://api.example.com/v1", "https://api.example.com:8443/v1",
+        "https://api.example.com@evil.example/v1"})
+    void aDifferentServerNeedsThePasswordAgain(String address, @TempDir Path dir) {
+        SettingsStore store = new SettingsStore(dir.resolve("s.properties"), PARIS);
+        store.update(apiSettings("first"));
+
+        assertEquals(List.of("api.password must be entered again, because the base URL has changed"),
+            store.update(Map.of("api.base-url", address, "api.password", "")));
+        assertEquals("https://api.example.com/v1", store.load().get("api.base-url"));
+
+        assertEquals(List.of(), store.update(Map.of("api.base-url", address, "api.password", "first")), "it may be the same one");
+        assertEquals(address, store.load().get("api.base-url"));
+    }
+
+    @Test
+    void aMistypedAddressCanBeCorrectedWithoutThePassword(@TempDir Path dir) {
+        SettingsStore store = new SettingsStore(dir.resolve("s.properties"), PARIS);
+        store.update(apiSettings("first"));
+
+        assertEquals(List.of("api.base-url='api.example.com/v1' is invalid: must be an absolute http(s) URL",
+            "api.password must be entered again, because the base URL has changed"),
+            store.update(Map.of("api.base-url", "api.example.com/v1", "api.password", "")));
+
+        assertEquals(List.of(), store.update(Map.of("api.base-url", "https://api.example.com/v1", "api.password", "")));
+        assertEquals("first", store.load().get("api.password"));
+    }
+
+    @Test
+    void theDemoIsNoWayAroundThat(@TempDir Path dir) {
+        SettingsStore store = new SettingsStore(dir.resolve("s.properties"), PARIS);
+        store.update(apiSettings("first"));
+
+        assertEquals(List.of(), store.update(Map.of("ui.mode", "demo", "api.base-url", "not checked in the demo")));
+
+        List<String> problems = store.update(Map.of("ui.mode", "api", "api.base-url", "https://api.example.org/v1"));
+        assertEquals(List.of("api.password is required (or set SDC_API_PASSWORD)"), problems);
+    }
+
+    @Test
+    void anAddressThatStaysTheSameKeepsThePasswordEvenIfItIsInvalid(@TempDir Path dir) {
+        SettingsStore store = new SettingsStore(dir.resolve("s.properties"), PARIS);
+        store.update(Map.of("api.base-url", "no address", "api.password", "first"));
+
+        assertEquals(List.of(), store.update(Map.of("api.base-url", "no address", "api.password", "", "demo.monitors", "4")));
+
+        assertEquals("first", store.load().get("api.password"));
     }
 
     @Test
