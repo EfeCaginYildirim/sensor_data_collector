@@ -37,7 +37,8 @@ import java.util.function.Supplier;
 
 /**
  * The app's window: a native frame around the web view that comes with the operating system (WebKit
- * on macOS, WebView2 on Windows), so the app does not have to bring a browser of its own.
+ * on macOS, WebView2 on Windows, WebKitGTK on Linux), so the app does not have to bring a browser of
+ * its own.
  *
  * <p>SWT widgets may only be used on the thread that created them. Everything other threads ask for
  * goes through {@link #later(Runnable)}.
@@ -47,6 +48,7 @@ final class SwtWindow implements AppWindow {
     private static final String NAME = "Sensor Data Collector";
     private static final String WEBVIEW2_DOWNLOAD = "https://developer.microsoft.com/microsoft-edge/webview2/";
     private static final boolean MACOS = SWT.getPlatform().equals("cocoa");
+    private static final boolean LINUX = SWT.getPlatform().equals("gtk");
     private static final System.Logger LOG = System.getLogger(SwtWindow.class.getName());
 
     private final Host host;
@@ -74,9 +76,13 @@ final class SwtWindow implements AppWindow {
         shell.addListener(SWT.Close, this::closeButton);
         display.addListener(SWT.Close, this::quitBySystem);
         Runnable translateMenus = createMenus(); // before the window opens: macOS takes them over when it becomes active
-        shell.open();
-
-        browser = createBrowser();
+        if (LINUX) { // where the web view may be missing, and no window should flash up before the browser takes over
+            browser = createBrowser();
+            shell.open();
+        } else { // the window first: the web view takes a moment
+            shell.open();
+            browser = createBrowser();
+        }
         browser.addLocationListener(LocationListener.changingAdapter(e -> e.doit = belongsToApp(page, e.location)));
         browser.addOpenWindowListener(e -> e.required = true); // and no browser to open it in: there are no pop-ups
         browser.addProgressListener(ProgressListener.completedAdapter(e -> {
@@ -88,20 +94,35 @@ final class SwtWindow implements AppWindow {
 
     /** See {@link WindowToolkit#open}. */
     static Optional<AppWindow> open(Host host) {
-        if (MACOS) { // on Windows this would only separate the window from the app's icon in the taskbar
-            Display.setAppName(NAME);
-        }
         System.setProperty("org.eclipse.swt.browser.EdgeDataDir", host.webViewFolder().toString());
         System.setProperty("org.eclipse.swt.browser.Edge.allowSingleSignOnUsingOSPrimaryAccount", "false");
         System.setProperty("org.eclipse.swt.browser.DisableWebViewUnavailableDialog", "true");
         System.setProperty("org.eclipse.swt.internal.win32.Edge.timeout", "60000"); // SWT's 5 s are short for a first start
-        return Optional.of(new SwtWindow(new Display(), host));
+        try {
+            if (MACOS) { // on Windows a name would only separate the window from the app's icon in the taskbar
+                Display.setAppName(NAME);
+            } else if (LINUX) { // the name of the entry in the menu, where the desktop finds the window's icon
+                Display.setAppName("sensor-data-collector"); // the first call to load GTK, which may be missing
+            }
+            return Optional.of(new SwtWindow(new Display(), host));
+        } catch (SWTError | SWTException | LinkageError e) {
+            if (!LINUX) { // the others bring everything a window needs
+                throw e;
+            }
+            LOG.log(System.Logger.Level.WARNING, "The app opens in the browser, because its own window needs a screen, GTK 3 and "
+                + "WebKitGTK: " + e.getMessage());
+            return Optional.empty();
+        }
     }
 
     private Browser createBrowser() {
         try {
             return new Browser(shell, SWT.NONE);
         } catch (SWTError | SWTException e) {
+            if (LINUX) { // the browser takes over
+                display.dispose();
+                throw e;
+            }
             boolean missing = e instanceof SWTError error && error.code == SWT.ERROR_NOT_IMPLEMENTED;
             if (!missing) {
                 showError(text(WindowText.WEB_VIEW_FAILED, e.getMessage()));
@@ -338,7 +359,8 @@ final class SwtWindow implements AppWindow {
     }
 
     private void setIcons() {
-        try (InputStream in = SwtWindow.class.getResourceAsStream("/ui/icon.ico")) {
+        String file = LINUX ? "/ui/icon.png" : "/ui/icon.ico"; // GTK reads no .ico with PNG pictures before Ubuntu 26.04
+        try (InputStream in = SwtWindow.class.getResourceAsStream(file)) {
             Image[] sizes = Arrays.stream(new ImageLoader().load(in)).map(data -> new Image(display, data)).toArray(Image[]::new);
             shell.setImages(sizes);
             shell.addDisposeListener(e -> Arrays.stream(sizes).forEach(Image::dispose));

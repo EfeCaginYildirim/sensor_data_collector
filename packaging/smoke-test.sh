@@ -5,6 +5,9 @@
 # an empty data folder of its own (SDC_DATA_DIR), so running this on your own computer leaves your
 # settings and data alone.
 #
+# On Linux, the test uses the window with xdotool, wmctrl and scrot. Without a screen (no DISPLAY), it
+# expects the app to do without the window.
+#
 # On the build server (CI=true) it also presses keys and buttons: to use the menu shortcuts, to save a
 # file through the system's dialog, to close the window with the mouse and to answer the question that
 # comes up while a collection is running. Elsewhere it does not: the keys would go to whatever window
@@ -112,11 +115,23 @@ case "$(uname -s)" in
     }
     ;;
   *)
-    # this package opens the browser, so there is no window to look at
-    window=false
     launch() { SDC_DATA_DIR="$data" exec "$dir/$name/bin/$name"; }
     stop_app() { kill "$first"; }
-    close_window() { api -X POST "${base}api/shutdown" > /dev/null; }
+    if [ -n "${DISPLAY:-}" ]; then
+      window_on_screen() { xdotool search --onlyvisible --name "^$title" > /dev/null; }
+      hide_window() { xdotool search --onlyvisible --name "^$title" windowminimize; }
+      close_window() { wmctrl -c "$title"; }
+      # by the name that also connects the windows with the app's entry in the menu
+      dialog_open() { [ "$(wmctrl -lx | grep -c ' sensor-data-collector.sensor-data-collector ')" -gt 1 ]; }
+      press_enter() { xdotool key Return; }
+      press_escape() { xdotool key Escape; }
+      press_quit() { xdotool key Tab Return; } # from "Cancel" to "Quit"
+      try_to_close() { wmctrl -c "$title"; }
+      take_screenshot() { scrot --overwrite "$1"; }
+    else
+      window=false
+      close_window() { api -X POST "${base}api/shutdown" > /dev/null; }
+    fi
     ;;
 esac
 
