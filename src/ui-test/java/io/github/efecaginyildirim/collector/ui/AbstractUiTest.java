@@ -65,7 +65,7 @@ abstract class AbstractUiTest {
     final AfterTestExecutionCallback afterTheTest = test -> {
         List<String> reported = List.copyOf(errors); // before the picture, which adds one in WebKit
         if (test.getExecutionException().isPresent()) {
-            String name = test.getRequiredTestClass().getSimpleName() + "." + test.getRequiredTestMethod().getName() + ".png";
+            String name = test.getRequiredTestClass().getSimpleName() + "." + test.getDisplayName().replace("()", "") + ".png";
             page.screenshot(new Page.ScreenshotOptions().setFullPage(true)
                 .setPath(Path.of(System.getProperty("ui.failures"), name)));
         }
