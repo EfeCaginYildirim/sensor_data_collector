@@ -6,6 +6,9 @@ import io.github.efecaginyildirim.collector.ui.AppPaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -37,15 +40,46 @@ class MainTest {
         return new Result(code, bytes.toString(StandardCharsets.UTF_8));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"help", "--help", "-h", "demo --help", ""})
+    void helpIsShownWhenAskedForAndWithoutACommand(String commandLine) {
+        Result r = exec(commandLine.isEmpty() ? new String[0] : commandLine.split(" "));
+
+        assertEquals(0, r.exitCode());
+        assertTrue(r.output().startsWith("Usage: "), r.output());
+    }
+
     @Test
-    void helpAndUsageErrors() {
-        assertEquals(0, exec("help").exitCode());
-        assertTrue(exec().output().contains("Usage:"), "no command shows usage");
-        assertEquals(0, exec("--help").exitCode());
-        assertEquals(Main.EXIT_USAGE, exec("frobnicate").exitCode());
-        assertEquals(Main.EXIT_USAGE, exec("demo", "--days").exitCode());
-        assertEquals(Main.EXIT_USAGE, exec("demo", "--days", "many").exitCode());
-        assertEquals(Main.EXIT_USAGE, exec("run", "extra").exitCode());
+    void theHelpNamesEveryCommandAndOption() {
+        String help = exec("help").output();
+        Main.Options.COMMANDS.forEach((command, options) -> {
+            assertTrue(help.contains("\n  " + command + " "), command);
+            options.forEach(option -> assertTrue(help.contains("\n  --" + option + " "), option));
+        });
+    }
+
+    /** An ignored option would let the command run with a default instead, and report success. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+        "frobnicate                    | unknown command 'frobnicate'",
+        "run extra                     | unexpected argument 'extra'",
+        "demo --day 5                  | unknown option --day for demo",
+        "run --confg other.properties  | unknown option --confg for run",
+        "run --in-memroy               | unknown option --in-memroy for run",
+        "run --days 5                  | unknown option --days for run",
+        "demo --days                   | option --days needs a value",
+        "demo --days many              | --days must be an integer, got 'many'",
+        "demo --days 0                 | --days must be at least 1, got 0",
+        "demo --monitors 1001          | --monitors must be between 1 and 1000",
+        "benchmark --days -5           | --days must be at least 1, got -5",
+        "benchmark --latency-ms -1     | --latency-ms must be at least 0, got -1",
+        "benchmark --concurrency 1,x   | --concurrency must be a list like 1,4,8, got '1,x'",
+        "benchmark --concurrency 0     | --concurrency must be a list like 1,4,8, got '0'"})
+    void aMistakeOnTheCommandLineIsNamedInsteadOfIgnored(String commandLine, String message) {
+        Result r = exec(commandLine.split(" "));
+
+        assertEquals(Main.EXIT_USAGE, r.exitCode(), r.output());
+        assertEquals("error: " + message, r.output().lines().findFirst().orElseThrow());
     }
 
     @Test
@@ -103,7 +137,7 @@ class MainTest {
 
     @Test
     void benchmarkPrintsOneRowPerConcurrencyLevel() {
-        Result r = exec("benchmark", "--monitors", "2", "--days", "40", "--latency-ms", "5", "--concurrency", "1,4");
+        Result r = exec("benchmark", "--monitors", "2", "--days", "40", "--latency-ms", "5", "--concurrency", "1, 4");
 
         assertEquals(0, r.exitCode(), r.output());
         List<String> rows = r.output().lines().filter(l -> l.matches("^[14]\\s+\\d+\\.\\d+ s.*")).toList();
