@@ -8,6 +8,10 @@
   user). It is never returned by the local API. Delete the file to forget it.
 - The desktop UI listens on `127.0.0.1` only and requires the per-launch session token; see the
   "Desktop app" section of the README for the full list of protections.
+- The app's window only loads pages from that server. Links to other addresses and pop-ups are
+  blocked, and WebView2 does not sign in with the Windows account. Its cache is in the `webview`
+  folder of the data folder; macOS keeps the one of WebKit under `~/Library/Caches` and
+  `~/Library/HTTPStorages`.
 - Configuration objects mask passwords in `toString()`, so logging a configuration is safe.
 - HTTP error bodies are truncated to 300 characters before they are logged.
 - Use `encrypt=true` with a trusted certificate for SQL Server. `trustServerCertificate=true`

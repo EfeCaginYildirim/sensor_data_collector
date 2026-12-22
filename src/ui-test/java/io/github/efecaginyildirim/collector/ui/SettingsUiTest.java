@@ -1,0 +1,108 @@
+package io.github.efecaginyildirim.collector.ui;
+
+import com.microsoft.playwright.Locator;
+import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import java.util.List;
+
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.junit.jupiter.api.Assertions.*;
+
+class SettingsUiTest extends AbstractUiTest {
+
+    @ParameterizedTest(name = "problemsAreNamedLikeTheFieldsOnThePage, {0}")
+    @CsvSource({"Save settings, Not saved.", "Test connection, ''"})
+    void problemsAreNamedLikeTheFieldsOnThePage(String button, String result) {
+        open("Settings");
+        chooseVendorApi();
+        field("Monitor ids").fill("11, x");
+        button(button).click();
+
+        assertThat(page.locator("#problems li")).hasText(new String[] {"“Base URL” is required", "“Username” is required",
+            "“Password” is required", "“Plant id” is required", "“Monitor ids” is invalid: not positive integers: [x]",
+            "“First day to collect” is required"});
+        assertThat(page.locator("#problems")).isInViewport();
+        assertThat(page.locator("#settings-result")).hasText(result);
+        assertThat(field("Base URL")).hasClass("invalid");
+        assertEquals("demo", service.settingsForDisplay().get("ui.mode"));
+    }
+
+    @Test
+    void theVendorsPasswordIsKeptButNeverShown() throws Exception {
+        try (FakeMonitoringServer vendor = vendor(11, 12)) {
+            open("Settings");
+            fillIn(vendor);
+            button("Test connection").click();
+            assertThat(page.locator("#settings-result")).hasText("Connected to plant 1 (Demo Plant): 2 of 2 monitors found");
+
+            button("Save settings").click();
+
+            assertThat(page.locator("#settings-result")).hasText("Settings saved.");
+            assertThat(field("Password")).hasValue("");
+            assertThat(field("Password")).hasAttribute("placeholder", "Saved. Leave empty to keep it");
+            button("Test connection").click();
+            assertThat(page.locator("#settings-result")).hasText("Connected to plant 1 (Demo Plant): 2 of 2 monitors found");
+        }
+    }
+
+    @Test
+    void aDifferentServerNeedsThePasswordAgain() throws Exception {
+        try (FakeMonitoringServer vendor = vendor(11, 12); FakeMonitoringServer other = vendor(11, 12)) {
+            useVendor(vendor);
+            open("Settings");
+            assertThat(field("Base URL")).hasValue(vendor.baseUri().toString());
+            field("Base URL").fill(other.baseUri().toString());
+
+            for (String button : List.of("Test connection", "Save settings")) {
+                button(button).click();
+                assertThat(page.locator("#problems li")).hasText("“Password” must be entered again, because the base URL has changed");
+            }
+            assertThat(field("Password")).hasClass("invalid");
+            assertEquals(List.of(), other.requests());
+
+            field("Password").fill("secret");
+            button("Test connection").click();
+            assertThat(page.locator("#settings-result")).hasText("Connected to plant 1 (Demo Plant): 2 of 2 monitors found");
+        }
+    }
+
+    @Test
+    void nothingOfTheDemoIsLeftAfterSwitchingToTheVendor() throws Exception {
+        collect();
+        open("Monitors");
+        assertThat(page.locator("#detail")).isVisible();
+        tab("Data").click();
+        assertThat(page.locator("#filter-monitors label")).hasCount(6);
+        try (FakeMonitoringServer vendor = vendor(11, 12)) {
+            tab("Settings").click();
+            fillIn(vendor);
+            button("Save settings").click();
+            assertThat(page.locator("#settings-result")).hasText("Settings saved.");
+
+            tab("Monitors").click();
+            assertThat(page.getByText("No data yet. Collect once to fetch the history")).isVisible();
+            assertThat(page.locator("#detail")).isHidden();
+
+            button("Collect now").click();
+            assertThat(page.locator("#run-headline")).hasText("Last run: Success");
+            tab("Data").click();
+            Locator monitors = page.locator("#filter-monitors label");
+            assertThat(monitors).hasCount(2);
+            assertThat(monitors.first()).containsText("(11)");
+            assertThat(page.locator("#filter-monitors input:checked")).hasCount(2);
+        }
+    }
+
+    private void fillIn(FakeMonitoringServer vendor) {
+        chooseVendorApi();
+        field("Base URL").fill(vendor.baseUri().toString());
+        field("Username").fill("efe");
+        field("Password").fill("secret");
+        field("Plant id").fill("1");
+        field("Monitor ids").fill("11, 12");
+        field("First day to collect").fill("2025-05-01");
+    }
+}

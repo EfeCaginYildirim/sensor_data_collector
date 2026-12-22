@@ -1,13 +1,17 @@
 package io.github.efecaginyildirim.collector.ui;
 
+import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
+import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
 import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.persistence.MotorDataReader.MonitorSummary;
 import io.github.efecaginyildirim.collector.ui.CollectorService.ConnectionCheck;
 import io.github.efecaginyildirim.collector.ui.CollectorService.StartResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,6 +22,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -71,6 +76,16 @@ class CollectorServiceTest {
         assertEquals(NOW, monitors.get(0).collectedUntil().orElseThrow());
         assertEquals(1, service.runs(10).size());
         assertTrue(Files.exists(dir.resolve("data/demo.mv.db")));
+    }
+
+    @Test
+    void aFileThatCannotBeWrittenCompletelyIsNotLeftTruncated() throws Exception {
+        Path target = dir.resolve("motor.csv");
+        Path unreadable = dir.resolve("no-such-draft"); // fails once the target is open, as a full disk does
+
+        assertThrows(IOException.class, () -> CollectorService.copyAll(unreadable, target));
+
+        assertFalse(Files.exists(target));
     }
 
     @Test
@@ -156,7 +171,26 @@ class CollectorServiceTest {
 
         ConnectionCheck incomplete = service.testConnection(Map.of("ui.mode", "api"));
         assertFalse(incomplete.ok());
-        assertTrue(incomplete.message().contains("api.base-url is required"), incomplete.message());
+        assertTrue(incomplete.problems().getFirst().startsWith("api.base-url is required"), incomplete.toString());
+        assertEquals(List.of("demo.monitors must be an integer"), service.testConnection(Map.of("demo.monitors", "")).problems());
+    }
+
+    @Test
+    void theConnectionTestDoesNotSendTheSavedPasswordToADifferentServer() throws Exception {
+        SyntheticFleet fleet = SyntheticFleet.create(1, List.of(1001), SyntheticFleet.Options.defaults(1, NOW));
+        try (FakeMonitoringServer first = FakeMonitoringServer.start(fleet, CLOCK, "u", "pw");
+             FakeMonitoringServer other = FakeMonitoringServer.start(fleet, CLOCK, "u", "pw")) {
+            service = new CollectorService(dir, CLOCK);
+            assertEquals(List.of(), service.updateSettings(Map.of("ui.mode", "api", "api.base-url", first.baseUri().toString(), "api.username", "u",
+                "api.password", "pw", "collection.plant-id", "1", "collection.monitor-ids", "1001", "collection.initial-start-date", "2025-05-01")));
+            assertTrue(service.testConnection(Map.of("api.password", "")).ok());
+
+            ConnectionCheck check = service.testConnection(Map.of("api.base-url", other.baseUri().toString(), "api.password", ""));
+
+            assertEquals(List.of("api.password must be entered again, because the base URL has changed"), check.problems());
+            assertEquals(List.of(), other.requests());
+            assertTrue(service.testConnection(Map.of("api.base-url", other.baseUri().toString(), "api.password", "pw")).ok());
+        }
     }
 
     @Test
@@ -172,5 +206,81 @@ class CollectorServiceTest {
 
         service.updateSettings(Map.of("schedule.enabled", "false"));
         assertTrue(service.status().nextRun().isEmpty());
+    }
+
+    @Test
+    @Timeout(20)
+    void savingSettingsJustWhenTheScheduleFiresIsQuick() throws Exception {
+        Duration elapsed = whileTheScheduleFires(() -> service.updateSettings(Map.of("schedule.enabled", "false")));
+
+        assertTrue(elapsed.compareTo(Duration.ofSeconds(5)) < 0, "saving took " + elapsed);
+        assertTrue(service.status().nextRun().isEmpty());
+    }
+
+    @Test
+    @Timeout(20)
+    void closingJustWhenTheScheduleFiresIsQuickAndStartsNothing() throws Exception {
+        Duration elapsed = whileTheScheduleFires(() -> service.close());
+
+        assertTrue(elapsed.compareTo(Duration.ofSeconds(5)) < 0, "closing took " + elapsed);
+        assertFalse(service.status().running());
+        service = new CollectorService(dir, CLOCK);
+        assertEquals(List.of(), service.runs(1));
+    }
+
+    /**
+     * Runs something that ends the schedule while its thread wants to start a collection but does not get the lock.
+     *
+     * @return how long that took; the thread has ended by then
+     */
+    private Duration whileTheScheduleFires(Runnable action) throws InterruptedException {
+        Clock almostNine = Clock.fixed(Instant.parse("2025-06-01T08:59:59.900Z"), ZoneOffset.UTC); // it is 09:00 every 100 ms
+        service = new CollectorService(dir, almostNine);
+        Duration elapsed;
+        synchronized (service.lock) {
+            assertEquals(List.of(), service.updateSettings(Map.of("schedule.enabled", "true", "schedule.daily-time", "09:00",
+                "schedule.zone", "UTC")));
+            while (schedulerThreads().noneMatch(t -> t.getState() == Thread.State.BLOCKED)) {
+                Thread.sleep(5);
+            }
+            long start = System.nanoTime();
+            action.run();
+            elapsed = Duration.ofNanos(System.nanoTime() - start);
+        }
+        while (schedulerThreads().findAny().isPresent()) {
+            Thread.sleep(5);
+        }
+        return elapsed;
+    }
+
+    private static Stream<Thread> schedulerThreads() {
+        return Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().equals("daily-scheduler"));
+    }
+
+    @Test
+    @Timeout(20)
+    void closingDuringACollectionIsQuickAndLeavesAReadableDatabase() throws Exception {
+        SyntheticFleet fleet = SyntheticFleet.create(1, List.of(1001, 1002), SyntheticFleet.Options.defaults(1, NOW));
+        try (FakeMonitoringServer api = FakeMonitoringServer.start(fleet, CLOCK, "demo", "demo")) {
+            api.inject(r -> r.monitorId().orElse(0) == 1002, FakeMonitoringServer.Fault.delay(Duration.ofSeconds(60)), -1);
+            service = new CollectorService(dir, CLOCK);
+            assertEquals(List.of(), service.updateSettings(Map.of(
+                "ui.mode", "api", "api.base-url", api.baseUri().toString(), "api.username", "demo", "api.password", "demo",
+                "collection.plant-id", "1", "collection.monitor-ids", "1001,1002", "collection.initial-start-date", "2025-05-01")));
+            service.startRun();
+            while (service.progress().monitors().stream().noneMatch(m -> m.state().equals("done"))) {
+                Thread.sleep(10);
+            }
+
+            long start = System.nanoTime();
+            service.close();
+            Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
+
+            assertTrue(elapsed.compareTo(Duration.ofSeconds(5)) < 0, "a slow request must not hold up closing: " + elapsed);
+            service = new CollectorService(dir, CLOCK);
+            assertEquals("PARTIAL", service.runs(10).get(0).status(), "the stopped run is in the history");
+            assertEquals(List.of(1001), service.monitors().stream().filter(m -> m.computedSamples() > 0)
+                .map(MonitorSummary::monitorId).toList(), "what was saved is still there");
+        }
     }
 }

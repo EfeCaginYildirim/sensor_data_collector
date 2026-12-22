@@ -2,16 +2,22 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop] # pull requests start with the downloads that develop left in the cache
   pull_request:
+
+permissions:
+  contents: read
+
+env: # a copy of Maven Central comes first, because the original refuses GitHub's runners now and then
+  MAVEN_ARGS: --settings .github/maven-settings.xml
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -25,20 +31,91 @@ jobs:
 
       - name: Smoke-test the packaged jar
         run: |
-          unzip -l target/sensor-data-collector-*-SNAPSHOT.jar | grep -q 'META-INF/sensor-data-collector/LICENSE'
-          unzip -l target/sensor-data-collector-*-SNAPSHOT.jar | grep -q 'META-INF/sensor-data-collector/THIRD_PARTY_NOTICES.md'
-          java -jar target/sensor-data-collector-*-SNAPSHOT.jar demo --days 30 --monitors 3
-          java -jar target/sensor-data-collector-*-SNAPSHOT.jar ui --no-browser --data-dir "$RUNNER_TEMP/sdc" > ui.log 2>&1 &
+          unzip -l target/sensor-data-collector.jar | grep -q 'META-INF/sensor-data-collector/LICENSE'
+          unzip -l target/sensor-data-collector.jar | grep -q 'META-INF/sensor-data-collector/THIRD_PARTY_NOTICES.md'
+          java -jar target/sensor-data-collector.jar demo --days 30 --monitors 3
+          java -jar target/sensor-data-collector.jar ui --no-browser --data-dir "$RUNNER_TEMP/sdc" > ui.log 2>&1 &
           for i in $(seq 1 30); do grep -q "token=" ui.log && break; sleep 1; done
           url=$(grep -o 'http://127.0.0.1:[0-9]*/?token=[A-Za-z0-9_-]*' ui.log)
           curl -sf -c cookies.txt -o /dev/null "$url"
           curl -sf -b cookies.txt "${url%%\?*}api/status" | tee status.json
-          grep -q '"version":"2.0.0-SNAPSHOT"' status.json
+          grep -q '"version":"[0-9]' status.json # it says "dev" if the jar does not know its version
           curl -sf -b cookies.txt -H 'Content-Type: application/json' -X POST "${url%%\?*}api/shutdown"
 
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: jacoco-report
           path: target/site/jacoco/
+
+  windows:
+    name: Tests on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and test
+        run: mvn -B verify
+
+  sql-server:
+    name: SQL Server tests
+    needs: build # which leaves its downloads in the cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-read-only: true
+
+      - name: Start the server
+        run: docker compose up --detach --wait db
+
+      - name: Test the repository on it
+        run: mvn -B -ntp test -Dtest='SqlServer*IT'
+
+      - name: Show what the server said
+        if: failure()
+        run: docker compose logs db
+
+  ui:
+    name: UI tests (${{ matrix.browser }})
+    needs: build # which leaves its downloads in the cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 30 # the browsers' libraries can take a while to download
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium] # the engines of the app's window on macOS and Linux, and on Windows
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-read-only: true # Playwright would make the cache 230 MB larger for every job
+
+      - name: Test the page in ${{ matrix.browser }}
+        run: mvn -B -ntp -Pui-tests test -Dui.browser=${{ matrix.browser }} -Dui.install=--with-deps
+
+      - name: Upload pictures of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-failures-${{ matrix.browser }}
+          path: target/ui-tests-${{ matrix.browser }}/failures/
+          if-no-files-found: ignore

@@ -10,7 +10,7 @@ RUN mvn -B -q package -DskipTests
 FROM eclipse-temurin:21-jre
 RUN useradd --system --uid 10001 collector
 WORKDIR /app
-COPY --from=build /src/target/sensor-data-collector-*-SNAPSHOT.jar /app/collector.jar
+COPY --from=build /src/target/sensor-data-collector.jar /app/collector.jar
 USER collector
 ENTRYPOINT ["java", "-jar", "/app/collector.jar"]
 CMD ["demo"]

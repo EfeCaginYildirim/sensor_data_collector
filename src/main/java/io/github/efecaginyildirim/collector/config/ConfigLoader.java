@@ -7,16 +7,17 @@ import io.github.efecaginyildirim.collector.config.AppConfig.OutputConfig;
 import io.github.efecaginyildirim.collector.config.AppConfig.ScheduleConfig;
 
 import java.io.IOException;
-import java.io.Reader;
+import java.io.StringReader;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -47,6 +48,7 @@ public final class ConfigLoader {
     private final Properties properties;
     private final Map<String, String> environment;
     private final List<String> problems = new ArrayList<>();
+    private final Set<String> knownKeys = new HashSet<>(Set.of("db.user", "db.password")); // only looked up if there is a db.url
 
     private ConfigLoader(Properties properties, Map<String, String> environment) {
         this.properties = properties;
@@ -63,8 +65,11 @@ public final class ConfigLoader {
      */
     public static AppConfig load(Path file, Map<String, String> environment) {
         Properties properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            properties.load(reader);
+        try {
+            String text = Files.readString(file);
+            properties.load(new StringReader(text.startsWith("\uFEFF") ? text.substring(1) : text)); // the mark of some Windows editors
+        } catch (NoSuchFileException e) {
+            throw new ConfigException("Configuration file " + file.toAbsolutePath() + " does not exist", e);
         } catch (IOException e) {
             throw new ConfigException("Cannot read configuration file " + file.toAbsolutePath() + ": " + e.getMessage(), e);
         }
@@ -124,6 +129,8 @@ public final class ConfigLoader {
             optional("schedule.daily-time", LocalTime::parse, LocalTime.of(9, 0)),
             optional("schedule.zone", ZoneId::of, ZoneId.of("UTC")));
 
+        properties.stringPropertyNames().stream().filter(key -> !knownKeys.contains(key)).sorted()
+            .forEach(key -> problems.add(key + " is not a known setting"));
         if (!problems.isEmpty()) {
             throw new ConfigException(problems);
         }
@@ -133,6 +140,7 @@ public final class ConfigLoader {
     // ─── Lookup helpers ──────────────────────────────────────────────────────────
 
     private Optional<String> value(String key) {
+        knownKeys.add(key);
         String fromEnv = environment.get(environmentName(key));
         String raw = fromEnv != null ? fromEnv : properties.getProperty(key);
         if (raw == null || raw.isBlank()) {

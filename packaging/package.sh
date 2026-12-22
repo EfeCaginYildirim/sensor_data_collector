@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Builds the desktop app for the current OS: a trimmed Java runtime (jlink) plus a native launcher
-# (jpackage), zipped. The result runs without an installed Java; double-clicking it starts the
-# local web UI ("ui" is the default argument) and opens the browser.
+# (jpackage), packed. The result runs without an installed Java; double-clicking it opens the app's
+# window ("ui" is the default argument). The window comes from SWT, which has one library per system;
+# Maven fetches the one for this computer.
 #
 # Usage: packaging/package.sh <shaded-jar> <version> <output-dir>
-#   e.g. packaging/package.sh target/sensor-data-collector-2.0.0.jar 2.0.0 dist
+#   e.g. packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist
 #
 # Output: SensorDataCollector-<version>-windows-x64.zip  (folder with SensorDataCollector.exe)
 #         SensorDataCollector-<version>-macos-arm64.zip  (SensorDataCollector.app)
 #         SensorDataCollector-<version>-linux-x64.tar.gz (folder with bin/SensorDataCollector)
+#         SensorDataCollector-<version>-linux-x64.deb    (the same as a package for Debian and Ubuntu)
 set -euo pipefail
 
 jar=$1
@@ -37,11 +39,32 @@ mkdir -p "$work/input" "$out"
 cp "$jar" "$work/input/app.jar"
 cp "$here/../LICENSE" "$here/../THIRD_PARTY_NOTICES.md" "$work/input/"
 
+mkdir "$work/swt"
+swt_dir="$work/swt"
+[ "$os" = windows ] && swt_dir=$(cygpath -m "$swt_dir")
+(cd "$here/.." && mvn -B -q dependency:copy -DoutputDirectory="$swt_dir")
+(
+  cd "$work/swt"
+  jar --extract --file swt.jar
+  # the native libraries go next to the jar, or SWT would unpack them into the user's home folder
+  case "$os" in
+    macos) mv libswt-cocoa-*.jnilib libswt-pi-cocoa-*.jnilib "$work/input/" ;;
+    windows) mv swt-win32-*.dll swt-gdip-*.dll swt-osversion-*.dll WebView2Loader.dll "$work/input/" ;;
+    linux) mv libswt-gtk-*.so libswt-pi3-*.so libswt-cairo-*.so libswt-atk-*.so libswt-webkit-*.so "$work/input/" ;;
+  esac
+  # left out: the bridges to AWT, OpenGL and GTK 4, 4.6 MB of files for SWT's own developers, and the
+  # signature, which no longer fits. The licence texts (about.html, about_files) stay in the jar.
+  rm -rf swt.jar ./*.jnilib ./*.dll ./*.so .api_description META-INF/ECLIPSE_.*
+  find . -name '*.bridgesupport*' -delete
+  sed '/^[[:space:]]*$/q' META-INF/MANIFEST.MF > "$work/swt-manifest"
+  jar --create --file "$work/input/swt.jar" --manifest "$work/swt-manifest" -C . .
+)
+
 # Modules the app needs, plus ones jdeps cannot see: EC cryptography for TLS to the vendor API.
 # H2's optional tools (web console, Java-source functions, scripting) pull in the AWT/Swing stack,
 # a compiler and a script engine; the app uses none of them, and leaving them out saves ~30 MB.
 optional='java.desktop|java.compiler|java.scripting|java.instrument'
-modules=$(jdeps --ignore-missing-deps --multi-release 21 --print-module-deps "$jar" \
+modules=$(jdeps --ignore-missing-deps --multi-release 21 --print-module-deps "$jar" "$work/input/swt.jar" \
   | tr ',' '\n' | grep -vxE "$optional" | tr '\n' ',' | sed 's/,$//')
 modules="$modules,jdk.crypto.ec"
 echo "runtime modules: $modules"
@@ -64,29 +87,60 @@ args=(
   --arguments ui
   --java-options -XX:+UseSerialGC
   --java-options -Xmx512m
+  --java-options '-Dswt.library.path=$APPDIR' # which the launcher replaces with the folder of the jars
   --runtime-image "$work/runtime"
   --icon "$icon"
   --dest "$work/image"
 )
-[ "$os" = macos ] && args+=(--mac-package-identifier io.github.efecaginyildirim.sensordatacollector)
+# macOS only lets the first thread of a program draw windows
+[ "$os" = macos ] && args+=(--java-options -XstartOnFirstThread
+  --mac-package-identifier io.github.efecaginyildirim.sensordatacollector)
 jpackage "${args[@]}"
 
 base="$name-$version-$os-$arch"
 case "$os" in
   macos)
     app="$work/image/$name.app"
-    # The app has no window of its own (it lives in the browser), so it should not sit in the Dock
-    # as an unresponsive icon. LSUIElement makes it a background agent; re-sign after the edit.
-    plutil -insert LSUIElement -bool YES "$app/Contents/Info.plist"
+    # The name in the menu bar. jpackage allows 15 characters for it, so set it here and sign again.
+    plutil -replace CFBundleName -string "Sensor Data Collector" "$app/Contents/Info.plist"
     codesign --force --deep --sign - "$app"
+    codesign --verify --deep --strict "$app"
     ditto -c -k --sequesterRsrc --keepParent "$app" "$out/$base.zip"
     ;;
   windows)
-    powershell -NoProfile -Command \
-      "Compress-Archive -Path '$(cygpath -w "$work/image/$name")' -DestinationPath '$(cygpath -w "$out")\\$base.zip' -Force"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$here/utf8-manifest.ps1")" \
+      "$(cygpath -w "$work/image/$name/$name.exe")"
+    # not Compress-Archive, which writes the folders with backslashes, against the zip format
+    jar --create --no-manifest --file "$out/$base.zip" -C "$work/image" "$name"
     ;;
   linux)
     tar -C "$work/image" -czf "$out/$base.tar.gz" "$name"
+    if command -v dpkg-deb > /dev/null; then
+      deb="$work/deb"
+      mkdir -p "$deb/DEBIAN" "$deb/opt" "$deb/usr/bin" "$deb/usr/share/applications" \
+        "$deb/usr/share/icons/hicolor/scalable/apps" "$deb/usr/share/doc/sensor-data-collector"
+      cp -R "$work/image/$name" "$deb/opt/"
+      ln -s "/opt/$name/bin/$name" "$deb/usr/bin/sensor-data-collector"
+      cp "$here/sensor-data-collector.desktop" "$deb/usr/share/applications/"
+      cp "$here/icon.svg" "$deb/usr/share/icons/hicolor/scalable/apps/sensor-data-collector.svg"
+      cat "$here/../LICENSE" "$here/../THIRD_PARTY_NOTICES.md" > "$deb/usr/share/doc/sensor-data-collector/copyright"
+      # libc6: SWT's libraries are built for this version; the next two draw the window
+      cat > "$deb/DEBIAN/control" <<END
+Package: sensor-data-collector
+Version: $app_version
+Architecture: $(dpkg --print-architecture)
+Maintainer: Efe Cagin Yildirim <EfeCaginYildirim@users.noreply.github.com>
+Homepage: https://github.com/EfeCaginYildirim/sensor_data_collector
+Section: science
+Priority: optional
+Installed-Size: $(du -sk "$deb" | cut -f 1)
+Depends: libc6 (>= 2.34), libgtk-3-0, libwebkit2gtk-4.1-0, xdg-utils
+Description: collects condition-monitoring data and exports it as CSV
+ A desktop app that collects the measurements of condition monitors from a vendor's API into a local
+ database, shows their trends and exports filtered datasets. It starts with demo data.
+END
+      dpkg-deb --root-owner-group -Zxz --build "$deb" "$out/$base.deb"
+    fi
     ;;
 esac
 

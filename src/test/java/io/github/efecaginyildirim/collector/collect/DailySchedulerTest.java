@@ -12,6 +12,7 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -102,6 +103,31 @@ class DailySchedulerTest {
             }
         }
         assertEquals(1, maxActive.get());
+    }
+
+    @Test
+    @Timeout(5)
+    void stopLeavesARunAloneAndCloseWaitsForIt() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch mayEnd = new CountDownLatch(1);
+        AtomicInteger finished = new AtomicInteger();
+        DailyScheduler s = new DailyScheduler(NINE, PARIS, Clock.systemUTC(), () -> {
+            started.countDown();
+            try {
+                mayEnd.await();
+            } catch (InterruptedException e) {
+                return;
+            }
+            finished.incrementAndGet();
+        });
+        s.runNow();
+        started.await();
+
+        s.stop();
+        assertEquals(0, finished.get());
+        CompletableFuture.delayedExecutor(100, TimeUnit.MILLISECONDS).execute(mayEnd::countDown);
+        s.close();
+        assertEquals(1, finished.get());
     }
 
     @Test

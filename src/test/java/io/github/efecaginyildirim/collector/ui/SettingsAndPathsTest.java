@@ -5,6 +5,9 @@ import io.github.efecaginyildirim.collector.ui.SingleInstance.Acquired;
 import io.github.efecaginyildirim.collector.ui.SingleInstance.AlreadyRunning;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -86,6 +89,66 @@ class SettingsAndPathsTest {
         assertEquals("other", store.load().get("api.username"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"https://api.example.com/v2", "https://API.example.com/v1/"})
+    void anotherPathOnTheSameServerKeepsThePassword(String address, @TempDir Path dir) {
+        SettingsStore store = new SettingsStore(dir.resolve("s.properties"), PARIS);
+        store.update(apiSettings("first"));
+
+        assertEquals(List.of(), store.update(Map.of("api.base-url", address, "api.password", "")));
+
+        assertEquals("first", store.load().get("api.password"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://api.example.org/v1", "http://api.example.com/v1", "https://api.example.com:8443/v1",
+        "https://api.example.com@evil.example/v1"})
+    void aDifferentServerNeedsThePasswordAgain(String address, @TempDir Path dir) {
+        SettingsStore store = new SettingsStore(dir.resolve("s.properties"), PARIS);
+        store.update(apiSettings("first"));
+
+        assertEquals(List.of("api.password must be entered again, because the base URL has changed"),
+            store.update(Map.of("api.base-url", address, "api.password", "")));
+        assertEquals("https://api.example.com/v1", store.load().get("api.base-url"));
+
+        assertEquals(List.of(), store.update(Map.of("api.base-url", address, "api.password", "first")), "it may be the same one");
+        assertEquals(address, store.load().get("api.base-url"));
+    }
+
+    @Test
+    void aMistypedAddressCanBeCorrectedWithoutThePassword(@TempDir Path dir) {
+        SettingsStore store = new SettingsStore(dir.resolve("s.properties"), PARIS);
+        store.update(apiSettings("first"));
+
+        assertEquals(List.of("api.base-url='api.example.com/v1' is invalid: must be an absolute http(s) URL",
+            "api.password must be entered again, because the base URL has changed"),
+            store.update(Map.of("api.base-url", "api.example.com/v1", "api.password", "")));
+
+        assertEquals(List.of(), store.update(Map.of("api.base-url", "https://api.example.com/v1", "api.password", "")));
+        assertEquals("first", store.load().get("api.password"));
+    }
+
+    @Test
+    void theDemoIsNoWayAroundThat(@TempDir Path dir) {
+        SettingsStore store = new SettingsStore(dir.resolve("s.properties"), PARIS);
+        store.update(apiSettings("first"));
+
+        assertEquals(List.of(), store.update(Map.of("ui.mode", "demo", "api.base-url", "not checked in the demo")));
+
+        List<String> problems = store.update(Map.of("ui.mode", "api", "api.base-url", "https://api.example.org/v1"));
+        assertEquals(List.of("api.password is required (or set SDC_API_PASSWORD)"), problems);
+    }
+
+    @Test
+    void anAddressThatStaysTheSameKeepsThePasswordEvenIfItIsInvalid(@TempDir Path dir) {
+        SettingsStore store = new SettingsStore(dir.resolve("s.properties"), PARIS);
+        store.update(Map.of("api.base-url", "no address", "api.password", "first"));
+
+        assertEquals(List.of(), store.update(Map.of("api.base-url", "no address", "api.password", "", "demo.monitors", "4")));
+
+        assertEquals("first", store.load().get("api.password"));
+    }
+
     @Test
     void invalidChangesAreRejectedAndNothingIsSaved(@TempDir Path dir) {
         SettingsStore store = new SettingsStore(dir.resolve("s.properties"), PARIS);
@@ -102,6 +165,19 @@ class SettingsAndPathsTest {
         assertTrue(problems.stream().anyMatch(p -> p.startsWith("schedule.zone")), problems::toString);
         assertTrue(problems.stream().anyMatch(p -> p.startsWith("demo.monitors")), problems::toString);
         assertFalse(Files.exists(dir.resolve("s.properties")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "demo.monitors,       many,    demo.monitors must be an integer",
+        "demo.monitors,       101,     demo.monitors must be between 1 and 100",
+        "demo.history-days,   0,       demo.history-days must be between 1 and 3650",
+        "demo.seed,           lucky,   demo.seed must be an integer",
+        "schedule.enabled,    maybe,   schedule.enabled must be true or false",
+        "schedule.daily-time, 25:00,   schedule.daily-time must look like 09:00",
+        "ui.language,         de,      ui.language must be 'en' or 'fr'"})
+    void aProblemSaysWhatTheValueMustLookLike(String key, String value, String problem, @TempDir Path dir) {
+        assertEquals(List.of(problem), new SettingsStore(dir.resolve("s.properties"), PARIS).update(Map.of(key, value)));
     }
 
     @Test
@@ -164,18 +240,31 @@ class SettingsAndPathsTest {
         Acquired acquired = assertInstanceOf(Acquired.class, first);
 
         AlreadyRunning beforePublish = assertInstanceOf(AlreadyRunning.class, SingleInstance.acquire(dir));
-        assertTrue(beforePublish.launchUrl().isEmpty());
+        assertTrue(beforePublish.address().isEmpty());
 
         URI url = URI.create("http://127.0.0.1:51234/?token=abc");
         acquired.instance().publish(url);
         AlreadyRunning running = assertInstanceOf(AlreadyRunning.class, SingleInstance.acquire(dir));
-        assertEquals(url, running.launchUrl().orElseThrow());
-        assertEquals(url.toString(), Files.readString(dir.resolve("instance.url"), StandardCharsets.UTF_8));
+        assertEquals(url, running.address().orElseThrow());
 
         acquired.instance().close();
         assertFalse(Files.exists(dir.resolve("instance.url")));
         Acquired again = assertInstanceOf(Acquired.class, SingleInstance.acquire(dir), "the lock is released on close");
         again.instance().close();
+    }
+
+    @Test
+    void olderVersionsPublishALinkAndMustNotFindOne(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("instance.url");
+        URI link = URI.create("http://127.0.0.1:51234/?token=abc");
+        try (SingleInstance first = assertInstanceOf(Acquired.class, SingleInstance.acquire(dir)).instance()) {
+            Files.writeString(file, link.toString()); // as version 2.0.2 does
+            assertEquals(link, assertInstanceOf(AlreadyRunning.class, SingleInstance.acquire(dir)).address().orElseThrow());
+
+            first.publish(link);
+            assertThrows(IllegalArgumentException.class, () -> URI.create(Files.readString(file).strip()),
+                "version 2.0.2 would open it in the browser, with the secret of the session");
+        }
     }
 
     static Map<String, String> apiSettings(String password) {

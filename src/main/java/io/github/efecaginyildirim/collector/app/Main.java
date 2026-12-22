@@ -25,12 +25,11 @@ import io.github.efecaginyildirim.collector.persistence.MotorDataRepository;
 import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.ui.AppPaths;
 import io.github.efecaginyildirim.collector.ui.Browser;
-import io.github.efecaginyildirim.collector.ui.CollectorService;
-import io.github.efecaginyildirim.collector.ui.SingleInstance;
-import io.github.efecaginyildirim.collector.ui.UiServer;
+import io.github.efecaginyildirim.collector.window.WindowToolkit;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -40,6 +39,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -59,7 +59,7 @@ import java.util.stream.IntStream;
  *   demo       full backfill + incremental run against the built-in fake API, no setup needed
  *   benchmark  compare request concurrency levels against the fake API with artificial latency
  *   fake-api   serve the fake vendor API on a port, e.g. for trying "run" by hand
- *   ui         the desktop app: a local web UI opened in the browser
+ *   ui         the desktop app: a local web UI in the app's own window, or in the browser when run from the jar
  * </pre>
  */
 public final class Main {
@@ -101,15 +101,10 @@ public final class Main {
                 case "demo" -> demo(options, out);
                 case "benchmark" -> benchmark(options, out);
                 case "fake-api" -> fakeApi(options, out);
-                case "ui" -> ui(options, out);
-                case "help" -> {
+                case "ui" -> ui(options, out, env);
+                default -> { // help
                     usage(out);
                     yield 0;
-                }
-                default -> {
-                    out.println("error: unknown command '" + options.command() + "'");
-                    usage(out);
-                    yield EXIT_USAGE;
                 }
             };
         } catch (ConfigException e) {
@@ -166,7 +161,7 @@ public final class Main {
     }
 
     private static int demo(Options o, PrintStream out) throws IOException {
-        int days = o.intOption("days", 60);
+        int days = o.intOption("days", 60, 1);
         int monitorCount = o.intOption("monitors", 6);
         long seed = o.intOption("seed", 42);
         Logging.configure(o.flag("verbose") ? Level.INFO : Level.SEVERE, Optional.empty());
@@ -184,7 +179,7 @@ public final class Main {
             CollectionJob job = new CollectionJob(demoApi(server), repo, cc, 8, clock,
                 o.value("snapshot-dir").map(Path::of).map(SnapshotWriter::new));
 
-            out.println("Fake vendor API at " + server.baseUri() + " serving " + monitorCount + " synthetic motors.");
+            out.println("Fake vendor API at " + server.baseUri() + " serving " + monitorCount + " synthetic monitors.");
             out.println();
             out.println("== Run 1: initial backfill of " + days + " days ==");
             out.print(job.run(new RunHistoryListener(repo)).summary());
@@ -206,9 +201,9 @@ public final class Main {
 
     private static int benchmark(Options o, PrintStream out) throws IOException {
         int monitorCount = o.intOption("monitors", 10);
-        int days = o.intOption("days", 180);
-        int latencyMs = o.intOption("latency-ms", 50);
-        List<Integer> levels = o.value("concurrency").map(Main::parseInts).orElse(List.of(1, 2, 4, 8, 16));
+        int days = o.intOption("days", 180, 1);
+        int latencyMs = o.intOption("latency-ms", 50, 0);
+        List<Integer> levels = o.value("concurrency").map(Main::concurrencyLevels).orElse(List.of(1, 2, 4, 8, 16));
         Logging.configure(Level.SEVERE, Optional.empty());
 
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
@@ -265,49 +260,28 @@ public final class Main {
         return 0;
     }
 
-    private static int ui(Options o, PrintStream out) throws IOException, InterruptedException {
-        Path dataDirectory = o.value("data-dir").map(Path::of).orElseGet(AppPaths::defaultDataDirectory);
-        boolean openBrowser = !o.flag("no-browser");
-        Logging.configure(o.flag("verbose") ? Level.INFO : Level.WARNING, Optional.of(dataDirectory.resolve("logs")));
+    private static int ui(Options o, PrintStream out, Map<String, String> env) throws IOException, InterruptedException {
+        Path dataDirectory = dataDirectory(o, env);
+        Level consoleLevel = o.flag("verbose") ? Level.INFO : Level.WARNING;
+        try {
+            Logging.configure(consoleLevel, Optional.of(dataDirectory.resolve("logs")));
+        } catch (UncheckedIOException e) { // if the data folder itself is the problem, the app explains that in its window
+            Logging.configure(consoleLevel, Optional.empty());
+            out.println("warning: " + e.getMessage());
+        }
+        boolean headless = o.flag("no-browser");
+        DesktopApp app = new DesktopApp(dataDirectory, o.intOption("port", 0), out,
+            headless ? WindowToolkit.NONE : WindowToolkit.find(), headless ? link -> false : Browser::open);
+        Runtime.getRuntime().addShutdownHook(new Thread(app::stop, "shutdown"));
+        return app.run();
+    }
 
-        SingleInstance.Acquisition acquisition = SingleInstance.acquire(dataDirectory);
-        if (acquisition instanceof SingleInstance.AlreadyRunning running) {
-            if (running.launchUrl().isEmpty()) {
-                out.println("Another instance is starting with the data folder " + dataDirectory + "; try again in a moment.");
-                return 1;
-            }
-            out.println("Sensor Data Collector is already running; opening its window.");
-            if (openBrowser) {
-                Browser.open(running.launchUrl().get());
-            }
-            return 0;
-        }
-        SingleInstance instance = ((SingleInstance.Acquired) acquisition).instance();
-        CountDownLatch stop = new CountDownLatch(1);
-        CountDownLatch closed = new CountDownLatch(1);
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            stop.countDown();
-            try {
-                closed.await(30, java.util.concurrent.TimeUnit.SECONDS); // let the main thread close the database
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }, "shutdown"));
-        try (instance;
-             CollectorService service = new CollectorService(dataDirectory, Clock.systemUTC());
-             UiServer server = UiServer.start(service, o.intOption("port", 0), stop::countDown)) {
-            instance.publish(server.launchUri());
-            out.println("Sensor Data Collector is running at " + server.baseUri());
-            out.println("Data folder: " + dataDirectory);
-            out.println("Quit from Settings > Quit app, or press Ctrl+C here.");
-            if (!openBrowser || !Browser.open(server.launchUri())) {
-                out.println("Open this link in your browser: " + server.launchUri());
-            }
-            stop.await();
-        } finally {
-            closed.countDown();
-        }
-        return 0;
+    /** The desktop app's data folder: {@code --data-dir}, else {@code SDC_DATA_DIR}, else the platform's app-data folder. */
+    static Path dataDirectory(Options o, Map<String, String> env) {
+        return o.value("data-dir")
+            .or(() -> Optional.ofNullable(env.get("SDC_DATA_DIR")).filter(v -> !v.isBlank()))
+            .map(Path::of)
+            .orElseGet(AppPaths::defaultDataDirectory);
     }
 
     // ─── Wiring ──────────────────────────────────────────────────────────────────
@@ -344,12 +318,12 @@ public final class Main {
         return IntStream.rangeClosed(1001, 1000 + count).boxed().toList();
     }
 
-    private static List<Integer> parseInts(String csv) {
-        List<Integer> out = new ArrayList<>();
-        for (String s : csv.split(",")) {
-            out.add(Integer.parseInt(s.strip()));
+    private static List<Integer> concurrencyLevels(String csv) {
+        String levels = csv.replace(" ", "");
+        if (!levels.matches("[1-9]\\d{0,3}(,[1-9]\\d{0,3})*")) {
+            throw new IllegalArgumentException("--concurrency must be a list like 1,4,8, got '" + csv + "'");
         }
-        return out;
+        return Arrays.stream(levels.split(",")).map(Integer::valueOf).toList();
     }
 
     /** Compares the first and last week of key bearing indicators per monitor. */
@@ -399,7 +373,8 @@ public final class Main {
               demo       Backfill + incremental run against a built-in fake API. No setup needed.
               benchmark  Compare request concurrency levels against the fake API.
               fake-api   Serve the fake vendor API (default port 8080).
-              ui         Open the desktop app in the browser (local web UI, demo mode by default).
+              ui         Open the desktop app (local web UI, demo mode by default). It has its own window when
+                         installed as an app; this jar opens it in the browser.
               help       Show this text.
 
             Options:
@@ -408,14 +383,14 @@ public final class Main {
               --run-now              daemon: also run immediately at start
               --verbose              more log output
               --days <n>             demo/benchmark: days of history (60 / 180)
-              --monitors <n>         demo/benchmark/fake-api: number of synthetic motors (6 / 10 / 6)
+              --monitors <n>         demo/benchmark/fake-api: number of synthetic monitors, two per motor (6 / 10 / 6)
               --seed <n>             demo/fake-api: random seed of the synthetic data
               --snapshot-dir <dir>   demo: also write JSON snapshots
               --latency-ms <n>       benchmark: artificial latency per request (50)
               --concurrency <list>   benchmark: levels to compare (1,2,4,8,16)
-              --port <n>             fake-api: TCP port (8080)
+              --port <n>             fake-api/ui: TCP port (8080 / any free one)
               --host <address>       fake-api: interface to bind (127.0.0.1; use 0.0.0.0 in containers)
-              --data-dir <dir>       ui: settings and data folder (default: the platform's app-data folder)
+              --data-dir <dir>       ui: settings and data folder (default: SDC_DATA_DIR, else the platform's app-data folder)
               --no-browser           ui: print the link instead of opening the browser
 
             Every configuration key can be overridden by an environment variable,
@@ -427,30 +402,43 @@ public final class Main {
 
         private static final List<String> FLAGS = List.of("in-memory", "run-now", "verbose", "no-browser");
 
+        /** The commands and their options; all of them also accept {@code --verbose}. */
+        static final Map<String, List<String>> COMMANDS = Map.of(
+            "run", List.of("config", "in-memory"),
+            "daemon", List.of("config", "in-memory", "run-now"),
+            "demo", List.of("days", "monitors", "seed", "snapshot-dir"),
+            "benchmark", List.of("days", "monitors", "latency-ms", "concurrency"),
+            "fake-api", List.of("host", "port", "monitors", "seed"),
+            "ui", List.of("data-dir", "port", "no-browser"),
+            "help", List.of());
+
         static Options parse(String[] args) {
-            String command = null;
+            if (args.length == 0 || List.of(args).contains("--help") || List.of(args).contains("-h")) {
+                return new Options("help", Map.of());
+            }
+            String command = args[0];
+            List<String> known = COMMANDS.get(command);
+            if (known == null) {
+                throw new IllegalArgumentException("unknown command '" + command + "'");
+            }
             Map<String, String> values = new HashMap<>();
-            for (int i = 0; i < args.length; i++) {
-                String a = args[i];
-                if (a.equals("-h") || a.equals("--help")) {
-                    return new Options("help", values);
+            for (int i = 1; i < args.length; i++) {
+                if (!args[i].startsWith("--")) {
+                    throw new IllegalArgumentException("unexpected argument '" + args[i] + "'");
                 }
-                if (a.startsWith("--")) {
-                    String name = a.substring(2);
-                    if (FLAGS.contains(name)) {
-                        values.put(name, "true");
-                    } else if (i + 1 < args.length && !args[i + 1].startsWith("--")) {
-                        values.put(name, args[++i]);
-                    } else {
-                        throw new IllegalArgumentException("option --" + name + " needs a value");
-                    }
-                } else if (command == null) {
-                    command = a;
+                String name = args[i].substring(2);
+                if (!known.contains(name) && !name.equals("verbose")) {
+                    throw new IllegalArgumentException("unknown option --" + name + " for " + command);
+                }
+                if (FLAGS.contains(name)) {
+                    values.put(name, "true");
+                } else if (i + 1 < args.length && !args[i + 1].startsWith("--")) {
+                    values.put(name, args[++i]);
                 } else {
-                    throw new IllegalArgumentException("unexpected argument '" + a + "'");
+                    throw new IllegalArgumentException("option --" + name + " needs a value");
                 }
             }
-            return new Options(command == null ? "help" : command, values);
+            return new Options(command, values);
         }
 
         Optional<String> value(String name) {
@@ -471,6 +459,14 @@ public final class Main {
             } catch (NumberFormatException e) {
                 throw new IllegalArgumentException("--" + name + " must be an integer, got '" + v + "'");
             }
+        }
+
+        int intOption(String name, int defaultValue, int min) {
+            int value = intOption(name, defaultValue);
+            if (value < min) {
+                throw new IllegalArgumentException("--" + name + " must be at least " + min + ", got " + value);
+            }
+            return value;
         }
     }
 }

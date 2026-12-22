@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sensor Data Collector</title>
+  <link rel="icon" href="/icon.ico">
   <link rel="stylesheet" href="/vendor/uplot.min.css">
   <link rel="stylesheet" href="/app.css">
   <script src="/vendor/uplot.min.js" defer></script>
@@ -111,7 +112,7 @@
           <label><span data-i18n="presets.saved">Saved selections</span> <select id="preset-select"><option value="" data-i18n="presets.none">None saved</option></select></label>
           <button type="button" id="preset-load" data-i18n="presets.load">Load</button>
           <button type="button" class="quiet" id="preset-delete" data-i18n="presets.delete">Delete</button>
-          <label><span data-i18n="presets.saveAs">Save current as</span> <input id="preset-name" maxlength="60" placeholder="e.g. Pump 2 for MATLAB" data-i18n-placeholder="presets.placeholder"></label>
+          <label><span data-i18n="presets.saveAs">Save current as</span> <input id="preset-name" size="24" maxlength="60" placeholder="e.g. Pump 2 for MATLAB" data-i18n-placeholder="presets.placeholder"></label>
           <button type="submit" data-i18n="presets.save">Save</button>
         </form>
       </div>
@@ -130,8 +131,8 @@
 
           <fieldset>
             <legend><span data-i18n="filters.range">Time range</span> <span class="hint" data-i18n="filters.rangeHint">UTC, both days included</span></legend>
-            <label><span data-i18n="filters.from">From</span> <input type="date" name="from"></label>
-            <label><span data-i18n="filters.to">To</span> <input type="date" name="to"></label>
+            <label><span data-i18n="filters.from">From</span> <input type="date" name="from" placeholder="YYYY-MM-DD" data-i18n-placeholder="field.date"></label>
+            <label><span data-i18n="filters.to">To</span> <input type="date" name="to" placeholder="YYYY-MM-DD" data-i18n-placeholder="field.date"></label>
           </fieldset>
 
           <fieldset class="columns">
@@ -247,7 +248,7 @@
 
         <fieldset data-mode="demo">
           <legend data-i18n="settings.scenario">Demo scenario</legend>
-          <label><span data-i18n="settings.motors">Motors</span> <input name="demo.monitors" type="number" min="1" max="100" required></label>
+          <label><span data-i18n="settings.monitors">Monitors</span> <input name="demo.monitors" type="number" min="1" max="100" required></label>
           <label><span data-i18n="settings.days">Days of history</span> <input name="demo.history-days" type="number" min="1" max="3650" required></label>
           <label><span data-i18n="settings.seed">Random seed</span> <input name="demo.seed" type="number" required></label>
         </fieldset>
@@ -259,16 +260,15 @@
           <label><span data-i18n="settings.password">Password</span> <input name="api.password" type="password" autocomplete="current-password"></label>
           <label><span data-i18n="settings.plant">Plant id</span> <input name="collection.plant-id" type="number" min="1"></label>
           <label class="wide"><span data-i18n="settings.monitorIds">Monitor ids</span> <input name="collection.monitor-ids" placeholder="11111, 22222, 33333"></label>
-          <label><span data-i18n="settings.firstDay">First day to collect</span> <input name="collection.initial-start-date" type="date"></label>
+          <label><span data-i18n="settings.firstDay">First day to collect</span> <input name="collection.initial-start-date" type="date" placeholder="YYYY-MM-DD" data-i18n-placeholder="field.date"></label>
           <label><span data-i18n="settings.parallel">Parallel requests</span> <input name="api.max-concurrent-requests" type="number" min="1" max="64"></label>
         </fieldset>
 
         <fieldset>
           <legend data-i18n="settings.schedule">Schedule</legend>
           <label class="check"><input name="schedule.enabled" type="checkbox"> <span data-i18n="settings.daily">Collect every day while the app is open</span></label>
-          <label><span data-i18n="settings.time">Time</span> <input name="schedule.daily-time" type="time" required></label>
-          <label class="wide"><span data-i18n="settings.zone">Time zone</span> <input name="schedule.zone" list="zones" required></label>
-          <datalist id="zones"></datalist>
+          <label><span data-i18n="settings.time">Time</span> <input name="schedule.daily-time" type="time" placeholder="HH:MM" data-i18n-placeholder="field.time" required></label>
+          <label class="wide"><span data-i18n="settings.zone">Time zone</span> <select name="schedule.zone" required></select></label>
         </fieldset>
 
         <div class="actions">
@@ -283,6 +283,11 @@
         <button type="button" class="quiet" id="quit-button" data-i18n="quit.button">Quit app</button>
       </div>
     </section>
+  </main>
+
+  <!-- Shown instead after quitting from a browser -->
+  <main id="stopped" hidden>
+    <div class="empty"><p data-i18n="quit.done">The app has stopped. You can close this tab.</p></div>
   </main>
 </body>
 </html>

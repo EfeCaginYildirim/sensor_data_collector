@@ -30,6 +30,8 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.random.RandomGenerator;
 import java.util.stream.Stream;
 
@@ -279,6 +281,65 @@ class CollectionJobTest {
         assertThrows(IllegalStateException.class, job::run);
         assertEquals(Status.SUCCESS, first.get().status());
         assertDoesNotThrow(() -> job.run(), "the job is reusable after a run");
+    }
+
+    // ─── Stopping ────────────────────────────────────────────────────────────────
+
+    @Test
+    @Timeout(10)
+    void stoppingKeepsFinishedMonitorsAndTheNextRunCollectsTheRest() throws Exception {
+        server.inject(r -> r.monitorId().orElse(101) != 101, Fault.delay(Duration.ofSeconds(30)), -1);
+        CollectionJob job = job(config(MONITORS, Duration.ofDays(3), Duration.ofMinutes(5)), 100);
+        CountDownLatch firstSaved = new CountDownLatch(1);
+        CompletableFuture<RunReport> run = CompletableFuture.supplyAsync(() -> job.run(new RunListener() {
+            @Override
+            public void monitorFinished(MonitorOutcome outcome) {
+                firstSaved.countDown();
+            }
+        }));
+        firstSaved.await();
+
+        job.stop();
+        RunReport report = run.get(5, TimeUnit.SECONDS);
+
+        assertEquals(Status.PARTIAL, report.status(), report::summary);
+        assertEquals(Outcome.COLLECTED, outcome(report, 101).outcome());
+        for (int id : List.of(102, 103, 104, 105)) {
+            assertEquals(Outcome.FAILED, outcome(report, id).outcome());
+            assertEquals("run stopped", outcome(report, id).error().orElseThrow());
+            assertTrue(repo.watermark(id).isEmpty(), "nothing partial is written");
+        }
+
+        server.clearFaults();
+        assertEquals(Status.SUCCESS, job().run().status());
+        assertEquals(93, repo.basicFeatures(105).size());
+    }
+
+    @Test
+    @Timeout(10)
+    void stoppingDoesNotWaitForAnUnresponsivePlantRequest() throws Exception {
+        server.inject(r -> r.monitorId().isEmpty(), Fault.delay(Duration.ofSeconds(30)), -1);
+        CollectionJob job = job();
+        CompletableFuture<RunReport> run = CompletableFuture.supplyAsync(job::run);
+        while (server.requests().isEmpty()) {
+            Thread.sleep(10);
+        }
+
+        job.stop();
+
+        RunReport report = run.get(5, TimeUnit.SECONDS);
+        assertEquals(Status.FAILED, report.status());
+        assertEquals("run stopped", report.failure().orElseThrow());
+    }
+
+    @Test
+    void aStoppedJobDoesNotStartAgain() {
+        CollectionJob job = job();
+        job.stop();
+
+        assertEquals(Status.FAILED, job.run().status());
+        assertTrue(server.requests().isEmpty(), "no request is sent");
+        assertFalse(Thread.currentThread().isInterrupted(), "the caller's thread is left as it was");
     }
 
     // ─── Snapshots ───────────────────────────────────────────────────────────────

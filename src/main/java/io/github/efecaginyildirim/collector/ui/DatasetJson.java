@@ -11,6 +11,7 @@ import io.github.efecaginyildirim.collector.dataset.DatasetSpec;
 import io.github.efecaginyildirim.collector.dataset.ExcludeRule;
 import io.github.efecaginyildirim.collector.dataset.Sampling;
 import io.github.efecaginyildirim.collector.model.ComputedFeature;
+import io.github.efecaginyildirim.collector.persistence.DatasetRow;
 
 import java.time.DateTimeException;
 import java.time.LocalDate;
@@ -20,7 +21,7 @@ import java.util.Locale;
 import java.util.Optional;
 
 /**
- * JSON form of {@link DatasetSpec}, shared by the HTTP API and the saved presets.
+ * JSON form of {@link DatasetSpec}, shared by the HTTP API and the saved presets, and of a dataset's preview.
  *
  * <pre>{@code
  * {"monitorIds": [1001, 1004], "from": "2025-09-01", "to": null,
@@ -97,7 +98,22 @@ final class DatasetJson {
         return n;
     }
 
-    static ObjectNode stats(DatasetPipeline.Stats s) {
+    static ObjectNode preview(DatasetSpec spec, List<DatasetRow> rows, DatasetPipeline.Stats stats) {
+        ObjectNode n = JSON.createObjectNode();
+        ArrayNode columns = n.putArray("columns");
+        columns.add("time_utc").add("monitor_id");
+        spec.features().forEach(f -> columns.add(f.apiName()));
+        ArrayNode data = n.putArray("rows");
+        for (DatasetRow r : rows) {
+            ArrayNode row = data.addArray().add(r.time().toString()).add(r.monitorId());
+            r.values().forEach(row::add); // a missing value becomes null
+        }
+        n.set("stats", stats(stats));
+        n.put("truncated", stats.written() > rows.size());
+        return n;
+    }
+
+    private static ObjectNode stats(DatasetPipeline.Stats s) {
         return JSON.createObjectNode()
             .put("read", s.read())
             .put("excludedManually", s.excludedManually())

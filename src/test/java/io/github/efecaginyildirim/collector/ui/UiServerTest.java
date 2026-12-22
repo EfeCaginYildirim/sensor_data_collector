@@ -16,13 +16,20 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -42,8 +49,8 @@ class UiServerTest {
     @BeforeEach
     void start() throws Exception {
         service = new CollectorService(dir, CLOCK);
-        server = UiServer.start(service, 0, shutdownRequested::countDown);
-        HttpResponse<String> login = http.send(HttpRequest.newBuilder(server.launchUri()).build(), HttpResponse.BodyHandlers.ofString());
+        server = UiServer.start(service, 0, shutdownRequested::countDown, Optional.empty());
+        HttpResponse<String> login = http.send(HttpRequest.newBuilder(server.newLink()).build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(303, login.statusCode());
         cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
     }
@@ -58,18 +65,36 @@ class UiServerTest {
 
     @Test
     void launchLinkIsExchangedForAStrictHttpOnlyCookie() throws Exception {
-        HttpResponse<String> r = http.send(HttpRequest.newBuilder(server.launchUri()).build(), HttpResponse.BodyHandlers.ofString());
+        URI link = server.newLink();
+        HttpResponse<String> r = get(link, null);
         String setCookie = r.headers().firstValue("Set-Cookie").orElseThrow();
         assertTrue(setCookie.contains("HttpOnly"), setCookie);
         assertTrue(setCookie.contains("SameSite=Strict"), setCookie);
         assertEquals("/", r.headers().firstValue("Location").orElseThrow(), "the token does not stay in the address bar");
-        assertTrue(server.launchUri().toString().startsWith("http://127.0.0.1:"));
-        assertTrue(server.launchUri().getQuery().length() > 40, "256-bit token");
+        assertTrue(link.toString().startsWith("http://127.0.0.1:"));
+        assertTrue(link.getQuery().length() > 40, "256-bit token");
+    }
+
+    @Test
+    void aLinkSignsInOnlyOnce() throws Exception {
+        URI link = server.newLink();
+        URI another = server.newLink();
+
+        assertTrue(signsIn(link));
+
+        assertFalse(signsIn(link), "other users of the computer can see it in the list of processes");
+        assertTrue(signsIn(another), "each link works on its own");
+    }
+
+    @Test
+    void aLinkDoesNotContainTheSecretOfTheSession() throws Exception {
+        String token = server.newLink().getQuery().substring("token=".length());
+        assertEquals(401, get("/api/status", "sdc_session=" + token).statusCode());
     }
 
     @Test
     void wrongTokensAndMissingSessionsAreRejected() throws Exception {
-        assertEquals(403, get(URI.create(server.baseUri() + "?token=guess"), null).statusCode());
+        assertFalse(signsIn(URI.create(server.baseUri() + "?token=guess")));
         assertEquals(401, get("/api/status", null).statusCode());
         assertEquals(401, get("/api/status", "sdc_session=guess").statusCode());
         assertEquals(200, get("/api/status", cookie).statusCode());
@@ -95,6 +120,18 @@ class UiServerTest {
         HttpRequest sameSite = request("/api/settings", cookie).header("Content-Type", "application/json")
             .header("Origin", "http://127.0.0.1:" + server.baseUri().getPort()).PUT(HttpRequest.BodyPublishers.ofString("{}")).build();
         assertEquals(200, http.send(sameSite, HttpResponse.BodyHandlers.ofString()).statusCode());
+    }
+
+    @Test
+    void theBrowserTabHasTheAppsIcon() throws Exception {
+        HttpResponse<String> page = http.send(HttpRequest.newBuilder(server.baseUri()).build(), HttpResponse.BodyHandlers.ofString());
+        assertTrue(page.body().contains("<link rel=\"icon\" href=\"/icon.ico\">"));
+
+        HttpResponse<byte[]> icon = http.send(HttpRequest.newBuilder(server.baseUri().resolve("/icon.ico")).build(),
+            HttpResponse.BodyHandlers.ofByteArray());
+
+        assertEquals("image/x-icon", icon.headers().firstValue("Content-Type").orElse(""));
+        assertArrayEquals(Files.readAllBytes(Path.of("packaging/icon.ico")), icon.body());
     }
 
     @Test
@@ -159,6 +196,16 @@ class UiServerTest {
     }
 
     @Test
+    void aRunWithInvalidSettingsIsRefusedWithTheReason() throws Exception {
+        Files.writeString(dir.resolve("settings.properties"), "ui.mode=api\n");
+
+        HttpResponse<String> refused = post("/api/runs", "");
+
+        assertEquals(422, refused.statusCode());
+        assertTrue(json(refused).get("error").asText().contains("api.base-url is required"), refused.body());
+    }
+
+    @Test
     void settingsNeverExposeThePassword() throws Exception {
         JsonNode s = json(get("/api/settings", cookie));
         assertEquals("demo", s.get("ui.mode").asText());
@@ -213,7 +260,47 @@ class UiServerTest {
         assertTrue(shutdownRequested.await(2, TimeUnit.SECONDS));
     }
 
+    @Test
+    void theLogNamesEachKindOfClientOnce() throws Exception {
+        List<String> logged = new CopyOnWriteArrayList<>();
+        Logger logger = Logger.getLogger(UiApi.class.getName());
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord r) {
+                logged.add(r.getMessage());
+            }
+
+            @Override
+            public void flush() { }
+
+            @Override
+            public void close() { }
+        };
+        logger.addHandler(handler);
+        try {
+            for (String client : List.of("WebView/1", "WebView/1", "x".repeat(5000))) {
+                http.send(HttpRequest.newBuilder(server.baseUri().resolve("/api/status")).header("User-Agent", client)
+                    .header("Cookie", cookie).build(),
+                    HttpResponse.BodyHandlers.discarding());
+            }
+        } finally {
+            logger.removeHandler(handler);
+        }
+
+        assertEquals("UI opened in WebView/1", logged.get(0));
+        assertEquals(2, logged.size(), "the page asks for the status every second");
+        assertTrue(logged.get(1).length() < 300, "a client cannot flood the log");
+    }
+
     // ─── helpers ─────────────────────────────────────────────────────────────────
+
+    /** @return whether the link starts a session; either way it leads to the page, which says what to do without one */
+    boolean signsIn(URI link) throws Exception {
+        HttpResponse<String> r = get(link, null);
+        assertEquals(303, r.statusCode());
+        assertEquals("/", r.headers().firstValue("Location").orElseThrow());
+        return r.headers().firstValue("Set-Cookie").isPresent();
+    }
 
     JsonNode awaitIdle() throws Exception {
         long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();

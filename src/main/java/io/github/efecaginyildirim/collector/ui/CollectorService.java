@@ -30,9 +30,12 @@ import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.ui.SettingsStore.Mode;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -76,7 +79,7 @@ public final class CollectorService implements AutoCloseable {
     public enum StartResult {
         /** The run was queued. */
         STARTED,
-        /** Another run is in progress. */
+        /** Another run is in progress, or the app is closing. */
         ALREADY_RUNNING,
         /** The settings are incomplete or invalid; see {@link ProgressTracker.Progress#lastSummary()}. */
         INVALID_SETTINGS
@@ -86,11 +89,13 @@ public final class CollectorService implements AutoCloseable {
      * Outcome of a connection check.
      *
      * @param ok        whether login and the plant request succeeded and all monitors exist
-     * @param message   human-readable result
+     * @param message   human-readable result, empty if there are problems
      * @param found     configured monitors present in the plant
      * @param missing   configured monitors not present in the plant
+     * @param problems  what is wrong with the settings; the API is only asked if there is nothing
      */
-    public record ConnectionCheck(boolean ok, String message, List<Integer> found, List<Integer> missing) { }
+    public record ConnectionCheck(boolean ok, String message, List<Integer> found, List<Integer> missing,
+                                  List<String> problems) { }
 
     /**
      * General state for the status bar.
@@ -108,9 +113,10 @@ public final class CollectorService implements AutoCloseable {
     private final Clock clock;
     private final ProgressTracker progress = new ProgressTracker();
     private final ExecutorService runner = Executors.newSingleThreadExecutor(r -> new Thread(r, "collection-run"));
-    private final Object lock = new Object();
+    final Object lock = new Object(); // not private, because a test has to hold it
 
     private boolean busy;
+    private CollectionJob job;
     private JdbcMotorDataRepository repository;
     private Mode repositoryMode;
     private FakeMonitoringServer demoServer;
@@ -124,7 +130,7 @@ public final class CollectorService implements AutoCloseable {
     public CollectorService(Path dataDirectory, Clock clock) {
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.settings = new SettingsStore(dataDirectory.resolve("settings.properties"), ZoneId.systemDefault());
+        this.settings = SettingsStore.in(dataDirectory);
         this.presets = new PresetStore(dataDirectory.resolve("presets.json"));
         synchronized (lock) {
             repositoryFor(SettingsStore.mode(settings.load()));
@@ -140,35 +146,36 @@ public final class CollectorService implements AutoCloseable {
      * @return whether the run was started
      */
     public StartResult startRun() {
-        CollectionJob job;
-        JdbcMotorDataRepository repo;
         synchronized (lock) {
-            if (busy) {
+            if (busy || runner.isShutdown()) {
                 return StartResult.ALREADY_RUNNING;
             }
             Map<String, String> s = settings.load();
             try {
-                repo = repositoryFor(SettingsStore.mode(s));
-                job = buildJob(s, repo);
+                JdbcMotorDataRepository repo = repositoryFor(SettingsStore.mode(s));
+                CollectionJob next = buildJob(s, repo);
+                busy = true;
+                job = next;
+                runner.execute(() -> run(next, repo));
+                return StartResult.STARTED;
             } catch (ConfigException e) {
                 progress.runAborted("INVALID_SETTINGS", e.getMessage());
                 return StartResult.INVALID_SETTINGS;
             }
-            busy = true;
         }
-        runner.execute(() -> {
-            try {
-                job.run(RunListener.all(progress, new RunHistoryListener(repo)));
-            } catch (RuntimeException | Error e) {
-                LOG.log(System.Logger.Level.ERROR, "collection run failed unexpectedly", e);
-                progress.runAborted("FAILED", "Run failed unexpectedly: " + e);
-            } finally {
-                synchronized (lock) {
-                    busy = false;
-                }
+    }
+
+    private void run(CollectionJob next, JdbcMotorDataRepository repo) {
+        try {
+            next.run(RunListener.all(progress, new RunHistoryListener(repo)));
+        } catch (RuntimeException | Error e) {
+            LOG.log(System.Logger.Level.ERROR, "collection run failed unexpectedly", e);
+            progress.runAborted("FAILED", "Run failed unexpectedly: " + e);
+        } finally {
+            synchronized (lock) {
+                busy = false;
             }
-        });
-        return StartResult.STARTED;
+        }
     }
 
     /** @return current progress */
@@ -254,6 +261,41 @@ public final class CollectorService implements AutoCloseable {
         MotorDataReaderAndExclusions store = store();
         CsvWriter csv = new CsvWriter(out, format, spec.features());
         return DatasetPipeline.run(store.reader(), spec, store.exclusions(spec), csv::write);
+    }
+
+    /**
+     * Writes a dataset to a CSV file. Rows go to a draft in the data folder first, so that a failing
+     * export does not touch the file it was going to replace.
+     *
+     * @param spec   the selection
+     * @param target the file to create or replace
+     * @param format separator and decimal mark
+     * @throws IOException if the file cannot be written
+     */
+    public void exportTo(DatasetSpec spec, Path target, CsvWriter.Format format) throws IOException {
+        Path draft = Files.createTempFile(dataDirectory, ".export-", ".csv");
+        try {
+            try (Writer out = Files.newBufferedWriter(draft, StandardCharsets.UTF_8)) {
+                export(spec, out, format);
+            }
+            copyAll(draft, target);
+        } finally {
+            Files.deleteIfExists(draft);
+        }
+    }
+
+    /**
+     * Copies a finished draft, or leaves no file at all if that fails half-way, as on a full disk. Not
+     * moved, because the draft is private to the user and the export is an ordinary file.
+     */
+    static void copyAll(Path draft, Path target) throws IOException {
+        OutputStream out = Files.newOutputStream(target); // if this fails, the target is still as it was
+        try (out) {
+            Files.copy(draft, out);
+        } catch (IOException e) {
+            Files.deleteIfExists(target);
+            throw e;
+        }
     }
 
     /**
@@ -407,12 +449,11 @@ public final class CollectorService implements AutoCloseable {
      * @return the result
      */
     public ConnectionCheck testConnection(Map<String, String> changes) {
-        Map<String, String> s = new LinkedHashMap<>(settings.load());
-        changes.forEach((k, v) -> {
-            if (!(SettingsStore.SECRET_KEYS.contains(k) && (v == null || v.isEmpty()))) {
-                s.put(k, v == null ? "" : v.strip());
-            }
-        });
+        List<String> problems = new ArrayList<>();
+        Map<String, String> s = settings.merge(changes, problems);
+        if (!problems.isEmpty()) {
+            return new ConnectionCheck(false, "", List.of(), List.of(), problems);
+        }
         try {
             MonitoringApi api;
             CollectionConfig config;
@@ -432,11 +473,9 @@ public final class CollectorService implements AutoCloseable {
             String message = "Connected to plant " + plant.id() + (plant.name() == null ? "" : " (" + plant.name() + ")")
                 + ": " + found.size() + " of " + config.monitorIds().size() + " monitors found"
                 + (missing.isEmpty() ? "" : ", missing " + missing);
-            return new ConnectionCheck(missing.isEmpty(), message, found, missing);
-        } catch (ConfigException e) {
-            return new ConnectionCheck(false, String.join("; ", e.problems()), List.of(), List.of());
+            return new ConnectionCheck(missing.isEmpty(), message, found, missing, List.of());
         } catch (ApiException e) {
-            return new ConnectionCheck(false, e.getMessage(), List.of(), List.of());
+            return new ConnectionCheck(false, e.getMessage(), List.of(), List.of(), List.of());
         }
     }
 
@@ -516,10 +555,10 @@ public final class CollectorService implements AutoCloseable {
     }
 
     private void applySchedule() {
-        Map<String, String> s = settings.load();
         synchronized (lock) {
+            Map<String, String> s = settings.load();
             if (scheduler != null) {
-                scheduler.close();
+                scheduler.stop(); // not close(): its thread may be waiting for this lock
                 scheduler = null;
             }
             if (Boolean.parseBoolean(s.get("schedule.enabled"))) {
@@ -530,17 +569,23 @@ public final class CollectorService implements AutoCloseable {
         }
     }
 
-    /** Stops the schedule, waits up to 30 s for a running collection, then closes the database. */
+    /**
+     * Stops the schedule and a running collection, then closes the database. What the collection has
+     * saved so far is kept, and the next one continues from there.
+     */
     @Override
     public void close() {
         synchronized (lock) {
             if (scheduler != null) {
-                scheduler.close();
+                scheduler.stop();
             }
+            if (job != null) {
+                job.stop();
+            }
+            runner.shutdown();
         }
-        runner.shutdown();
         try {
-            if (!runner.awaitTermination(30, TimeUnit.SECONDS)) {
+            if (!runner.awaitTermination(30, TimeUnit.SECONDS)) { // normally immediate: only a database write may still run
                 runner.shutdownNow();
             }
         } catch (InterruptedException e) {

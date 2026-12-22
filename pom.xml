@@ -6,7 +6,7 @@
 
   <groupId>io.github.efecaginyildirim</groupId>
   <artifactId>sensor-data-collector</artifactId>
-  <version>2.0.0-SNAPSHOT</version>
+  <version>2.1.0-SNAPSHOT</version>
   <name>Sensor Data Collector</name>
   <description>Collects vibration and health data from condition-monitoring sensors and stores it in SQL Server.</description>
 
@@ -15,10 +15,14 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <main.class>io.github.efecaginyildirim.collector.app.Main</main.class>
 
-    <jackson.version>2.17.2</jackson.version>
-    <mssql-jdbc.version>12.8.1.jre11</mssql-jdbc.version>
+    <jackson.version>2.21.10</jackson.version> <!-- 2.21 is a long-term support branch -->
+    <mssql-jdbc.version>12.8.2.jre11</mssql-jdbc.version>
     <h2.version>2.3.232</h2.version>
     <junit.version>5.10.3</junit.version>
+
+    <!-- SWT has one library per system; the profiles below pick this computer's. -->
+    <swt.version>3.136.0</swt.version>
+    <swt.artifact>org.eclipse.swt.gtk.linux.x86_64</swt.artifact>
   </properties>
 
   <dependencies>
@@ -41,6 +45,17 @@
       <version>${h2.version}</version>
       <scope>runtime</scope>
     </dependency>
+    <!-- The window of the desktop packages. It stays out of the jar, which runs on every system;
+         packaging/package.sh adds the library for the system it builds on. -->
+    <dependency>
+      <groupId>org.eclipse.platform</groupId>
+      <artifactId>${swt.artifact}</artifactId>
+      <version>${swt.version}</version>
+      <scope>provided</scope>
+      <exclusions>
+        <exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+      </exclusions>
+    </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
@@ -50,6 +65,7 @@
   </dependencies>
 
   <build>
+    <finalName>${project.artifactId}</finalName> <!-- no version, so that commands and scripts never go out of date -->
     <resources>
       <resource>
         <directory>src/main/resources</directory>
@@ -61,6 +77,14 @@
           <include>THIRD_PARTY_NOTICES.md</include>
         </includes>
         <targetPath>META-INF/sensor-data-collector</targetPath>
+      </resource>
+      <resource>
+        <directory>packaging</directory>
+        <includes>
+          <include>icon.ico</include>
+          <include>icon.png</include>
+        </includes>
+        <targetPath>ui</targetPath>
       </resource>
     </resources>
     <plugins>
@@ -107,6 +131,23 @@
             <phase>verify</phase>
             <goals><goal>report</goal></goals>
           </execution>
+          <execution>
+            <!-- A floor against new code without tests, a little below the 94 % and 85 % of December 2026.
+                 SwtWindow needs a screen; packaging/smoke-test.sh tries it out in the finished package. -->
+            <id>minimum</id>
+            <goals><goal>check</goal></goals>
+            <configuration>
+              <excludes><exclude>**/SwtWindow*</exclude></excludes>
+              <rules>
+                <rule>
+                  <limits>
+                    <limit><counter>LINE</counter><minimum>0.92</minimum></limit>
+                    <limit><counter>BRANCH</counter><minimum>0.82</minimum></limit>
+                  </limits>
+                </rule>
+              </rules>
+            </configuration>
+          </execution>
         </executions>
       </plugin>
       <plugin>
@@ -116,6 +157,22 @@
         <configuration>
           <doclint>all,-missing</doclint>
           <quiet>true</quiet>
+        </configuration>
+      </plugin>
+      <plugin>
+        <!-- "mvn dependency:copy" fetches this system's SWT for packaging/package.sh -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <version>3.11.0</version>
+        <configuration>
+          <artifactItems>
+            <artifactItem>
+              <groupId>org.eclipse.platform</groupId>
+              <artifactId>${swt.artifact}</artifactId>
+              <version>${swt.version}</version>
+              <destFileName>swt.jar</destFileName>
+            </artifactItem>
+          </artifactItems>
         </configuration>
       </plugin>
       <plugin>
@@ -162,4 +219,91 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <profile>
+      <id>swt-macos-arm64</id>
+      <activation><os><family>mac</family><arch>aarch64</arch></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.cocoa.macosx.aarch64</swt.artifact></properties>
+    </profile>
+    <profile>
+      <id>swt-macos-x64</id>
+      <activation><os><family>mac</family><arch>x86_64</arch></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.cocoa.macosx.x86_64</swt.artifact></properties>
+    </profile>
+    <profile>
+      <id>swt-windows</id>
+      <activation><os><family>windows</family></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.win32.win32.x86_64</swt.artifact></properties>
+    </profile>
+    <profile>
+      <id>swt-linux-arm64</id>
+      <activation><os><name>linux</name><arch>aarch64</arch></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.gtk.linux.aarch64</swt.artifact></properties>
+    </profile>
+
+    <profile>
+      <!-- "mvn -Pui-tests test" tests the page in a real browser engine; see src/ui-test. The first run
+           downloads about 330 MB, so these tests stay out of the normal build. -->
+      <id>ui-tests</id>
+      <properties>
+        <ui.browser>webkit</ui.browser> <!-- the engine of the window on macOS; on Windows it is chromium -->
+        <ui.install/> <!-- further options for Playwright's installer; ci.yml also installs system libraries -->
+        <jacoco.skip>true</jacoco.skip> <!-- the coverage minimum is meant for the normal tests -->
+      </properties>
+      <dependencies>
+        <dependency>
+          <groupId>com.microsoft.playwright</groupId>
+          <artifactId>playwright</artifactId>
+          <version>1.66.1</version>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+      <build>
+        <directory>${project.basedir}/target/ui-tests-${ui.browser}</directory>
+        <plugins>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>build-helper-maven-plugin</artifactId>
+            <version>3.9.0</version>
+            <executions>
+              <execution>
+                <goals><goal>add-test-source</goal></goals>
+                <configuration><sources><source>src/ui-test/java</source></sources></configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <version>3.8.0</version>
+            <executions>
+              <execution>
+                <id>install-browser</id>
+                <phase>process-test-classes</phase>
+                <goals><goal>exec</goal></goals>
+                <configuration>
+                  <executable>${java.home}/bin/java</executable>
+                  <classpathScope>test</classpathScope>
+                  <commandlineArgs>-cp %classpath com.microsoft.playwright.CLI install --only-shell ${ui.install} ${ui.browser}</commandlineArgs>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <configuration>
+              <includes><include>**/*UiTest.java</include></includes>
+              <systemPropertyVariables>
+                <ui.browser>${ui.browser}</ui.browser>
+                <ui.failures>${project.build.directory}/failures</ui.failures>
+              </systemPropertyVariables>
+              <environmentVariables><PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD>1</PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD></environmentVariables>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

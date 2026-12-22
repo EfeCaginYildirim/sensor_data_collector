@@ -25,8 +25,12 @@ const state = {
   features: [],
   selected: null,
   chart: null,
+  chartToken: 0,
   wasRunning: false,
   settings: null,
+  window: false, // whether the page is shown in the app's own window instead of a browser
+  requests: new AbortController(),
+  leaving: false, // quitting or reloading, which cuts open requests off (WebKit reports that as a failure)
 };
 
 // ── HTTP ─────────────────────────────────────────────────────────────────
@@ -40,19 +44,21 @@ class ApiError extends Error {
 }
 
 async function api(path, { method = "GET", body } = {}) {
-  const options = { method, credentials: "same-origin", headers: {} };
+  const options = { method, credentials: "same-origin", headers: {}, signal: state.requests.signal };
   if (method !== "GET") {
     options.headers["Content-Type"] = "application/json";
     options.body = body === undefined ? "{}" : JSON.stringify(body);
   }
   let response;
+  let data;
   try {
     response = await fetch(path, options);
+    data = response.status === 204 ? null : await response.json();
   } catch (e) {
+    if (state.leaving) return new Promise(() => {}); // nobody needs this answer any more
     showNotice(t("notice.notRunning"));
     throw e;
   }
-  const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (response.status === 401) {
     showNotice(t("notice.signedOut"));
   }
@@ -68,7 +74,10 @@ function showNotice(text) {
 
 // ── Navigation ───────────────────────────────────────────────────────────
 
-function show(view) {
+const VIEWS = ["monitors", "collect", "data", "settings"];
+
+function show(name) {
+  const view = VIEWS.includes(name) ? name : "monitors";
   state.view = view;
   $$(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
   $$(".view").forEach((v) => { v.hidden = v.id !== `view-${view}`; });
@@ -229,15 +238,17 @@ function fillFeaturePickers() {
 }
 
 async function loadChart() {
+  const token = ++state.chartToken;
   const m = state.monitors.find((x) => x.monitorId === state.selected);
+  $("#detail").hidden = !m;
   if (!m) return;
   fillFeaturePickers();
   const a = $("#feature-a").value;
   const b = $("#feature-b").value;
   const features = [a, b].filter((f, i, all) => f && all.indexOf(f) === i);
-  $("#detail").hidden = false;
   const width = Math.max(300, $("#chart").getBoundingClientRect().width || 800);
   const series = await api(`/api/monitors/${m.monitorId}/series?features=${features.join(",")}&points=${Math.min(1500, Math.round(width))}`);
+  if (token !== state.chartToken) return; // something else was chosen in the meantime
 
   $("#detail-title").textContent = `${m.machineName || ""} ${m.monitorName || ""}`.trim();
   $("#chart-note").textContent = series.sourceRows > series.times.length
@@ -362,7 +373,10 @@ async function loadSettings() {
     if (value === undefined) return;
     if (input.type === "radio") input.checked = input.value === value;
     else if (input.type === "checkbox") input.checked = value === "true";
-    else input.value = value;
+    else {
+      if (input.name === "schedule.zone" && !zoneOption(value)) input.add(new Option(value));
+      input.value = value;
+    }
   });
   const password = $('#settings-form [name="api.password"]');
   password.value = "";
@@ -387,18 +401,18 @@ function showProblems(problems) {
     $("ul", box).appendChild(li);
     if (field) field.classList.add("invalid");
   });
+  box.scrollIntoView({ block: "nearest" }); // the buttons are at the other end of the form
 }
 
-/** "api.base-url is required (or set SDC_API_BASE_URL)" becomes "Base URL is required" ("URL de base est obligatoire"). */
+/** "api.base-url is required (or set SDC_API_BASE_URL)" becomes “Base URL” is required (« URL de base » est obligatoire). */
 function readableProblem(problem, key, field) {
   let text = problem.replace(/ \(or set SDC_[A-Z_]+\)$/, "");
   const label = field && field.closest("label");
   if (label) {
     const name = (label.querySelector("span") || label.firstChild).textContent.trim();
-    text = text.replace(new RegExp(`^${key.replace(/[.]/g, "\\.")}(='[^']*')?`), name);
+    text = text.replace(new RegExp(`^${key.replace(/[.]/g, "\\.")}(='[^']*')?`), t("settings.field", { name }));
   }
-  text = I18N.server(text);
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return I18N.server(text);
 }
 
 async function saveSettings(event) {
@@ -421,10 +435,12 @@ async function saveSettings(event) {
 
 async function testConnection() {
   const result = $("#settings-result");
+  showProblems([]);
   result.textContent = t("settings.testing");
   result.className = "result";
   try {
     const r = await api("/api/settings/test", { method: "POST", body: formValues() });
+    showProblems(r.problems);
     result.textContent = I18N.server(r.message);
     result.className = `result ${r.ok ? "ok" : "bad"}`;
   } catch (e) {
@@ -435,8 +451,11 @@ async function testConnection() {
 
 async function quit() {
   await api("/api/shutdown", { method: "POST" }).catch(() => {});
-  document.querySelector("main").innerHTML = '<div class="empty"><p></p></div>';
-  $("main .empty p").textContent = t("quit.done");
+  if (state.window) return; // it closes by itself, or asks first while a collection is running
+  state.leaving = true;
+  state.requests.abort(); // the open ones and all that the timers would still send
+  $$(".tabs, .language, main").forEach((e) => { e.hidden = true; });
+  $("#stopped").hidden = false;
   $("#status").textContent = t("status.stopped");
 }
 
@@ -452,7 +471,7 @@ const EXPORT_FORMATS = {
 const formatUtc = (date) => t("time.utc", { time: I18N.dateTime(date, true) });
 const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
 
-state.data = { built: false, token: 0, exclusions: [], chart: null, pending: null, refreshTimer: null };
+state.data = { built: false, token: 0, exclusions: [], chart: null, chartToken: 0, pending: null, refreshTimer: null };
 
 function familyName(family) {
   return t(`feature.${family}`);
@@ -516,7 +535,7 @@ function buildFilters() {
   $("#columns-all").addEventListener("click", () => { columns().forEach((c) => { c.checked = true; }); scheduleRefresh(); });
   $("#columns-none").addEventListener("click", () => { columns().forEach((c) => { c.checked = false; }); scheduleRefresh(); });
   $("#add-rule").addEventListener("click", () => { addRule(); });
-  $("#filters").addEventListener("input", scheduleRefresh);
+  $("#filters").addEventListener("input", (e) => { if (!halfTyped(e.target)) scheduleRefresh(); });
   $("#filters").addEventListener("change", scheduleRefresh);
   $("#filters").addEventListener("submit", (e) => e.preventDefault());
   $("#chart-monitor").addEventListener("change", () => loadDataChart());
@@ -560,6 +579,14 @@ function addRule(rule = { feature: "IDLE", op: ">", value: "" }) {
   $("#rules").appendChild(row);
   if (rule.value === "") value.focus();
   return row;
+}
+
+/**
+ * Not every web view has a date picker; where there is none, dates are typed. An incomplete one is
+ * not an error yet: that is decided when the user leaves the field.
+ */
+function halfTyped(input) {
+  return input.getAttribute("type") === "date" && input.value !== "" && !/^\d{4}-\d{2}-\d{2}$/.test(input.value);
 }
 
 function currentSpec() {
@@ -613,12 +640,12 @@ async function loadData() {
   $("#preset-form").hidden = empty;
   if (empty) return;
   const box = $("#filter-monitors");
-  const known = new Set($$("input", box).map((i) => Number(i.value)));
-  const fresh = known.size === 0;
-  monitors.filter((m) => !known.has(m.monitorId)).forEach((m) => {
+  const chosen = new Map($$("input", box).map((i) => [Number(i.value), i.checked]));
+  const fresh = !monitors.some((m) => chosen.has(m.monitorId)); // the first visit, or another data source
+  box.replaceChildren(...monitors.map((m) => {
     const name = `${m.machineName || ""} ${m.monitorName || ""}`.trim() || t("monitor.name", { id: m.monitorId });
-    box.appendChild(checkbox("monitor", m.monitorId, `${name} (${m.monitorId})`, fresh));
-  });
+    return checkbox("monitor", m.monitorId, `${name} (${m.monitorId})`, fresh || Boolean(chosen.get(m.monitorId)));
+  }));
   await Promise.all([loadPresets(), refreshData({ force: true })]);
 }
 
@@ -753,6 +780,7 @@ function hatchPattern(ctx) {
 }
 
 async function loadDataChart(spec = currentSpec()) {
+  const token = ++state.data.chartToken;
   const monitorId = Number($("#chart-monitor").value);
   const feature = $("#chart-feature").value;
   cancelExclusion();
@@ -765,6 +793,7 @@ async function loadDataChart(spec = currentSpec()) {
   const series = await api("/api/dataset/series", {
     method: "POST", body: { spec, monitorId, plot: [feature], points: Math.min(1500, Math.round(width)) },
   });
+  if (token !== state.data.chartToken) return; // something else was chosen in the meantime
   const ranges = state.data.exclusions.filter((e) => e.monitorId === monitorId)
     .map((e) => [Date.parse(e.from) / 1000, Date.parse(e.to) / 1000]);
   $("#data-chart-note").textContent = (series.sourceRows === 0 ? t("dataChart.noRows")
@@ -892,35 +921,48 @@ function renderExclusions() {
 
 // ── Export and presets ────────────────────────────────────────────────────
 
+/** The app's window asks where to put the file. Resolves to null if the user cancels. */
+async function saveDataset(request) {
+  const file = await api("/api/dataset/save", { method: "POST", body: request });
+  return file.saved ? file : null;
+}
+
+async function downloadDataset(request) {
+  const response = await fetch("/api/dataset/export", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, body);
+  }
+  const name = (/filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "") || [])[1] || "dataset.csv";
+  const blob = await response.blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  return { name, bytes: blob.size };
+}
+
 async function exportCsv(event) {
   event.preventDefault();
   const result = $("#export-result");
   const button = $("#export-button");
+  const request = { spec: currentSpec(), format: EXPORT_FORMATS[$("#export-format").value] };
   button.disabled = true;
   result.className = "result";
   result.textContent = t("export.preparing");
   try {
-    const response = await fetch("/api/dataset/export", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ spec: currentSpec(), format: EXPORT_FORMATS[$("#export-format").value] }),
-    });
-    if (!response.ok) {
-      const body = await response.json().catch(() => null);
-      throw new ApiError(response.status, body);
-    }
-    const name = (/filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "") || [])[1] || "dataset.csv";
-    const blob = await response.blob();
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = name;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    const file = await (state.window ? saveDataset(request) : downloadDataset(request));
     result.className = "result ok";
-    result.textContent = t("export.done", { name, size: formatCount(blob.size / 1024) });
+    result.textContent = file
+      ? t(state.window ? "export.saved" : "export.done", { name: file.name, size: formatCount(file.bytes / 1024) }) : "";
   } catch (e) {
     result.className = "result bad";
     result.textContent = e instanceof ApiError ? sentence(I18N.server(e.message)) : t("export.failed");
@@ -980,10 +1022,29 @@ async function changeLanguage(event) {
 
 // ── Start-up ─────────────────────────────────────────────────────────────
 
+const zoneSelect = () => $('#settings-form [name="schedule.zone"]');
+const zoneOption = (zone) => Array.from(zoneSelect().options).find((o) => o.value === zone);
+
+/** Time zones by region, after this computer's own zone and UTC. */
 function fillZones() {
-  if (!Intl.supportedValuesOf) return;
-  const list = $("#zones");
-  Intl.supportedValuesOf("timeZone").forEach((z) => list.appendChild(new Option(z)));
+  const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  zoneSelect().append(...Array.from(new Set([own, "UTC"]), (zone) => new Option(zone)));
+  const regions = new Map();
+  (Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : []).filter((zone) => zone.includes("/")).forEach((zone) => {
+    const [region, ...place] = zone.split("/");
+    if (!regions.has(region)) {
+      const group = document.createElement("optgroup");
+      group.label = region;
+      regions.set(region, group);
+    }
+    regions.get(region).append(new Option(place.join(", ").replaceAll("_", " "), zone));
+  });
+  zoneSelect().append(...regions.values());
+}
+
+/** Reload, Back and Inspect make no sense in the app's window; copy and paste do. */
+function limitContextMenu(event) {
+  if (!event.target.closest("input, select") && String(getSelection()) === "") event.preventDefault();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -993,13 +1054,22 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#test-button").addEventListener("click", testConnection);
   $("#quit-button").addEventListener("click", quit);
   $$('#settings-form [name="ui.mode"]').forEach((r) => r.addEventListener("change", () => applyMode(r.value)));
-  window.addEventListener("hashchange", () => show(location.hash.slice(1) || "monitors"));
+  window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+  window.addEventListener("beforeunload", () => {
+    state.leaving = true;
+    setTimeout(() => { state.leaving = false; }, 1000); // still here: the user stayed after all
+  });
   let resizeTimer;
   window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state.view === "data") loadDataChart(); else loadChart(); }, 200); });
   fillZones();
 
   try {
     const status = await api("/api/status");
+    state.window = status.window;
+    if (state.window) {
+      $("#export-button").dataset.i18n = "export.save";
+      document.addEventListener("contextmenu", limitContextMenu);
+    }
     I18N.setLanguage(status.language);
     $("#language").value = I18N.language;
     $("#language").addEventListener("change", changeLanguage);
@@ -1010,8 +1080,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   } finally {
     document.documentElement.removeAttribute("data-i18n-pending");
   }
-  const initial = location.hash.slice(1);
-  show(["monitors", "collect", "data", "settings"].includes(initial) ? initial : "monitors");
+  show(location.hash.slice(1));
 
   setInterval(async () => {
     try {

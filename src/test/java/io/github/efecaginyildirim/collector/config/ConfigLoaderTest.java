@@ -88,6 +88,33 @@ class ConfigLoaderTest {
         assertEquals(8, problems.size(), () -> String.join("\n", problems));
     }
 
+    /** Otherwise the default would be used and nobody would notice the spelling mistake. */
+    @Test
+    void misspelledKeysAreReported() {
+        Properties p = minimal();
+        p.setProperty("collection.overlp", "P5D");
+        p.setProperty("db.user", "collector"); // fine, although it is not used without db.url
+
+        ConfigException e = assertThrows(ConfigException.class, () -> ConfigLoader.fromProperties(p, Map.of()));
+
+        assertEquals(List.of("collection.overlp is not a known setting"), e.problems());
+    }
+
+    @Test
+    void theExampleFileIsValid() {
+        AppConfig c = ConfigLoader.load(Path.of("config/collector.example.properties"), Map.of());
+
+        assertEquals(List.of(1001, 1002, 1003, 1004, 1005, 1006), c.collection().monitorIds());
+    }
+
+    @Test
+    void theByteOrderMarkOfSomeWindowsEditorsIsSkipped(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("app.properties");
+        Files.writeString(file, "\uFEFF" + Files.readString(Path.of("config/collector.example.properties")));
+
+        assertEquals("demo", ConfigLoader.load(file, Map.of()).api().username());
+    }
+
     @Test
     void duplicateMonitorIdsAreRejected() {
         Properties p = minimal();
@@ -140,7 +167,7 @@ class ConfigLoaderTest {
 
         ConfigException e = assertThrows(ConfigException.class,
             () -> ConfigLoader.load(dir.resolve("missing.properties"), Map.of()));
-        assertTrue(e.getMessage().contains("missing.properties"));
+        assertEquals("Configuration file " + dir.resolve("missing.properties").toAbsolutePath() + " does not exist", e.getMessage());
     }
 
     private static boolean contains(List<String> problems, String key, String fragment) {

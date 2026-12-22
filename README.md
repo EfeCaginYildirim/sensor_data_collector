@@ -4,58 +4,39 @@
 [![Desktop app](https://github.com/EfeCaginYildirim/sensor_data_collector/actions/workflows/package.yml/badge.svg)](https://github.com/EfeCaginYildirim/sensor_data_collector/actions/workflows/package.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A Java 21 service that collects vibration and health data from industrial motor sensors through a
-vendor condition-monitoring API and stores it in SQL Server for a predictive-maintenance /
-digital-twin pipeline.
+Collects vibration and health data of industrial motors through a vendor's condition-monitoring
+API, shows the condition of every bearing, and exports clean CSV files. It is a desktop app for
+Windows, macOS and Linux, and a command line that fills a SQL Server every day for a
+predictive-maintenance or digital-twin pipeline. Written in Java 21.
+
+![The app's window on macOS. The Monitors tab lists six bearings on three motors, each with a health score and its vibration on a strip from normal to warning.](docs/screenshots/monitors.png)
 
 I first wrote it during an engineering internship to automate a manual export. This repository is
 a **ground-up rewrite** of that version: same purpose, but correct under failure, testable without
-the vendor, and measurably parallel. Data can go to SQL Server or to a single embedded H2 file. The original code is preserved in the Git history.
+the vendor, and measurably parallel. Data can go to SQL Server or to a single embedded H2 file. The
+original code is preserved in the Git history.
+
+To try it, [download the app](#download-and-run) or build it with Maven and a JDK 21. It starts with
+demo data, so you need no account and no database:
 
 ```bash
 mvn -q package -DskipTests
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar ui     # desktop app in the browser
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar demo   # same idea on the console
+java -jar target/sensor-data-collector.jar ui     # the app, in your browser
+java -jar target/sensor-data-collector.jar demo   # two collections on the console
 ```
 
 ## Desktop app
 
-`ui` starts a small local web server and opens the app in the default browser. It starts in demo
-mode, so it works without credentials; switch to your vendor API in Settings.
-
-### Download and run
-
-The [releases](https://github.com/EfeCaginYildirim/sensor_data_collector/releases) page has a zip
-per platform. It contains its own trimmed Java runtime, so nothing else needs to be installed
-(about 30 MB to download, 45 MB unpacked).
-
-- **Windows**: unzip, open the `SensorDataCollector` folder and double-click
-  `SensorDataCollector.exe`. The app is not code-signed, so the first start shows *Windows
-  protected your PC*: click **More info**, then **Run anyway**.
-- **macOS** (Apple Silicon): unzip and move `SensorDataCollector.app` to Applications. The first
-  time, macOS refuses to open it because the developer is not verified: open **System Settings >
-  Privacy & Security**, scroll down and click **Open Anyway**. If macOS says the app is
-  *damaged*, it was quarantined on download; run
-  `xattr -dr com.apple.quarantine /Applications/SensorDataCollector.app` once.
-
-The app has no window of its own: it lives in the browser tab it opens, and it has no Dock or
-taskbar icon. Double-clicking it again while it runs opens the same session. To stop it, use
-**Settings > Quit app**. Logs are in the `logs` folder of the data folder shown in Settings.
-
-The packages are built and tested on GitHub's Windows and macOS runners: each one is started
-without arguments, like a double-click, then a demo collection runs and a dataset is queried over
-HTTP (`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
-`mvn package -DskipTests && packaging/package.sh target/sensor-data-collector-*.jar 2.0.0 dist`.
-
-![Monitors view: motors grouped by machine, each with a velocity strip against its alarm thresholds and a trend chart](docs/screenshots/monitors.png)
+The app opens in a window of its own. In Settings, you switch from the demo data to your vendor's API.
 
 - **Monitors** — every sensor with its health score and a strip showing RMS velocity against the
   vendor's own thresholds (normal, elevated, caution, warning), plus a trend chart of any two
   features. The demo fleet includes two motors with a developing bearing defect.
 - **Collect** — run a collection, watch it fetch time range by time range, read the run history.
 - **Data** — choose what goes into a CSV file without touching the collected data (see below).
-- **Settings** — demo or vendor API, credentials (the password is saved in your user folder and
-  never sent back to the browser), and an optional daily schedule.
+- **Settings** — demo or vendor API, credentials, and an optional daily schedule. The password is
+  saved in your user folder and never sent back to the page. If the base URL changes to a different
+  server, the app asks for it again.
 - **Language** — English or French, chosen in the top bar and remembered with the settings
   (English on first launch). Numbers, dates and chart axes follow the chosen language rather than
   the computer's or the browser's: `2,80` and `8 nov. 2026, 13:30` in French. Console and log
@@ -63,7 +44,7 @@ HTTP (`packaging/smoke-test.sh`). To build one yourself on the target OS, with a
 
 ### Data tab
 
-![Data tab: filters on the left, a step-by-step count of what each filter removes, a chart with an excluded range hatched, and the export controls](docs/screenshots/data.png)
+![The app's window on Windows. The Data tab has the filters on the left; on the right it counts what each filter removes, and a chart shows the exported values with an excluded range hatched.](docs/screenshots/data.png)
 
 Pick monitors, a date range and columns (vibration features as a family-by-axis grid, so "all
 three axes of RMS velocity" is one click), then thin out the rows:
@@ -82,20 +63,61 @@ Files are written as UTF-8 CSV, comma-separated with a decimal point or semicolo
 decimal comma for Excel in Turkish, French or German. Nothing is deleted from the database:
 filters apply at export time, and manual exclusions are stored separately with their reasons.
 
+### Download and run
+
+The [releases](https://github.com/EfeCaginYildirim/sensor_data_collector/releases) page has a package
+per system. It contains its own trimmed Java runtime, so you do not need to install Java (about 35 MB
+to download, up to 60 MB unpacked). The [changelog](CHANGELOG.md) says what is new.
+
+- **Windows**: unzip, open the `SensorDataCollector` folder and double-click
+  `SensorDataCollector.exe`. The app is not code-signed, so the first start shows *Windows
+  protected your PC*: click **More info**, then **Run anyway**. The window is drawn by Microsoft's
+  WebView2, which is part of Windows 11 and of up-to-date Windows 10; if it is missing, the app
+  offers to open its download page.
+- **macOS** (Apple Silicon): unzip and move `SensorDataCollector.app` to Applications. The first
+  time, macOS refuses to open it because the developer is not verified: open **System Settings >
+  Privacy & Security**, scroll down and click **Open Anyway**. If macOS says the app is
+  *damaged*, it was quarantined on download; run
+  `xattr -dr com.apple.quarantine /Applications/SensorDataCollector.app` once.
+- **Linux** (x64): on Ubuntu 22.04, Debian 12 or newer, install the `.deb` with
+  `sudo apt install ./SensorDataCollector-2.1.0-linux-x64.deb` and open *Sensor Data Collector* from
+  the menu. On other systems, unpack the `.tar.gz` and start `SensorDataCollector/bin/SensorDataCollector`.
+  Its window needs glibc 2.34, GTK 3 and WebKitGTK (`webkit2gtk4.1` on Fedora); without them, the app
+  opens in your browser.
+- **Intel Macs**: there is no package, but the jar runs there too, as shown at the top.
+
+Closing the window quits the app, and with it the daily schedule; if a collection is running, the
+app asks first. Double-clicking the app again while it runs brings its window back. Logs are in the
+`logs` folder of the data folder shown in Settings.
+
+Started from the jar (`java -jar … ui`), the app opens in your browser instead: one jar runs on
+every system, but the window needs a library made for each of them. Stop it with
+**Settings > Quit app** or Ctrl+C.
+
+The packages are built and tested on GitHub's Windows, macOS and Ubuntu runners: each one is opened
+like a double-click would, its window has to show the UI, a demo collection runs, a dataset is saved
+through the system's dialog, and closing the window has to end the app
+(`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
+`mvn package -DskipTests && packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist`.
+
+### Inside the app
+
 It is deliberately light: no framework, no build step for the front end, one 50 KB chart library
 (uPlot). Data and settings live in the platform's app-data folder (`%APPDATA%\SensorDataCollector`
-on Windows, `~/Library/Application Support/SensorDataCollector` on macOS), in one embedded H2
-file per mode.
+on Windows, `~/Library/Application Support/SensorDataCollector` on macOS,
+`~/.local/share/sensor-data-collector` on Linux), in one embedded H2 file per mode.
 
-The server only listens on `127.0.0.1`. The link the app opens carries a random 256-bit token,
-which is exchanged for an `HttpOnly`, `SameSite=Strict` cookie; requests with a foreign `Host`
-header (DNS rebinding), cross-origin or non-JSON writes are refused, and a strict
-Content-Security-Policy allows only the app's own scripts. Starting the app twice opens the
-running instance instead of a second server.
+The page comes from a small web server inside the app that only listens on `127.0.0.1`. The link
+the app opens works only once: its random 256-bit token is exchanged for an `HttpOnly`,
+`SameSite=Strict` cookie. Requests with a foreign `Host` header (DNS rebinding), cross-origin or
+non-JSON writes are refused, and a strict Content-Security-Policy allows only the app's own
+scripts. The window shows nothing but these pages: other addresses and pop-ups are blocked.
+
+## The demo on the console
 
 `demo` needs no credentials or database: it starts a built-in fake of the vendor API with six
-synthetic motors (two of them developing a bearing defect), backfills 60 days, runs again "one day
-later", and prints what it collected.
+monitors on three synthetic motors (two of them developing a bearing defect), backfills 60 days, runs
+again "one day later", and prints what it collected.
 
 ```
 == Run 1: initial backfill of 60 days ==
@@ -121,7 +143,7 @@ Fleet health (first week -> last week of collected data)
 ```mermaid
 flowchart LR
     API[(Vendor API)]
-    DB[(SQL Server)]
+    DB[(SQL Server<br/>or H2)]
     subgraph run [One collection run]
         P[WindowPlanner<br/>watermark − overlap → now] --> C[Split into 30-day chunks]
         C --> F[Parallel fetch<br/>virtual threads + Semaphore]
@@ -159,8 +181,8 @@ flowchart LR
 | **Daily scheduler that recomputes the next local run time** | A fixed 24 h period drifts by an hour across DST, and `scheduleAtFixedRate` silently stops after one uncaught exception. |
 | **`run` as a one-shot command with exit codes** next to `daemon` | Lets cron / Windows Task Scheduler own scheduling, retries and alerting. |
 | **Two databases, one code path:** SQL Server for production, embedded **H2** for the desktop, the demo and tests | H2 runs in MSSQLServer mode, so inserts, deletes and selects are shared; only the DDL and two upserts differ (`SqlDialect`). The embedded store is a single file and needs no server. |
-| **Local web UI** instead of Swing/JavaFX or Electron | Modern look with no extra runtime: the JDK's HTTP server and plain HTML/JS. The browser is opened with the OS's own opener, so the packaged runtime does not need `java.desktop`. |
-| No connection pool, no logging framework, no Mockito | One writer and a few connections per day do not need a pool; `System.Logger` + JUL is enough; hand-written fakes test more than mocks. The only runtime dependencies are Jackson and the SQL Server driver. |
+| **Local web UI in a native window** (SWT) instead of Swing/JavaFX or Electron | One UI for the window and the browser: the JDK's HTTP server and plain HTML/JS. The window uses the web engine the system already has (WebKit or WebView2), so it adds less than 3 MB to the download, and the packaged runtime does not need `java.desktop`. |
+| No connection pool, no logging framework, no Mockito | One writer and a few connections per day do not need a pool; `System.Logger` + JUL is enough; hand-written fakes test more than mocks. The only runtime dependencies are Jackson, the SQL Server driver and H2, plus SWT for the window. |
 
 ## Benchmark
 
@@ -169,11 +191,11 @@ latency (10 monitors, 180 days → 142 requests). Reproduce with `java -jar … 
 
 | Concurrency | Time | Speed-up |
 |---:|---:|---:|
-| 1 | 13.89 s | 1.0× |
-| 2 | 6.81 s | 2.0× |
-| 4 | 3.44 s | 4.0× |
-| 8 | 1.77 s | 7.9× |
-| 16 | 0.93 s | 15.0× |
+| 1 | 8.6 s | 1.0× |
+| 2 | 4.2 s | 2.0× |
+| 4 | 2.1 s | 4.1× |
+| 8 | 1.1 s | 7.5× |
+| 16 | 0.6 s | 14.3× |
 
 The speed-up is near-linear because the work is I/O-bound. Against a real vendor the useful
 level is set by its rate limit, not by the CPU — which is why the limit is configurable rather
@@ -191,26 +213,36 @@ brings its own:
   sample-by-sample with one big request.
 - **`FakeMonitoringServer`** (JDK HTTP server) serves that data and injects faults a real service
   cannot be asked for: status codes, `Retry-After`, malformed bodies, latency, token expiry.
-- **`H2RepositoryTest`** runs the repository against a real (embedded) database: idempotent saves,
-  rollback of a failed transaction, exact round-trips of values, NULLs and Unicode, reads and the
-  run history. It caught a bug the mocks could not: two runs within one second collided on the
-  status snapshot's primary key.
+- **`AbstractRepositoryTest`** says what the repository has to do on a real database: idempotent
+  saves, rollback of a failed transaction, exact round-trips of values, NULLs and Unicode, times in
+  UTC, reads and the run history. The same tests run on embedded H2 in every build and on a real SQL
+  Server on GitHub, there with and without bulk copy. They caught a bug the mocks could not: two runs
+  within one second collided on the status snapshot's primary key.
 - **`RecordingJdbc`** is a dynamic-proxy JDBC driver that records statements, parameters and
-  transaction boundaries, which covers the SQL Server-specific statements without a server.
-  `docker compose up` runs the same code against a real SQL Server.
+  transaction boundaries. It shows what a database does not: the order of the statements, the size
+  of the batches and that a save closes its connection, also after an error.
 
-The suite has 215 tests and runs in under a minute. The web UI is also checked in a real browser
-(Playwright, Chromium) during development: sign-in, a full collection, the chart, settings
-validation, the Data tab end to end (rules, change filter, drag-to-exclude, CSV download, saved
-selections) and the mobile layout, with no console errors. Examples of what it pins down:
+The suite has 380 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+94 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
+tries it out in the finished package.
+Another 31 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
+the engine of the app's window on macOS and Linux, and in Chromium, the one on Windows: the first
+collection, charts, filters, excluding a range by dragging, CSV export, saved selections, settings,
+both languages and narrow windows. They also fail if the page logs an error. Examples of what the
+tests pin down:
 
 - a `401` is sent once, not three times; a `503` is retried with growing backoff;
 - ten days of downtime leave no gap;
 - a failing chunk keeps only the gap-free prefix, and the next run resumes there;
 - a database error is reported as a failure (the first version reported it as "0 new rows");
+- a daemon stopped during a run finishes that run first, tested with a real process and SIGTERM;
+- a misspelled option or configuration key is an error, not a silent default;
 - the chart of a filtered dataset has exactly as many rows as its CSV export;
 - the change filter never drops a monitor's first or last row;
+- the chart belongs to the monitor clicked last, however late the answer for an earlier one arrives;
+- English and French have the same texts with the same placeholders, and no English is left in French;
 - the UI API refuses foreign `Host` headers, cross-site writes, missing sessions and path traversal;
+- closing the window ends the app at once, even while a collection waits for the network;
 - in-flight requests never exceed the configured limit, and retry jitter is safe to share between them;
 - the scheduler stays at 09:00 local time across DST and survives an `Error` thrown by a run.
 
@@ -218,9 +250,15 @@ The first commit after the original code (`test: characterize …`) adds tests t
 the original implementation, documenting two of the bugs before the rewrite fixed them.
 
 ```bash
-mvn verify              # tests + JaCoCo report in target/site/jacoco
-mvn javadoc:javadoc     # API docs in target/site/apidocs
+mvn verify                                  # tests, coverage minimum, JaCoCo report in target/site/jacoco
+mvn -Pui-tests test                         # UI tests in WebKit; the first run downloads about 330 MB
+mvn -Pui-tests test -Dui.browser=chromium   # the same in Chromium
+docker compose up --detach --wait db        # a SQL Server for the next line
+mvn test -Dtest='SqlServer*IT'              # the repository's tests on SQL Server
+mvn javadoc:javadoc                         # API docs in target/site/apidocs
 ```
+
+On Linux the engines need some system libraries; `-Dui.install=--with-deps` installs them with `sudo`.
 
 ## Running for real
 
@@ -229,13 +267,13 @@ Requirements: Java 21, Maven 3.9, SQL Server 2016 SP1 or newer.
 ```bash
 cp config/collector.example.properties config/collector.properties   # git-ignored
 export SDC_API_PASSWORD=...  SDC_DB_PASSWORD=...                     # secrets via environment
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar run         # once; exit 0/2/1
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar daemon      # daily at schedule.daily-time
+java -jar target/sensor-data-collector.jar run         # once; exit 0/2/1
+java -jar target/sensor-data-collector.jar daemon      # daily at schedule.daily-time
 ```
 
 The schema is created on first start (`src/main/resources/db/{sqlserver,h2}/schema.sql`,
 idempotent). Without a SQL Server, set `db.url=jdbc:h2:file:./data/collector` — no credentials
-needed; six motors take roughly 5 MB per year.
+needed; six monitors take about 4 MB per year.
 
 **Full stack in Docker** — SQL Server, the fake API and the collector daemon:
 
@@ -248,18 +286,18 @@ docker compose up --build
 | Command | Purpose |
 |---|---|
 | `run` | Collect once and exit. Exit code 0 success, 2 partial, 1 failed, 64 usage error, 78 configuration error. |
-| `daemon` | Collect every day at `schedule.daily-time` in `schedule.zone`; `--run-now` also runs at start. |
+| `daemon` | Collect every day at `schedule.daily-time` in `schedule.zone`; `--run-now` also runs at start. When stopped, it waits up to 30 s for a run in progress. |
 | `demo` | Backfill + incremental run against the fake API (`--days`, `--monitors`, `--snapshot-dir`). |
 | `benchmark` | Compare concurrency levels (`--monitors`, `--days`, `--latency-ms`, `--concurrency 1,4,8`). |
 | `fake-api` | Serve the fake API on `--port` (default 8080), e.g. to try `run --in-memory` by hand. |
-| `ui` | Desktop app in the browser (`--data-dir`, `--port`, `--no-browser`). |
+| `ui` | The app in its own window, or in the browser when started from the jar (`--data-dir`, `--port`; `--no-browser` only starts the server). |
 
 ### Configuration
 
 All keys are in [`config/collector.example.properties`](config/collector.example.properties).
 Any key can be overridden by an environment variable: `SDC_` + the key in upper case with `.` and
 `-` replaced by `_` (e.g. `api.max-concurrent-requests` → `SDC_API_MAX_CONCURRENT_REQUESTS`).
-Invalid configuration is reported all at once, with every problem listed.
+Invalid configuration is reported all at once, with every problem listed, including misspelled keys in the file.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -281,8 +319,9 @@ Invalid configuration is reported all at once, with every problem listed.
 
 ```
 src/main/java/io/github/efecaginyildirim/collector/
-├── app/          CLI, logging
-├── ui/           UiServer, CollectorService, SettingsStore, PresetStore, ProgressTracker, SingleInstance
+├── app/          CLI, DesktopApp (life cycle), logging
+├── window/       AppWindow, SwtWindow, WindowText
+├── ui/           UiServer, UiApi, CollectorService, SettingsStore, PresetStore, ProgressTracker, SingleInstance
 ├── dataset/      DatasetSpec, DatasetPipeline, ExcludeRule, ChangeFilter, Sampling, CsvWriter
 ├── collect/      CollectionJob, RunListener, DailyScheduler, WindowPlanner, RunReport
 ├── api/          MonitoringApi, HttpMonitoringApi, RetryPolicy, ApiJsonMapper
@@ -293,13 +332,28 @@ src/main/java/io/github/efecaginyildirim/collector/
 └── fakeapi/      FakeMonitoringServer, SyntheticFleet
 ```
 
+## Releasing
+
+`pom.xml` names the next version, and the [changelog](CHANGELOG.md) says what is new in it. To release
+it, merge `develop` into `main` and tag that commit, for example `v2.1.0` for `2.1.0-SNAPSHOT`:
+
+```bash
+git fetch && git tag v2.1.0 origin/main && git push origin v2.1.0
+```
+
+[`package.yml`](.github/workflows/package.yml) then runs all tests, builds the desktop packages, uses
+each one through its window and publishes them with the notes from the changelog. If a step fails,
+nothing is published: delete the tag, fix the cause and tag again. (A release created on GitHub's
+website is public at once, so leave that to the workflow.) The first change after a release raises the
+version in `pom.xml` and starts a new section in the changelog.
+
 ## Known limitations
 
 - The API contract is reconstructed; the points marked *Assumption* in `docs/API_CONTRACT.md`
   could not be verified against the real service.
-- The shared SQL runs against H2 in the tests, but the SQL Server-specific DDL and upserts are only
-  checked by the recording driver, not yet by an automated test against a real SQL Server. The
-  Docker Compose setup is there to run them for real; a Testcontainers test would be the next step.
+- The SQL Server tests run on version 2022. Versions 2017, 2019 and 2025 passed them once, in December
+  2026. Version 2016 SP1 has every statement the schema needs, but it was never tried: it does not run
+  on Linux.
 - The synthetic signal model is intentionally simple — good enough to exercise the pipeline and
   show a degrading bearing, not a physical simulation.
 

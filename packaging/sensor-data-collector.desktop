@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Sensor Data Collector
+Comment=Collects condition-monitoring data and exports it as CSV
+Comment[fr]=Collecte les données de capteurs et les exporte en CSV
+Exec=sensor-data-collector
+Icon=sensor-data-collector
+Terminal=false
+Categories=Science;DataVisualization;
+StartupWMClass=sensor-data-collector

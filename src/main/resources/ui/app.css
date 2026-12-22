@@ -49,7 +49,7 @@ button, input, select { font: inherit; color: inherit; }
 .bar {
   display: flex;
   align-items: center;
-  gap: 2rem;
+  gap: 0 2rem;
   padding: 0 1.5rem;
   background: var(--ink);
   color: var(--panel);
@@ -59,7 +59,7 @@ button, input, select { font: inherit; color: inherit; }
 
 .brand { font-size: var(--step-1); letter-spacing: 0.01em; font-weight: 600; }
 
-.tabs { display: flex; gap: 0.25rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 
 .tabs button {
   background: none;
@@ -73,10 +73,10 @@ button, input, select { font: inherit; color: inherit; }
 .tabs button[aria-selected="true"] { color: #fff; border-bottom-color: #7fc6da; }
 .tabs button:hover { color: #fff; }
 
-.status { margin: 0 0 0 auto; font-size: var(--step--1); color: #b7c4c8; }
-
-.language { display: flex; align-items: center; gap: 0.4rem; font-size: var(--step--1); color: #b7c4c8; }
-.language select { padding: 0.2rem 0.35rem; color: var(--ink); }
+.status, .language { padding: 0.6rem 0; font-size: var(--step--1); color: #b7c4c8; } /* a second row in a narrow window */
+.status { margin: 0 0 0 auto; }
+.language { display: flex; align-items: center; gap: 0.4rem; }
+.language select { height: auto; padding: 0.2rem 0.35rem; color: var(--ink); }
 
 /* hide the English text until the saved language has been applied */
 html[data-i18n-pending] body { visibility: hidden; }
@@ -94,7 +94,7 @@ main { max-width: 68rem; margin: 0 auto; padding: 1.75rem 1.5rem 4rem; }
 
 .view-head { margin-bottom: 1.5rem; }
 .view-head h2 { font-size: var(--step-3); }
-.lede { color: var(--steel); margin: 0.35rem 0 0; max-width: 62ch; }
+.lede { color: var(--steel); margin: 0.35rem 0 0; max-width: 62ch; overflow-wrap: anywhere; }
 
 .empty { padding: 2rem 0; }
 .empty p { font-size: var(--step-1); max-width: 50ch; margin: 0 0 1rem; }
@@ -190,9 +190,10 @@ button.quiet { border-color: var(--rule); color: var(--steel); }
 .detail { margin-top: 2rem; padding: 1.25rem; background: var(--surface); border: 1px solid var(--rule); }
 .detail-head { display: flex; justify-content: space-between; align-items: end; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
 .detail-head h3 { font-size: var(--step-2); }
-.pickers { display: flex; gap: 1rem; }
+.pickers { display: flex; flex-wrap: wrap; gap: 1rem; }
 .pickers label { display: grid; font-size: var(--step--1); color: var(--steel); gap: 0.2rem; }
 select, input { background: #fff; border: 1px solid var(--rule); border-radius: 3px; padding: 0.4rem 0.5rem; }
+select { height: 2.25rem; } /* WebKit ignores the padding above and would draw lists lower than text fields */
 .chart { min-height: 320px; }
 .footnote { font-size: var(--step--1); color: var(--steel); margin: 0.5rem 0 0; }
 
@@ -224,7 +225,7 @@ form { max-width: 46rem; }
 fieldset { border: 0; border-top: 2px solid var(--ink); margin: 0 0 1.75rem; padding: 0.9rem 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem 1.25rem; }
 legend { font-size: var(--step-1); font-weight: 600; padding: 0 0.5rem 0 0; }
 fieldset label { display: grid; gap: 0.25rem; font-size: var(--step--1); color: var(--steel); }
-fieldset label input { color: var(--ink); font-size: var(--step-0); }
+fieldset label input, fieldset label select { color: var(--ink); font-size: var(--step-0); }
 fieldset .wide { grid-column: 1 / -1; }
 fieldset .check { display: flex; align-items: center; gap: 0.5rem; grid-column: 1 / -1; color: var(--ink); font-size: var(--step-0); }
 .modes { grid-template-columns: 1fr; }
@@ -333,16 +334,20 @@ button.link:hover { color: #0b5770; }
   .monitor { grid-template-columns: 1fr 3.5rem; }
   .monitor .strip-cell, .monitor .collected { grid-column: 1 / -1; text-align: left; }
   fieldset { grid-template-columns: 1fr; }
-  .status { margin-left: 0; width: 100%; padding-bottom: 0.5rem; }
+  .status { margin-left: 0; flex: 1 1 14rem; }
 }
 
 @media (max-width: 960px) {
   .data-layout { grid-template-columns: minmax(0, 1fr); }
   .step { grid-template-columns: 1fr 6rem; }
   .step-bar { grid-column: 1 / -1; grid-row: 2; }
-  .data-chart .pickers { flex-wrap: wrap; width: 100%; }
+  .data-chart .pickers { width: 100%; }
   .data-chart .pickers label, .export-form label { flex: 1 1 12rem; min-width: 0; }
   .data-chart select, .export-form select { width: 100%; min-width: 0; }
+}
+
+@media (max-width: 480px) {
+  .grid th, .grid td { padding-left: 0.25rem; padding-right: 0.25rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

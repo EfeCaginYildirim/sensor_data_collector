@@ -1,0 +1,24 @@
+<!-- For the workflows: Google's copy of Maven Central comes first, because Maven Central itself refuses
+     GitHub's runners now and then (429 Too Many Requests). It stays behind it for what the copy lacks. -->
+<settings>
+  <profiles>
+    <profile>
+      <id>copy-first</id>
+      <repositories>
+        <repository>
+          <id>google-maven-central</id>
+          <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+        </repository>
+      </repositories>
+      <pluginRepositories>
+        <pluginRepository>
+          <id>google-maven-central</id>
+          <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+        </pluginRepository>
+      </pluginRepositories>
+    </profile>
+  </profiles>
+  <activeProfiles>
+    <activeProfile>copy-first</activeProfile>
+  </activeProfiles>
+</settings>
