@@ -14,37 +14,44 @@ the vendor, and measurably parallel. Data can go to SQL Server or to a single em
 
 ```bash
 mvn -q package -DskipTests
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar ui     # desktop app in the browser
+java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar ui     # the app, in your browser
 java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar demo   # same idea on the console
 ```
 
 ## Desktop app
 
-`ui` starts a small local web server and opens the app in the default browser. It starts in demo
-mode, so it works without credentials; switch to your vendor API in Settings.
+The app opens in a window of its own. It starts in demo mode, so it works without credentials;
+switch to your vendor API in Settings.
 
 ### Download and run
 
 The [releases](https://github.com/EfeCaginYildirim/sensor_data_collector/releases) page has a zip
 per platform. It contains its own trimmed Java runtime, so nothing else needs to be installed
-(about 30 MB to download, 45 MB unpacked).
+(about 35 MB to download, 48 MB unpacked).
 
 - **Windows**: unzip, open the `SensorDataCollector` folder and double-click
   `SensorDataCollector.exe`. The app is not code-signed, so the first start shows *Windows
-  protected your PC*: click **More info**, then **Run anyway**.
+  protected your PC*: click **More info**, then **Run anyway**. The window is drawn by Microsoft's
+  WebView2, which is part of Windows 11 and of up-to-date Windows 10; if it is missing, the app
+  offers to open its download page.
 - **macOS** (Apple Silicon): unzip and move `SensorDataCollector.app` to Applications. The first
   time, macOS refuses to open it because the developer is not verified: open **System Settings >
   Privacy & Security**, scroll down and click **Open Anyway**. If macOS says the app is
   *damaged*, it was quarantined on download; run
   `xattr -dr com.apple.quarantine /Applications/SensorDataCollector.app` once.
 
-The app has no window of its own: it lives in the browser tab it opens, and it has no Dock or
-taskbar icon. Double-clicking it again while it runs opens the same session. To stop it, use
-**Settings > Quit app**. Logs are in the `logs` folder of the data folder shown in Settings.
+Closing the window quits the app, and with it the daily schedule; if a collection is running, the
+app asks first. Double-clicking the app again while it runs brings its window back. Logs are in the
+`logs` folder of the data folder shown in Settings.
 
-The packages are built and tested on GitHub's Windows and macOS runners: each one is started
-without arguments, like a double-click, then a demo collection runs and a dataset is queried over
-HTTP (`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
+Started from the jar (`java -jar … ui`), the app opens in your browser instead: one jar runs on
+every system, but the window needs a library made for each of them. Stop it with
+**Settings > Quit app** or Ctrl+C.
+
+The packages are built and tested on GitHub's Windows and macOS runners: each one is opened like a
+double-click would, its window has to show the UI, a demo collection runs, a dataset is saved
+through the system's dialog, and closing the window has to end the app
+(`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
 `mvn package -DskipTests && packaging/package.sh target/sensor-data-collector-*.jar 2.0.0 dist`.
 
 ![Monitors view: motors grouped by machine, each with a velocity strip against its alarm thresholds and a trend chart](docs/screenshots/monitors.png)
@@ -87,11 +94,11 @@ It is deliberately light: no framework, no build step for the front end, one 50 
 on Windows, `~/Library/Application Support/SensorDataCollector` on macOS), in one embedded H2
 file per mode.
 
-The server only listens on `127.0.0.1`. The link the app opens carries a random 256-bit token,
-which is exchanged for an `HttpOnly`, `SameSite=Strict` cookie; requests with a foreign `Host`
-header (DNS rebinding), cross-origin or non-JSON writes are refused, and a strict
-Content-Security-Policy allows only the app's own scripts. Starting the app twice opens the
-running instance instead of a second server.
+The page comes from a small web server inside the app that only listens on `127.0.0.1`. The link
+the app opens carries a random 256-bit token, which is exchanged for an `HttpOnly`,
+`SameSite=Strict` cookie; requests with a foreign `Host` header (DNS rebinding), cross-origin or
+non-JSON writes are refused, and a strict Content-Security-Policy allows only the app's own
+scripts. The window shows nothing but these pages: other addresses and pop-ups are blocked.
 
 `demo` needs no credentials or database: it starts a built-in fake of the vendor API with six
 synthetic motors (two of them developing a bearing defect), backfills 60 days, runs again "one day
@@ -159,7 +166,7 @@ flowchart LR
 | **Daily scheduler that recomputes the next local run time** | A fixed 24 h period drifts by an hour across DST, and `scheduleAtFixedRate` silently stops after one uncaught exception. |
 | **`run` as a one-shot command with exit codes** next to `daemon` | Lets cron / Windows Task Scheduler own scheduling, retries and alerting. |
 | **Two databases, one code path:** SQL Server for production, embedded **H2** for the desktop, the demo and tests | H2 runs in MSSQLServer mode, so inserts, deletes and selects are shared; only the DDL and two upserts differ (`SqlDialect`). The embedded store is a single file and needs no server. |
-| **Local web UI** instead of Swing/JavaFX or Electron | Modern look with no extra runtime: the JDK's HTTP server and plain HTML/JS. The browser is opened with the OS's own opener, so the packaged runtime does not need `java.desktop`. |
+| **Local web UI in a native window** (SWT) instead of Swing/JavaFX or Electron | One UI for the window and the browser: the JDK's HTTP server and plain HTML/JS. The window uses the web engine the system already has (WebKit or WebView2), so it adds less than 3 MB to the download, and the packaged runtime does not need `java.desktop`. |
 | No connection pool, no logging framework, no Mockito | One writer and a few connections per day do not need a pool; `System.Logger` + JUL is enough; hand-written fakes test more than mocks. The only runtime dependencies are Jackson and the SQL Server driver. |
 
 ## Benchmark
@@ -199,10 +206,10 @@ brings its own:
   transaction boundaries, which covers the SQL Server-specific statements without a server.
   `docker compose up` runs the same code against a real SQL Server.
 
-The suite has 215 tests and runs in under a minute. The web UI is also checked in a real browser
+The suite has 298 tests and runs in under a minute. The web UI is also checked in a real browser
 (Playwright, Chromium) during development: sign-in, a full collection, the chart, settings
 validation, the Data tab end to end (rules, change filter, drag-to-exclude, CSV download, saved
-selections) and the mobile layout, with no console errors. Examples of what it pins down:
+selections) and the mobile layout, with no console errors. Examples of what the suite pins down:
 
 - a `401` is sent once, not three times; a `503` is retried with growing backoff;
 - ten days of downtime leave no gap;
@@ -211,6 +218,7 @@ selections) and the mobile layout, with no console errors. Examples of what it p
 - the chart of a filtered dataset has exactly as many rows as its CSV export;
 - the change filter never drops a monitor's first or last row;
 - the UI API refuses foreign `Host` headers, cross-site writes, missing sessions and path traversal;
+- closing the window ends the app at once, even while a collection waits for the network;
 - in-flight requests never exceed the configured limit, and retry jitter is safe to share between them;
 - the scheduler stays at 09:00 local time across DST and survives an `Error` thrown by a run.
 
@@ -252,7 +260,7 @@ docker compose up --build
 | `demo` | Backfill + incremental run against the fake API (`--days`, `--monitors`, `--snapshot-dir`). |
 | `benchmark` | Compare concurrency levels (`--monitors`, `--days`, `--latency-ms`, `--concurrency 1,4,8`). |
 | `fake-api` | Serve the fake API on `--port` (default 8080), e.g. to try `run --in-memory` by hand. |
-| `ui` | Desktop app in the browser (`--data-dir`, `--port`, `--no-browser`). |
+| `ui` | The app in its own window, or in the browser when started from the jar (`--data-dir`, `--port`; `--no-browser` only starts the server). |
 
 ### Configuration
 
@@ -281,7 +289,8 @@ Invalid configuration is reported all at once, with every problem listed.
 
 ```
 src/main/java/io/github/efecaginyildirim/collector/
-├── app/          CLI, logging
+├── app/          CLI, DesktopApp (life cycle), logging
+├── window/       AppWindow, SwtWindow, WindowText
 ├── ui/           UiServer, CollectorService, SettingsStore, PresetStore, ProgressTracker, SingleInstance
 ├── dataset/      DatasetSpec, DatasetPipeline, ExcludeRule, ChangeFilter, Sampling, CsvWriter
 ├── collect/      CollectionJob, RunListener, DailyScheduler, WindowPlanner, RunReport
