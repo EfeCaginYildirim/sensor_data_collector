@@ -108,6 +108,8 @@ case "$os" in
     ditto -c -k --sequesterRsrc --keepParent "$app" "$out/$base.zip"
     ;;
   windows)
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$here/utf8-manifest.ps1")" \
+      "$(cygpath -w "$work/image/$name/$name.exe")"
     powershell -NoProfile -Command \
       "Compress-Archive -Path '$(cygpath -w "$work/image/$name")' -DestinationPath '$(cygpath -w "$out")\\$base.zip' -Force"
     ;;

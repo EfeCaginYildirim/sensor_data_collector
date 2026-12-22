@@ -3,7 +3,7 @@
 # in it, a second one has to bring that window back, and closing the window has to end the app. In
 # between, the app is driven over HTTP: collect the demo data, query a filtered dataset. The app gets
 # an empty data folder of its own (SDC_DATA_DIR), so running this on your own computer leaves your
-# settings and data alone.
+# settings and data alone. Its name has letters that not every system language knows.
 #
 # On Linux, the test uses the window with xdotool, wmctrl and scrot. Without a screen (no DISPLAY), it
 # expects the app to do without the window.
@@ -21,7 +21,9 @@ expected=$2
 screenshot=${3:-}
 name=SensorDataCollector
 title="Sensor Data Collector"
-data=$(mktemp -d)
+temp=$(mktemp -d)
+data="$temp/Ωmega é"
+mkdir "$data"
 window=true
 
 # launch            starts the app and returns when it has ended
@@ -243,4 +245,4 @@ fi
 wait_for 30 ended "$first" || fail "the app is still running after its window was closed"
 [ ! -e "$data/instance.url" ] || fail "the app did not end cleanly"
 echo "closed: the app has ended"
-rm -rf "$data" 2>/dev/null || true # Windows may still hold the web view's cache
+rm -rf "$temp" 2>/dev/null || true # Windows may still hold the web view's cache
