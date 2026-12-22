@@ -9,7 +9,7 @@ updates:
       interval: monthly
     groups:
       build: # what only builds and tests the app comes in one pull request
-        patterns: ['org.apache.maven.plugins:*', 'org.jacoco:*', 'org.junit.jupiter:*']
+        patterns: ['org.apache.maven.plugins:*', 'org.codehaus.mojo:*', 'org.jacoco:*', 'org.junit.jupiter:*', 'com.microsoft.playwright:*']
     ignore:
       # Stay on 2.21, which gets fixes until 2028 at least; most others close as soon as the next one is out.
       - dependency-name: 'com.fasterxml.jackson.core:*'

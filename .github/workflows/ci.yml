@@ -42,3 +42,30 @@ jobs:
         with:
           name: jacoco-report
           path: target/site/jacoco/
+
+  ui:
+    name: UI tests (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, chromium] # the engines of the app's window on macOS and on Windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4 # without the Maven cache, which Playwright would make 230 MB larger for every job
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Test the page in ${{ matrix.browser }}
+        run: mvn -B -ntp -Pui-tests test -Dui.browser=${{ matrix.browser }} -Dui.install=--with-deps
+
+      - name: Upload pictures of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-failures-${{ matrix.browser }}
+          path: target/ui-tests-${{ matrix.browser }}/failures/
+          if-no-files-found: ignore

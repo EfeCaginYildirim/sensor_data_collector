@@ -206,10 +206,11 @@ brings its own:
   transaction boundaries, which covers the SQL Server-specific statements without a server.
   `docker compose up` runs the same code against a real SQL Server.
 
-The suite has 298 tests and runs in under a minute. The web UI is also checked in a real browser
-(Playwright, Chromium) during development: sign-in, a full collection, the chart, settings
-validation, the Data tab end to end (rules, change filter, drag-to-exclude, CSV download, saved
-selections) and the mobile layout, with no console errors. Examples of what the suite pins down:
+The suite has 305 tests and runs in under a minute. Another 27 **UI tests** (`src/ui-test`, with
+Playwright) use the page like a person does, in WebKit and in Chromium, the engines of the app's
+window on macOS and Windows: the first collection, charts, filters, excluding a range by dragging,
+CSV export, saved selections, settings, both languages and narrow windows. They also fail if the page
+logs an error. Examples of what the tests pin down:
 
 - a `401` is sent once, not three times; a `503` is retried with growing backoff;
 - ten days of downtime leave no gap;
@@ -217,6 +218,8 @@ selections) and the mobile layout, with no console errors. Examples of what the 
 - a database error is reported as a failure (the first version reported it as "0 new rows");
 - the chart of a filtered dataset has exactly as many rows as its CSV export;
 - the change filter never drops a monitor's first or last row;
+- the chart belongs to the monitor clicked last, however late the answer for an earlier one arrives;
+- English and French have the same texts with the same placeholders, and no English is left in French;
 - the UI API refuses foreign `Host` headers, cross-site writes, missing sessions and path traversal;
 - closing the window ends the app at once, even while a collection waits for the network;
 - in-flight requests never exceed the configured limit, and retry jitter is safe to share between them;
@@ -226,9 +229,13 @@ The first commit after the original code (`test: characterize …`) adds tests t
 the original implementation, documenting two of the bugs before the rewrite fixed them.
 
 ```bash
-mvn verify              # tests + JaCoCo report in target/site/jacoco
-mvn javadoc:javadoc     # API docs in target/site/apidocs
+mvn verify                                  # tests + JaCoCo report in target/site/jacoco
+mvn -Pui-tests test                         # UI tests in WebKit; the first run downloads about 330 MB
+mvn -Pui-tests test -Dui.browser=chromium   # the same in Chromium
+mvn javadoc:javadoc                         # API docs in target/site/apidocs
 ```
+
+On Linux the engines need some system libraries; `-Dui.install=--with-deps` installs them with `sudo`.
 
 ## Running for real
 

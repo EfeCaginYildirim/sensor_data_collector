@@ -25,9 +25,12 @@ const state = {
   features: [],
   selected: null,
   chart: null,
+  chartToken: 0,
   wasRunning: false,
   settings: null,
   window: false, // whether the page is shown in the app's own window instead of a browser
+  requests: new AbortController(),
+  leaving: false, // quitting or reloading, which cuts open requests off (WebKit reports that as a failure)
 };
 
 // ── HTTP ─────────────────────────────────────────────────────────────────
@@ -41,19 +44,21 @@ class ApiError extends Error {
 }
 
 async function api(path, { method = "GET", body } = {}) {
-  const options = { method, credentials: "same-origin", headers: {} };
+  const options = { method, credentials: "same-origin", headers: {}, signal: state.requests.signal };
   if (method !== "GET") {
     options.headers["Content-Type"] = "application/json";
     options.body = body === undefined ? "{}" : JSON.stringify(body);
   }
   let response;
+  let data;
   try {
     response = await fetch(path, options);
+    data = response.status === 204 ? null : await response.json();
   } catch (e) {
+    if (state.leaving) return new Promise(() => {}); // nobody needs this answer any more
     showNotice(t("notice.notRunning"));
     throw e;
   }
-  const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (response.status === 401) {
     showNotice(t("notice.signedOut"));
   }
@@ -69,7 +74,10 @@ function showNotice(text) {
 
 // ── Navigation ───────────────────────────────────────────────────────────
 
-function show(view) {
+const VIEWS = ["monitors", "collect", "data", "settings"];
+
+function show(name) {
+  const view = VIEWS.includes(name) ? name : "monitors";
   state.view = view;
   $$(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
   $$(".view").forEach((v) => { v.hidden = v.id !== `view-${view}`; });
@@ -230,15 +238,17 @@ function fillFeaturePickers() {
 }
 
 async function loadChart() {
+  const token = ++state.chartToken;
   const m = state.monitors.find((x) => x.monitorId === state.selected);
+  $("#detail").hidden = !m;
   if (!m) return;
   fillFeaturePickers();
   const a = $("#feature-a").value;
   const b = $("#feature-b").value;
   const features = [a, b].filter((f, i, all) => f && all.indexOf(f) === i);
-  $("#detail").hidden = false;
   const width = Math.max(300, $("#chart").getBoundingClientRect().width || 800);
   const series = await api(`/api/monitors/${m.monitorId}/series?features=${features.join(",")}&points=${Math.min(1500, Math.round(width))}`);
+  if (token !== state.chartToken) return; // something else was chosen in the meantime
 
   $("#detail-title").textContent = `${m.machineName || ""} ${m.monitorName || ""}`.trim();
   $("#chart-note").textContent = series.sourceRows > series.times.length
@@ -440,8 +450,10 @@ async function testConnection() {
 async function quit() {
   await api("/api/shutdown", { method: "POST" }).catch(() => {});
   if (state.window) return; // it closes by itself, or asks first while a collection is running
-  document.querySelector("main").innerHTML = '<div class="empty"><p></p></div>';
-  $("main .empty p").textContent = t("quit.done");
+  state.leaving = true;
+  state.requests.abort(); // the open ones and all that the timers would still send
+  $$(".tabs, .language, main").forEach((e) => { e.hidden = true; });
+  $("#stopped").hidden = false;
   $("#status").textContent = t("status.stopped");
 }
 
@@ -457,7 +469,7 @@ const EXPORT_FORMATS = {
 const formatUtc = (date) => t("time.utc", { time: I18N.dateTime(date, true) });
 const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
 
-state.data = { built: false, token: 0, exclusions: [], chart: null, pending: null, refreshTimer: null };
+state.data = { built: false, token: 0, exclusions: [], chart: null, chartToken: 0, pending: null, refreshTimer: null };
 
 function familyName(family) {
   return t(`feature.${family}`);
@@ -626,12 +638,12 @@ async function loadData() {
   $("#preset-form").hidden = empty;
   if (empty) return;
   const box = $("#filter-monitors");
-  const known = new Set($$("input", box).map((i) => Number(i.value)));
-  const fresh = known.size === 0;
-  monitors.filter((m) => !known.has(m.monitorId)).forEach((m) => {
+  const chosen = new Map($$("input", box).map((i) => [Number(i.value), i.checked]));
+  const fresh = !monitors.some((m) => chosen.has(m.monitorId)); // the first visit, or another data source
+  box.replaceChildren(...monitors.map((m) => {
     const name = `${m.machineName || ""} ${m.monitorName || ""}`.trim() || t("monitor.name", { id: m.monitorId });
-    box.appendChild(checkbox("monitor", m.monitorId, `${name} (${m.monitorId})`, fresh));
-  });
+    return checkbox("monitor", m.monitorId, `${name} (${m.monitorId})`, fresh || Boolean(chosen.get(m.monitorId)));
+  }));
   await Promise.all([loadPresets(), refreshData({ force: true })]);
 }
 
@@ -766,6 +778,7 @@ function hatchPattern(ctx) {
 }
 
 async function loadDataChart(spec = currentSpec()) {
+  const token = ++state.data.chartToken;
   const monitorId = Number($("#chart-monitor").value);
   const feature = $("#chart-feature").value;
   cancelExclusion();
@@ -778,6 +791,7 @@ async function loadDataChart(spec = currentSpec()) {
   const series = await api("/api/dataset/series", {
     method: "POST", body: { spec, monitorId, plot: [feature], points: Math.min(1500, Math.round(width)) },
   });
+  if (token !== state.data.chartToken) return; // something else was chosen in the meantime
   const ranges = state.data.exclusions.filter((e) => e.monitorId === monitorId)
     .map((e) => [Date.parse(e.from) / 1000, Date.parse(e.to) / 1000]);
   $("#data-chart-note").textContent = (series.sourceRows === 0 ? t("dataChart.noRows")
@@ -1038,7 +1052,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#test-button").addEventListener("click", testConnection);
   $("#quit-button").addEventListener("click", quit);
   $$('#settings-form [name="ui.mode"]').forEach((r) => r.addEventListener("change", () => applyMode(r.value)));
-  window.addEventListener("hashchange", () => show(location.hash.slice(1) || "monitors"));
+  window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+  window.addEventListener("beforeunload", () => {
+    state.leaving = true;
+    setTimeout(() => { state.leaving = false; }, 1000); // still here: the user stayed after all
+  });
   let resizeTimer;
   window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state.view === "data") loadDataChart(); else loadChart(); }, 200); });
   fillZones();
@@ -1060,8 +1078,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   } finally {
     document.documentElement.removeAttribute("data-i18n-pending");
   }
-  const initial = location.hash.slice(1);
-  show(["monitors", "collect", "data", "settings"].includes(initial) ? initial : "monitors");
+  show(location.hash.slice(1));
 
   setInterval(async () => {
     try {
