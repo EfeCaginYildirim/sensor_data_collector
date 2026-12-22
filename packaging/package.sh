@@ -10,6 +10,7 @@
 # Output: SensorDataCollector-<version>-windows-x64.zip  (folder with SensorDataCollector.exe)
 #         SensorDataCollector-<version>-macos-arm64.zip  (SensorDataCollector.app)
 #         SensorDataCollector-<version>-linux-x64.tar.gz (folder with bin/SensorDataCollector)
+#         SensorDataCollector-<version>-linux-x64.deb    (the same as a package for Debian and Ubuntu)
 set -euo pipefail
 
 jar=$1
@@ -112,6 +113,32 @@ case "$os" in
     ;;
   linux)
     tar -C "$work/image" -czf "$out/$base.tar.gz" "$name"
+    if command -v dpkg-deb > /dev/null; then
+      deb="$work/deb"
+      mkdir -p "$deb/DEBIAN" "$deb/opt" "$deb/usr/bin" "$deb/usr/share/applications" \
+        "$deb/usr/share/icons/hicolor/scalable/apps" "$deb/usr/share/doc/sensor-data-collector"
+      cp -R "$work/image/$name" "$deb/opt/"
+      ln -s "/opt/$name/bin/$name" "$deb/usr/bin/sensor-data-collector"
+      cp "$here/sensor-data-collector.desktop" "$deb/usr/share/applications/"
+      cp "$here/icon.svg" "$deb/usr/share/icons/hicolor/scalable/apps/sensor-data-collector.svg"
+      cat "$here/../LICENSE" "$here/../THIRD_PARTY_NOTICES.md" > "$deb/usr/share/doc/sensor-data-collector/copyright"
+      # libc6: SWT's libraries are built for this version; the next two draw the window
+      cat > "$deb/DEBIAN/control" <<END
+Package: sensor-data-collector
+Version: $app_version
+Architecture: $(dpkg --print-architecture)
+Maintainer: Efe Cagin Yildirim <EfeCaginYildirim@users.noreply.github.com>
+Homepage: https://github.com/EfeCaginYildirim/sensor_data_collector
+Section: science
+Priority: optional
+Installed-Size: $(du -sk "$deb" | cut -f 1)
+Depends: libc6 (>= 2.34), libgtk-3-0, libwebkit2gtk-4.1-0, xdg-utils
+Description: collects condition-monitoring data and exports it as CSV
+ A desktop app that collects the measurements of condition monitors from a vendor's API into a local
+ database, shows their trends and exports filtered datasets. It starts with demo data.
+END
+      dpkg-deb --root-owner-group -Zxz --build "$deb" "$out/$base.deb"
+    fi
     ;;
 esac
 
