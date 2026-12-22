@@ -19,6 +19,10 @@
     <mssql-jdbc.version>12.8.1.jre11</mssql-jdbc.version>
     <h2.version>2.3.232</h2.version>
     <junit.version>5.10.3</junit.version>
+
+    <!-- SWT has one library per system; the profiles below pick this computer's. -->
+    <swt.version>3.136.0</swt.version>
+    <swt.artifact>org.eclipse.swt.gtk.linux.x86_64</swt.artifact>
   </properties>
 
   <dependencies>
@@ -41,6 +45,17 @@
       <version>${h2.version}</version>
       <scope>runtime</scope>
     </dependency>
+    <!-- The window of the desktop packages. It stays out of the jar, which runs on every system;
+         packaging/package.sh adds the library for the system it builds on. -->
+    <dependency>
+      <groupId>org.eclipse.platform</groupId>
+      <artifactId>${swt.artifact}</artifactId>
+      <version>${swt.version}</version>
+      <scope>provided</scope>
+      <exclusions>
+        <exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+      </exclusions>
+    </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>
@@ -61,6 +76,13 @@
           <include>THIRD_PARTY_NOTICES.md</include>
         </includes>
         <targetPath>META-INF/sensor-data-collector</targetPath>
+      </resource>
+      <resource>
+        <directory>packaging</directory>
+        <includes>
+          <include>icon.ico</include>
+        </includes>
+        <targetPath>io/github/efecaginyildirim/collector/window</targetPath>
       </resource>
     </resources>
     <plugins>
@@ -162,4 +184,22 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <profile>
+      <id>swt-macos-arm64</id>
+      <activation><os><family>mac</family><arch>aarch64</arch></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.cocoa.macosx.aarch64</swt.artifact></properties>
+    </profile>
+    <profile>
+      <id>swt-macos-x64</id>
+      <activation><os><family>mac</family><arch>x86_64</arch></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.cocoa.macosx.x86_64</swt.artifact></properties>
+    </profile>
+    <profile>
+      <id>swt-windows</id>
+      <activation><os><family>windows</family></os></activation>
+      <properties><swt.artifact>org.eclipse.swt.win32.win32.x86_64</swt.artifact></properties>
+    </profile>
+  </profiles>
 </project>

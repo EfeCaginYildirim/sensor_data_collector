@@ -37,7 +37,6 @@ class DesktopAppTest {
     @TempDir
     Path dir;
     final FakeWindow window = new FakeWindow();
-    final CompletableFuture<WindowToolkit.Host> host = new CompletableFuture<>();
     final CompletableFuture<URI> browser = new CompletableFuture<>();
     final ByteArrayOutputStream console = new ByteArrayOutputStream();
     final List<CompletableFuture<Integer>> apps = new ArrayList<>();
@@ -72,7 +71,7 @@ class DesktopAppTest {
         CompletableFuture<Integer> app = launchInWindow();
         URI page = window.awaitPage();
 
-        host.get().closing(); // macOS ends the process right after this when the app is quit from the Dock
+        window.host.get().closing(); // macOS ends the process right after this when the app is quit from the Dock
 
         assertThrows(IOException.class, () -> get(page));
         assertFalse(Files.exists(dir.resolve("instance.url")));
@@ -96,16 +95,16 @@ class DesktopAppTest {
     @Test
     void theWindowKnowsTheLanguageAndWhetherACollectionRuns() throws Exception {
         launchInWindow();
-        assertEquals("en", host.get().language(), "known before the server is up");
+        assertEquals("en", window.host.get().language(), "known before the server is up");
         URI page = window.awaitPage();
-        assertFalse(host.get().collecting());
+        assertFalse(window.host.get().collecting());
 
         send(page, "PUT", "/api/language", "{\"language\":\"fr\"}");
-        assertEquals("fr", host.get().language());
+        assertEquals("fr", window.host.get().language());
 
         send(page, "PUT", "/api/settings", "{\"demo.monitors\":\"100\",\"demo.history-days\":\"3650\"}");
         assertEquals(202, post(page, "/api/runs", "{}").statusCode());
-        assertTrue(host.get().collecting());
+        assertTrue(window.host.get().collecting());
     }
 
     @Test
@@ -164,7 +163,7 @@ class DesktopAppTest {
             Files.writeString(dir.resolve("settings.properties"), "ui.language=fr");
             Duration patience = Duration.ofMillis(300);
 
-            CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), Optional.of(h -> window), uri -> true, patience));
+            CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), Optional.of(window), uri -> true, patience));
             assertEquals(1, app.get(20, TimeUnit.SECONDS));
             assertTrue(window.failure.get().contains("ne répond pas"), window.failure.get());
 
@@ -175,7 +174,7 @@ class DesktopAppTest {
 
     @Test
     void stoppingFromOutsideClosesEverythingFirst() throws Exception {
-        DesktopApp desktopApp = app(Optional.of(h -> window));
+        DesktopApp desktopApp = app(Optional.of(window));
         CompletableFuture<Integer> app = launch(desktopApp);
         window.awaitPage();
 
@@ -187,13 +186,29 @@ class DesktopAppTest {
     }
 
     @Test
+    void stoppingDoesNotWaitForADialogThatIsStillOpen() throws Exception {
+        window.dialog = new CountDownLatch(1);
+        DesktopApp desktopApp = app(Optional.of(window));
+        CompletableFuture<Integer> app = launch(desktopApp);
+        window.awaitPage();
+
+        CompletableFuture<Void> stopped = CompletableFuture.runAsync(desktopApp::stop);
+
+        stopped.get(5, TimeUnit.SECONDS);
+        assertFalse(Files.exists(dir.resolve("instance.url")), "the data is safe, so the process may end");
+        assertFalse(app.isDone());
+        window.dialog.countDown();
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
+    }
+
+    @Test
     void stoppingBeforeTheWindowIsOpenIsNotForgotten() throws Exception {
         CountDownLatch opening = new CountDownLatch(1);
         CountDownLatch stopped = new CountDownLatch(1);
         DesktopApp desktopApp = app(Optional.of(h -> {
             opening.countDown();
             awaitQuietly(stopped);
-            return window;
+            return window.open(h);
         }));
         CompletableFuture<Integer> app = launch(desktopApp);
         opening.await();
@@ -281,10 +296,7 @@ class DesktopAppTest {
     }
 
     private CompletableFuture<Integer> launchInWindow() {
-        return launch(app(Optional.of(h -> {
-            host.complete(h);
-            return window;
-        })));
+        return launch(app(Optional.of(window)));
     }
 
     private DesktopApp app(Optional<WindowToolkit> toolkit) {

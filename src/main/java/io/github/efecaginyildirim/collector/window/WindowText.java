@@ -11,7 +11,35 @@ public enum WindowText {
         "Sensor Data Collector n'a pas pu démarrer.\n\n%s\n\nLes détails se trouvent dans les journaux du dossier %s"),
     NOT_RESPONDING(
         "It is already open but does not respond. End the running app, then try again.",
-        "L'application est déjà ouverte mais ne répond pas. Arrêtez-la, puis réessayez.");
+        "L'application est déjà ouverte mais ne répond pas. Arrêtez-la, puis réessayez."),
+    NO_WEB_VIEW(
+        "Sensor Data Collector needs Microsoft Edge WebView2 to show its window, and this computer does not have it. Install it, then start the app again.",
+        "Sensor Data Collector a besoin de Microsoft Edge WebView2 pour afficher sa fenêtre, et cet ordinateur ne l'a pas. Installez-le, puis relancez l'application."),
+    OPEN_DOWNLOAD_PAGE("Open download page", "Ouvrir la page de téléchargement"),
+
+    QUIT_WHILE_COLLECTING(
+        "A collection is still running. If you quit now, the monitors collected so far are kept and the next collection fetches the rest.",
+        "Une collecte est en cours. Si vous quittez maintenant, les capteurs déjà collectés sont conservés et la prochaine collecte récupère le reste."),
+    QUIT("Quit", "Quitter"),
+    KEEP_OPEN("Keep collecting", "Continuer la collecte"),
+
+    SAVE_DATASET("Save dataset", "Enregistrer le jeu de données"),
+    CSV_FILES("CSV files", "Fichiers CSV"),
+
+    /** This and the other commands of the app menu take the app's name as their argument. */
+    ABOUT("About %s", "À propos de %s"),
+    /** Arguments: the app's name and its version. */
+    ABOUT_TEXT(
+        "%s %s\n\nCollects condition-monitoring data and exports it as CSV.",
+        "%s %s\n\nCollecte des données de surveillance vibratoire et les exporte en CSV."),
+    SETTINGS("Settings…", "Paramètres…"),
+    HIDE("Hide %s", "Masquer %s"),
+    HIDE_OTHERS("Hide Others", "Masquer les autres"),
+    SHOW_ALL("Show All", "Tout afficher"),
+    QUIT_APP("Quit %s", "Quitter %s"),
+    WINDOW("Window", "Fenêtre"),
+    MINIMIZE("Minimize", "Placer dans le Dock"),
+    CLOSE("Close", "Fermer");
 
     private final String english;
     private final String french;

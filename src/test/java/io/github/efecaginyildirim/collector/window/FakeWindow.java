@@ -9,15 +9,24 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** A window without a screen: records what the app does with it and answers dialogs as the test says. */
-public final class FakeWindow implements AppWindow {
+public final class FakeWindow implements AppWindow, WindowToolkit {
 
+    public final CompletableFuture<Host> host = new CompletableFuture<>();
     public final CompletableFuture<URI> page = new CompletableFuture<>();
     public final CompletableFuture<String> failure = new CompletableFuture<>();
     public final CompletableFuture<String> suggestedName = new CompletableFuture<>();
     public final AtomicInteger broughtToFront = new AtomicInteger();
     public final AtomicInteger closeRequests = new AtomicInteger();
     public volatile Optional<Path> saveAs = Optional.empty();
+    /** A native dialog that keeps the window's thread busy, even after the window is closed. */
+    public volatile CountDownLatch dialog = new CountDownLatch(0);
     private final CountDownLatch closed = new CountDownLatch(1);
+
+    @Override
+    public AppWindow open(Host app) {
+        host.complete(app);
+        return this;
+    }
 
     /** @return the page the app loads into the window */
     public URI awaitPage() throws Exception {
@@ -33,6 +42,7 @@ public final class FakeWindow implements AppWindow {
     public void runUntilClosed() {
         try {
             closed.await();
+            dialog.await();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -52,17 +62,20 @@ public final class FakeWindow implements AppWindow {
     @Override
     public void requestClose() {
         closeRequests.incrementAndGet();
-        closed.countDown();
+        close();
     }
 
     @Override
     public void close() {
+        if (host.isDone()) {
+            host.join().closing();
+        }
         closed.countDown();
     }
 
     @Override
     public void fail(String message) {
         failure.complete(message);
-        closed.countDown();
+        close();
     }
 }

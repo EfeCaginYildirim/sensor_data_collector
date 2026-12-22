@@ -41,7 +41,8 @@ final class DesktopApp {
     private final Predicate<URI> browser;
     private final Duration patience;
 
-    private final CountDownLatch ended = new CountDownLatch(1);
+    /** Counted down once nothing is open any more, so that the process may end. */
+    private final CountDownLatch dataSafe = new CountDownLatch(1);
     private volatile Runnable ending = () -> { };
     private volatile boolean stopping;
 
@@ -94,16 +95,19 @@ final class DesktopApp {
             window.runUntilClosed();
             return 1;
         } finally {
-            ended.countDown();
+            dataSafe.countDown();
         }
     }
 
-    /** Ends the app from another thread, as Ctrl+C or a log-off does, and waits until its database is closed. */
+    /**
+     * Ends the app from another thread, as Ctrl+C does, and waits until its database is closed. It
+     * does not wait for {@link #run()} to return, which an open dialog can hold up.
+     */
     void stop() {
         stopping = true;
         ending.run();
         try {
-            if (!ended.await(30, TimeUnit.SECONDS)) {
+            if (!dataSafe.await(30, TimeUnit.SECONDS)) {
                 LOG.log(System.Logger.Level.WARNING, "the app did not close in time");
             }
         } catch (InterruptedException e) {
@@ -237,6 +241,11 @@ final class DesktopApp {
         }
 
         @Override
+        public Path webViewFolder() {
+            return dataDirectory.resolve("webview");
+        }
+
+        @Override
         public boolean collecting() {
             CollectorService running = service;
             return running != null && running.status().running();
@@ -262,6 +271,7 @@ final class DesktopApp {
                 }
             } finally {
                 instance.ifPresent(SingleInstance::close);
+                dataSafe.countDown();
             }
         }
     }

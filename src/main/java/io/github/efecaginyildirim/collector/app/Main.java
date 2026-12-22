@@ -25,6 +25,7 @@ import io.github.efecaginyildirim.collector.persistence.MotorDataRepository;
 import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.ui.AppPaths;
 import io.github.efecaginyildirim.collector.ui.Browser;
+import io.github.efecaginyildirim.collector.window.WindowToolkit;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -272,8 +273,9 @@ public final class Main {
             Logging.configure(consoleLevel, Optional.empty());
             out.println("warning: " + e.getMessage());
         }
-        DesktopApp app = new DesktopApp(dataDirectory, o.intOption("port", 0), out, Optional.empty(),
-            o.flag("no-browser") ? link -> false : Browser::open);
+        boolean headless = o.flag("no-browser");
+        DesktopApp app = new DesktopApp(dataDirectory, o.intOption("port", 0), out,
+            headless ? Optional.empty() : WindowToolkit.find(), headless ? link -> false : Browser::open);
         Runtime.getRuntime().addShutdownHook(new Thread(app::stop, "shutdown"));
         return app.run();
     }
