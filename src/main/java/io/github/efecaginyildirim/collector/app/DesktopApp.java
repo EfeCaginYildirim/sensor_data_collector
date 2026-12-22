@@ -22,8 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
 /**
- * The desktop app: the local web UI in the app's own window, or in the browser where there is no
- * window toolkit.
+ * The desktop app: the local web UI in the app's own window, or in the browser where no window can be
+ * opened.
  *
  * <p>There is one instance per data folder. A second launch brings the running one to the front and
  * ends. Closing the window ends the app.
@@ -37,7 +37,7 @@ final class DesktopApp {
     private final Path dataDirectory;
     private final int port;
     private final PrintStream out;
-    private final Optional<WindowToolkit> toolkit;
+    private final WindowToolkit toolkit;
     private final Predicate<URI> browser;
     private final Duration patience;
 
@@ -50,15 +50,15 @@ final class DesktopApp {
      * @param dataDirectory where settings, databases and logs are kept
      * @param port          port of the local UI server, 0 for any free one
      * @param out           where messages for a terminal go
-     * @param toolkit       opens the app's window; empty to use the browser
-     * @param browser       opens a link in the user's browser and tells whether that worked
+     * @param toolkit       opens the app's window
+     * @param browser       opens a link in the user's browser, where there is no window, and tells whether that worked
      */
-    DesktopApp(Path dataDirectory, int port, PrintStream out, Optional<WindowToolkit> toolkit, Predicate<URI> browser) {
+    DesktopApp(Path dataDirectory, int port, PrintStream out, WindowToolkit toolkit, Predicate<URI> browser) {
         this(dataDirectory, port, out, toolkit, browser, HANDOVER_PATIENCE);
     }
 
     /** With a different time to wait for a running instance that does not answer; for tests. */
-    DesktopApp(Path dataDirectory, int port, PrintStream out, Optional<WindowToolkit> toolkit, Predicate<URI> browser,
+    DesktopApp(Path dataDirectory, int port, PrintStream out, WindowToolkit toolkit, Predicate<URI> browser,
                Duration patience) {
         this.dataDirectory = dataDirectory;
         this.port = port;
@@ -83,14 +83,14 @@ final class DesktopApp {
                 return 0;
             }
             try (Backend backend = new Backend(instance)) {
-                return toolkit.isPresent() ? runInWindow(toolkit.get(), backend) : runInBrowser(backend);
+                // the window and the database take about as long to open, so neither waits for the other
+                Thread.ofPlatform().name("prepare").start(backend::prepare);
+                Optional<AppWindow> window = openWindow(backend);
+                return window.isPresent() ? runInWindow(window.get(), backend) : runInBrowser(backend);
             }
         } catch (IOException e) {
-            if (toolkit.isEmpty()) {
-                throw e;
-            }
             Backend nothing = new Backend(Optional.empty());
-            AppWindow window = open(toolkit.get(), nothing);
+            AppWindow window = openWindow(nothing).orElseThrow(() -> e);
             explain(window, nothing, e);
             window.runUntilClosed();
             return 1;
@@ -156,10 +156,7 @@ final class DesktopApp {
 
     // ─── The two ways to show the UI ─────────────────────────────────────────────
 
-    private int runInWindow(WindowToolkit windows, Backend backend) {
-        // the window and the database take about as long to open, so neither waits for the other
-        Thread.ofPlatform().name("prepare").start(backend::prepare);
-        AppWindow window = open(windows, backend);
+    private int runInWindow(AppWindow window, Backend backend) {
         endWith(window::close);
         AtomicBoolean failed = new AtomicBoolean();
         Thread.ofPlatform().name("start").start(() -> {
@@ -174,9 +171,9 @@ final class DesktopApp {
         return failed.get() ? 1 : 0;
     }
 
-    private static AppWindow open(WindowToolkit windows, Backend backend) {
+    private Optional<AppWindow> openWindow(Backend backend) {
         try {
-            return windows.open(backend);
+            return toolkit.open(backend);
         } catch (RuntimeException | Error e) { // a double-clicked app has no console to print this to
             LOG.log(System.Logger.Level.ERROR, "the window could not be opened", e);
             throw e;

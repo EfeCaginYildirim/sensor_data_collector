@@ -87,7 +87,7 @@ final class SwtWindow implements AppWindow {
     }
 
     /** See {@link WindowToolkit#open}. */
-    static AppWindow open(Host host) {
+    static Optional<AppWindow> open(Host host) {
         if (MACOS) { // on Windows this would only separate the window from the app's icon in the taskbar
             Display.setAppName(NAME);
         }
@@ -95,7 +95,7 @@ final class SwtWindow implements AppWindow {
         System.setProperty("org.eclipse.swt.browser.Edge.allowSingleSignOnUsingOSPrimaryAccount", "false");
         System.setProperty("org.eclipse.swt.browser.DisableWebViewUnavailableDialog", "true");
         System.setProperty("org.eclipse.swt.internal.win32.Edge.timeout", "60000"); // SWT's 5 s are short for a first start
-        return new SwtWindow(new Display(), host);
+        return Optional.of(new SwtWindow(new Display(), host));
     }
 
     private Browser createBrowser() {

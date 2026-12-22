@@ -40,9 +40,9 @@ class SwtWindowTest {
 
     @Test
     void onlyAnAppThatBringsItsWindowLibraryHasAWindow() throws Exception {
-        assertTrue(WindowToolkit.find(getClass().getClassLoader()).isPresent());
+        assertNotSame(WindowToolkit.NONE, WindowToolkit.find(getClass().getClassLoader()));
         try (URLClassLoader plainJar = new URLClassLoader(new URL[0], null)) {
-            assertTrue(WindowToolkit.find(plainJar).isEmpty());
+            assertSame(WindowToolkit.NONE, WindowToolkit.find(plainJar));
         }
     }
 }

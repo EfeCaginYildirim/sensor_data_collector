@@ -1,6 +1,7 @@
 package io.github.efecaginyildirim.collector.app;
 
 import io.github.efecaginyildirim.collector.ui.SingleInstance;
+import io.github.efecaginyildirim.collector.window.AppWindow;
 import io.github.efecaginyildirim.collector.window.FakeWindow;
 import io.github.efecaginyildirim.collector.window.WindowToolkit;
 import org.junit.jupiter.api.AfterEach;
@@ -94,13 +95,13 @@ class DesktopAppTest {
     void theDatabaseOpensWhileTheWindowDoes() throws Exception {
         Path database = dir.resolve("data/demo.mv.db");
         CompletableFuture<Boolean> ready = new CompletableFuture<>();
-        launch(app(Optional.of(h -> {
+        launch(app(h -> {
             for (int i = 0; i < 500 && !Files.exists(database); i++) {
                 pause();
             }
             ready.complete(Files.exists(database));
             return window.open(h);
-        })));
+        }));
 
         assertTrue(ready.get(20, TimeUnit.SECONDS), "the start is quicker if neither waits for the other");
         assertEquals(303, get(window.awaitPage()).statusCode());
@@ -108,9 +109,9 @@ class DesktopAppTest {
 
     @Test
     void aWindowThatCannotOpenLeavesTheDataFolderFree() throws Exception {
-        CompletableFuture<Integer> app = launch(app(Optional.of(h -> {
+        CompletableFuture<Integer> app = launch(app(h -> {
             throw new IllegalStateException("no web view");
-        })));
+        }));
 
         ExecutionException e = assertThrows(ExecutionException.class, () -> app.get(20, TimeUnit.SECONDS));
 
@@ -138,9 +139,9 @@ class DesktopAppTest {
         };
         logger.addHandler(handler);
         try {
-            CompletableFuture<Integer> app = launch(app(Optional.of(h -> {
+            CompletableFuture<Integer> app = launch(app(h -> {
                 throw missing;
-            })));
+            }));
             assertSame(missing, assertThrows(ExecutionException.class, () -> app.get(20, TimeUnit.SECONDS)).getCause());
         } finally {
             logger.removeHandler(handler);
@@ -180,7 +181,7 @@ class DesktopAppTest {
         launchInWindow();
         window.awaitPage();
 
-        assertEquals(0, app(Optional.of(h -> fail("no second window"))).run());
+        assertEquals(0, app(h -> fail("no second window")).run());
 
         assertEquals(1, window.broughtToFront.get());
         assertFalse(browser.isDone());
@@ -231,18 +232,18 @@ class DesktopAppTest {
             Files.writeString(dir.resolve("settings.properties"), "ui.language=fr");
             Duration patience = Duration.ofMillis(300);
 
-            CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), Optional.of(window), uri -> true, patience));
+            CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), window, uri -> true, patience));
             assertEquals(1, app.get(20, TimeUnit.SECONDS));
             assertTrue(window.failure.get().contains("ne répond pas"), window.failure.get());
 
-            DesktopApp inBrowser = new DesktopApp(dir, 0, out(), Optional.empty(), uri -> true, patience);
+            DesktopApp inBrowser = new DesktopApp(dir, 0, out(), WindowToolkit.NONE, uri -> true, patience);
             assertTrue(assertThrows(IOException.class, inBrowser::run).getMessage().contains("ne répond pas"));
         }
     }
 
     @Test
     void stoppingFromOutsideClosesEverythingFirst() throws Exception {
-        DesktopApp desktopApp = app(Optional.of(window));
+        DesktopApp desktopApp = app(window);
         CompletableFuture<Integer> app = launch(desktopApp);
         window.awaitPage();
 
@@ -256,7 +257,7 @@ class DesktopAppTest {
     @Test
     void stoppingDoesNotWaitForADialogThatIsStillOpen() throws Exception {
         window.dialog = new CountDownLatch(1);
-        DesktopApp desktopApp = app(Optional.of(window));
+        DesktopApp desktopApp = app(window);
         CompletableFuture<Integer> app = launch(desktopApp);
         window.awaitPage();
 
@@ -273,11 +274,11 @@ class DesktopAppTest {
     void stoppingBeforeTheWindowIsOpenIsNotForgotten() throws Exception {
         CountDownLatch opening = new CountDownLatch(1);
         CountDownLatch stopped = new CountDownLatch(1);
-        DesktopApp desktopApp = app(Optional.of(h -> {
+        DesktopApp desktopApp = app(h -> {
             opening.countDown();
             awaitQuietly(stopped);
             return window.open(h);
-        }));
+        });
         CompletableFuture<Integer> app = launch(desktopApp);
         opening.await();
         Thread stopper = Thread.ofPlatform().start(desktopApp::stop);
@@ -291,11 +292,11 @@ class DesktopAppTest {
 
     @Test
     void closingTheWindowDuringTheStartEndsTheAppCleanly() throws Exception {
-        CompletableFuture<Integer> app = launch(app(Optional.of(h -> {
-            window.open(h);
+        CompletableFuture<Integer> app = launch(app(h -> {
+            Optional<AppWindow> opened = window.open(h);
             window.close(); // before the UI is there
-            return window;
-        })));
+            return opened;
+        }));
 
         assertEquals(0, app.get(20, TimeUnit.SECONDS));
 
@@ -312,13 +313,13 @@ class DesktopAppTest {
     // ─── In the browser ──────────────────────────────────────────────────────────
 
     @Test
-    void withoutAWindowToolkitTheUiOpensInTheBrowser() throws Exception {
-        CompletableFuture<Integer> app = launch(app(Optional.empty()));
+    void whereNoWindowCanBeOpenedTheUiOpensInTheBrowser() throws Exception {
+        CompletableFuture<Integer> app = launch(app(WindowToolkit.NONE));
         URI page = browser.get(20, TimeUnit.SECONDS);
         String secret = Files.readAllLines(dir.resolve("instance.url")).get(1);
         assertFalse(page.toString().contains(secret), "the browser only gets a link that works once");
 
-        assertEquals(0, app(Optional.empty()).run(), "a second launch opens the running session again");
+        assertEquals(0, app(WindowToolkit.NONE).run(), "a second launch opens the running session again");
         assertTrue(console().contains("already running"), console());
 
         assertEquals(202, post(page, "/api/shutdown", "{}").statusCode());
@@ -328,7 +329,7 @@ class DesktopAppTest {
     @Test
     void whenNoBrowserOpensTheLinkIsPrinted() throws Exception {
         CountDownLatch asked = new CountDownLatch(1);
-        CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), Optional.empty(), uri -> {
+        CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), WindowToolkit.NONE, uri -> {
             asked.countDown();
             return false;
         }));
@@ -344,11 +345,11 @@ class DesktopAppTest {
 
     @Test
     void aWindowlessInstanceIsReopenedInTheBrowser() throws Exception {
-        launch(app(Optional.empty()));
+        launch(app(WindowToolkit.NONE));
         URI page = browser.get(20, TimeUnit.SECONDS);
         CompletableFuture<URI> reopened = new CompletableFuture<>();
 
-        assertEquals(0, new DesktopApp(dir, 0, out(), Optional.of(h -> fail("the running instance has no window")), reopened::complete).run());
+        assertEquals(0, new DesktopApp(dir, 0, out(), h -> fail("the running instance has no window"), reopened::complete).run());
 
         assertNotEquals(page, reopened.get(), "the first link may have been used already");
         assertEquals(202, post(reopened.get(), "/api/shutdown", "{}").statusCode());
@@ -356,7 +357,7 @@ class DesktopAppTest {
 
     @Test
     void stoppingEndsTheBrowserVersionToo() throws Exception {
-        DesktopApp desktopApp = app(Optional.empty());
+        DesktopApp desktopApp = app(WindowToolkit.NONE);
         CompletableFuture<Integer> app = launch(desktopApp);
         browser.get(20, TimeUnit.SECONDS);
 
@@ -384,10 +385,10 @@ class DesktopAppTest {
     }
 
     private CompletableFuture<Integer> launchInWindow() {
-        return launch(app(Optional.of(window)));
+        return launch(app(window));
     }
 
-    private DesktopApp app(Optional<WindowToolkit> toolkit) {
+    private DesktopApp app(WindowToolkit toolkit) {
         return new DesktopApp(dir, 0, out(), toolkit, uri -> {
             browser.complete(uri);
             return true;

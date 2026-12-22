@@ -7,6 +7,9 @@ import java.util.Optional;
 @FunctionalInterface
 public interface WindowToolkit {
 
+    /** Opens no window: the UI goes to the browser. */
+    WindowToolkit NONE = host -> Optional.empty();
+
     /** The app behind the window. The window calls it on its own thread. */
     interface Host {
 
@@ -30,25 +33,25 @@ public interface WindowToolkit {
      * Opens an empty window; the page follows with {@link AppWindow#show}.
      *
      * @param host the app behind the window
-     * @return the open window, which belongs to the calling thread
+     * @return the open window, which belongs to the calling thread; empty if this system cannot show one
      */
-    AppWindow open(Host host);
+    Optional<AppWindow> open(Host host);
 
     /**
-     * @return the native window of the desktop packages; empty when the app runs from its plain jar,
-     *         which works on every system because it brings no native window library
+     * @return the native window of the desktop packages, or {@link #NONE} when the app runs from its plain
+     *         jar, which works on every system because it brings no native window library
      */
-    static Optional<WindowToolkit> find() {
+    static WindowToolkit find() {
         return find(WindowToolkit.class.getClassLoader());
     }
 
     /** Looks for the library with a given class loader; separated from {@link #find()} for testing. */
-    static Optional<WindowToolkit> find(ClassLoader classes) {
+    static WindowToolkit find(ClassLoader classes) {
         try {
             Class.forName("org.eclipse.swt.widgets.Display", false, classes);
-            return Optional.of(SwtWindow::open);
+            return SwtWindow::open;
         } catch (ClassNotFoundException e) {
-            return Optional.empty();
+            return NONE;
         }
     }
 }
