@@ -532,6 +532,7 @@ public final class UiServer implements AutoCloseable {
         c.found().forEach(found::add);
         ArrayNode missing = n.putArray("missing");
         c.missing().forEach(missing::add);
+        c.problems().forEach(n.putArray("problems")::add);
         return n;
     }
 

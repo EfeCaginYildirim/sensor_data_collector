@@ -89,11 +89,13 @@ public final class CollectorService implements AutoCloseable {
      * Outcome of a connection check.
      *
      * @param ok        whether login and the plant request succeeded and all monitors exist
-     * @param message   human-readable result
+     * @param message   human-readable result, empty if there are problems
      * @param found     configured monitors present in the plant
      * @param missing   configured monitors not present in the plant
+     * @param problems  what is wrong with the settings; the API is only asked if there is nothing
      */
-    public record ConnectionCheck(boolean ok, String message, List<Integer> found, List<Integer> missing) { }
+    public record ConnectionCheck(boolean ok, String message, List<Integer> found, List<Integer> missing,
+                                  List<String> problems) { }
 
     /**
      * General state for the status bar.
@@ -453,6 +455,10 @@ public final class CollectorService implements AutoCloseable {
                 s.put(k, v == null ? "" : v.strip());
             }
         });
+        List<String> problems = SettingsStore.validate(s);
+        if (!problems.isEmpty()) {
+            return new ConnectionCheck(false, "", List.of(), List.of(), problems);
+        }
         try {
             MonitoringApi api;
             CollectionConfig config;
@@ -472,11 +478,9 @@ public final class CollectorService implements AutoCloseable {
             String message = "Connected to plant " + plant.id() + (plant.name() == null ? "" : " (" + plant.name() + ")")
                 + ": " + found.size() + " of " + config.monitorIds().size() + " monitors found"
                 + (missing.isEmpty() ? "" : ", missing " + missing);
-            return new ConnectionCheck(missing.isEmpty(), message, found, missing);
-        } catch (ConfigException e) {
-            return new ConnectionCheck(false, String.join("; ", e.problems()), List.of(), List.of());
+            return new ConnectionCheck(missing.isEmpty(), message, found, missing, List.of());
         } catch (ApiException e) {
-            return new ConnectionCheck(false, e.getMessage(), List.of(), List.of());
+            return new ConnectionCheck(false, e.getMessage(), List.of(), List.of(), List.of());
         }
     }
 
