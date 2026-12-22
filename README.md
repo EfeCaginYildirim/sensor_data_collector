@@ -206,16 +206,19 @@ brings its own:
   transaction boundaries, which covers the SQL Server-specific statements without a server.
   `docker compose up` runs the same code against a real SQL Server.
 
-The suite has 305 tests and runs in under a minute. Another 27 **UI tests** (`src/ui-test`, with
-Playwright) use the page like a person does, in WebKit and in Chromium, the engines of the app's
-window on macOS and Windows: the first collection, charts, filters, excluding a range by dragging,
-CSV export, saved selections, settings, both languages and narrow windows. They also fail if the page
-logs an error. Examples of what the tests pin down:
+The suite has 357 tests and runs in under a minute. It covers 94 % of the lines, leaving out the
+native window: that needs a screen, so `packaging/smoke-test.sh` tries it out in the finished package.
+Another 27 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit
+and in Chromium, the engines of the app's window on macOS and Windows: the first collection, charts,
+filters, excluding a range by dragging, CSV export, saved selections, settings, both languages and
+narrow windows. They also fail if the page logs an error. Examples of what the tests pin down:
 
 - a `401` is sent once, not three times; a `503` is retried with growing backoff;
 - ten days of downtime leave no gap;
 - a failing chunk keeps only the gap-free prefix, and the next run resumes there;
 - a database error is reported as a failure (the first version reported it as "0 new rows");
+- a daemon stopped during a run finishes that run first, tested with a real process and SIGTERM;
+- a misspelled option or configuration key is an error, not a silent default;
 - the chart of a filtered dataset has exactly as many rows as its CSV export;
 - the change filter never drops a monitor's first or last row;
 - the chart belongs to the monitor clicked last, however late the answer for an earlier one arrives;
@@ -229,7 +232,7 @@ The first commit after the original code (`test: characterize …`) adds tests t
 the original implementation, documenting two of the bugs before the rewrite fixed them.
 
 ```bash
-mvn verify                                  # tests + JaCoCo report in target/site/jacoco
+mvn verify                                  # tests, coverage minimum, JaCoCo report in target/site/jacoco
 mvn -Pui-tests test                         # UI tests in WebKit; the first run downloads about 330 MB
 mvn -Pui-tests test -Dui.browser=chromium   # the same in Chromium
 mvn javadoc:javadoc                         # API docs in target/site/apidocs
@@ -263,7 +266,7 @@ docker compose up --build
 | Command | Purpose |
 |---|---|
 | `run` | Collect once and exit. Exit code 0 success, 2 partial, 1 failed, 64 usage error, 78 configuration error. |
-| `daemon` | Collect every day at `schedule.daily-time` in `schedule.zone`; `--run-now` also runs at start. |
+| `daemon` | Collect every day at `schedule.daily-time` in `schedule.zone`; `--run-now` also runs at start. When stopped, it waits up to 30 s for a run in progress. |
 | `demo` | Backfill + incremental run against the fake API (`--days`, `--monitors`, `--snapshot-dir`). |
 | `benchmark` | Compare concurrency levels (`--monitors`, `--days`, `--latency-ms`, `--concurrency 1,4,8`). |
 | `fake-api` | Serve the fake API on `--port` (default 8080), e.g. to try `run --in-memory` by hand. |
@@ -274,7 +277,7 @@ docker compose up --build
 All keys are in [`config/collector.example.properties`](config/collector.example.properties).
 Any key can be overridden by an environment variable: `SDC_` + the key in upper case with `.` and
 `-` replaced by `_` (e.g. `api.max-concurrent-requests` → `SDC_API_MAX_CONCURRENT_REQUESTS`).
-Invalid configuration is reported all at once, with every problem listed.
+Invalid configuration is reported all at once, with every problem listed, including misspelled keys in the file.
 
 | Key | Default | Meaning |
 |---|---|---|

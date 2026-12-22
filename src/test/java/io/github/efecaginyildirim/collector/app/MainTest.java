@@ -6,9 +6,14 @@ import io.github.efecaginyildirim.collector.ui.AppPaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -31,21 +36,56 @@ class MainTest {
     record Result(int exitCode, String output) { }
 
     static Result exec(String... args) {
+        return exec(Map.of(), args);
+    }
+
+    static Result exec(Map<String, String> env, String... args) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
-        int code = Main.execute(args, out, Map.of());
+        int code = Main.execute(args, out, env);
         return new Result(code, bytes.toString(StandardCharsets.UTF_8));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"help", "--help", "-h", "demo --help", ""})
+    void helpIsShownWhenAskedForAndWithoutACommand(String commandLine) {
+        Result r = exec(commandLine.isEmpty() ? new String[0] : commandLine.split(" "));
+
+        assertEquals(0, r.exitCode());
+        assertTrue(r.output().startsWith("Usage: "), r.output());
+    }
+
     @Test
-    void helpAndUsageErrors() {
-        assertEquals(0, exec("help").exitCode());
-        assertTrue(exec().output().contains("Usage:"), "no command shows usage");
-        assertEquals(0, exec("--help").exitCode());
-        assertEquals(Main.EXIT_USAGE, exec("frobnicate").exitCode());
-        assertEquals(Main.EXIT_USAGE, exec("demo", "--days").exitCode());
-        assertEquals(Main.EXIT_USAGE, exec("demo", "--days", "many").exitCode());
-        assertEquals(Main.EXIT_USAGE, exec("run", "extra").exitCode());
+    void theHelpNamesEveryCommandAndOption() {
+        String help = exec("help").output();
+        Main.Options.COMMANDS.forEach((command, options) -> {
+            assertTrue(help.contains("\n  " + command + " "), command);
+            options.forEach(option -> assertTrue(help.contains("\n  --" + option + " "), option));
+        });
+    }
+
+    /** An ignored option would let the command run with a default instead, and report success. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+        "frobnicate                    | unknown command 'frobnicate'",
+        "run extra                     | unexpected argument 'extra'",
+        "demo --day 5                  | unknown option --day for demo",
+        "run --confg other.properties  | unknown option --confg for run",
+        "run --in-memroy               | unknown option --in-memroy for run",
+        "run --days 5                  | unknown option --days for run",
+        "demo --days                   | option --days needs a value",
+        "demo --days many              | --days must be an integer, got 'many'",
+        "demo --days 0                 | --days must be at least 1, got 0",
+        "demo --monitors 1001          | --monitors must be between 1 and 1000",
+        "benchmark --days -5           | --days must be at least 1, got -5",
+        "benchmark --latency-ms -1     | --latency-ms must be at least 0, got -1",
+        "benchmark --concurrency 1,x   | --concurrency must be a list like 1,4,8, got '1,x'",
+        "benchmark --concurrency 0     | --concurrency must be a list like 1,4,8, got '0'"})
+    void aMistakeOnTheCommandLineIsNamedInsteadOfIgnored(String commandLine, String message) {
+        Result r = exec(commandLine.split(" "));
+
+        assertEquals(Main.EXIT_USAGE, r.exitCode(), r.output());
+        assertEquals("error: " + message, r.output().lines().findFirst().orElseThrow());
     }
 
     @Test
@@ -89,6 +129,38 @@ class MainTest {
     }
 
     @Test
+    void runContinuesFromWhatTheDatabaseAlreadyHas(@TempDir Path dir) throws Exception {
+        SyntheticFleet fleet = SyntheticFleet.create(1, List.of(1001, 1002), SyntheticFleet.Options.defaults(1, Instant.now()));
+        try (FakeMonitoringServer server = FakeMonitoringServer.start(fleet, Clock.fixed(Instant.now(), ZoneOffset.UTC), "demo", "demo")) {
+            Path config = writeConfig(dir, server.baseUri().toString());
+            Map<String, String> database = Map.of("SDC_DB_URL", "jdbc:h2:file:" + dir.resolve("collector"));
+
+            Result first = exec(database, "run", "--config", config.toString());
+            Result second = exec(database, "run", "--config", config.toString());
+
+            assertEquals(0, first.exitCode(), first.output());
+            assertEquals(0, second.exitCode(), second.output());
+            assertFalse(first.output().contains("new=0 "), first.output());
+            assertEquals(2, second.output().lines().filter(l -> l.contains("new=0 ")).count(), second.output());
+        }
+    }
+
+    @Test
+    void aDatabaseOrPortThatCannotBeOpenedEndsWithExitCode1(@TempDir Path dir) throws Exception {
+        Path config = writeConfig(dir, "http://127.0.0.1:1/api/v1");
+        Files.writeString(dir.resolve("file"), "not a folder");
+        Result noDatabase = exec(Map.of("SDC_DB_URL", "jdbc:h2:file:" + dir.resolve("file").resolve("collector")), "run", "--config", config.toString());
+        assertEquals(1, noDatabase.exitCode(), noDatabase.output());
+        assertTrue(noDatabase.output().startsWith("error: "), noDatabase.output());
+
+        try (ServerSocket taken = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            Result noPort = exec("fake-api", "--port", String.valueOf(taken.getLocalPort()));
+            assertEquals(1, noPort.exitCode(), noPort.output());
+            assertTrue(noPort.output().startsWith("error: "), noPort.output());
+        }
+    }
+
+    @Test
     void demoRunsBackfillAndIncrementalCollection(@TempDir Path dir) {
         Result r = exec("demo", "--days", "20", "--monitors", "3", "--snapshot-dir", dir.toString());
 
@@ -103,7 +175,7 @@ class MainTest {
 
     @Test
     void benchmarkPrintsOneRowPerConcurrencyLevel() {
-        Result r = exec("benchmark", "--monitors", "2", "--days", "40", "--latency-ms", "5", "--concurrency", "1,4");
+        Result r = exec("benchmark", "--monitors", "2", "--days", "40", "--latency-ms", "5", "--concurrency", "1, 4");
 
         assertEquals(0, r.exitCode(), r.output());
         List<String> rows = r.output().lines().filter(l -> l.matches("^[14]\\s+\\d+\\.\\d+ s.*")).toList();

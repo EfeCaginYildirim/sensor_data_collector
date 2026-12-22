@@ -11,6 +11,8 @@ import io.github.efecaginyildirim.collector.persistence.MotorDataReader;
 import io.github.efecaginyildirim.collector.persistence.SampleExclusion;
 import io.github.efecaginyildirim.collector.time.TimeWindow;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.StringWriter;
 import java.time.Duration;
@@ -80,6 +82,17 @@ class DatasetPipelineTest {
             "every row after sampling is either dropped once or written: " + stats);
         assertEquals(stats.written(), out.size());
         return stats;
+    }
+
+    @ParameterizedTest
+    @CsvSource({">,  false, true,  false", ">=, true,  true,  false", "<,  false, false, true", "<=, true,  false, true"})
+    void aRuleComparesLikeItsSymbolSays(String symbol, boolean atTheLimit, boolean above, boolean below) {
+        ExcludeRule rule = new ExcludeRule(IDLE, Comparison.fromSymbol(symbol), 0.5);
+
+        assertEquals(atTheLimit, rule.excludes(0.5));
+        assertEquals(above, rule.excludes(0.6));
+        assertEquals(below, rule.excludes(0.4));
+        assertFalse(rule.excludes(null), "an unknown value matches no rule");
     }
 
     @Test

@@ -5,6 +5,8 @@ import io.github.efecaginyildirim.collector.ui.SingleInstance.Acquired;
 import io.github.efecaginyildirim.collector.ui.SingleInstance.AlreadyRunning;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -102,6 +104,19 @@ class SettingsAndPathsTest {
         assertTrue(problems.stream().anyMatch(p -> p.startsWith("schedule.zone")), problems::toString);
         assertTrue(problems.stream().anyMatch(p -> p.startsWith("demo.monitors")), problems::toString);
         assertFalse(Files.exists(dir.resolve("s.properties")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "demo.monitors,       many,    demo.monitors must be an integer",
+        "demo.monitors,       101,     demo.monitors must be between 1 and 100",
+        "demo.history-days,   0,       demo.history-days must be between 1 and 3650",
+        "demo.seed,           lucky,   demo.seed must be an integer",
+        "schedule.enabled,    maybe,   schedule.enabled must be true or false",
+        "schedule.daily-time, 25:00,   schedule.daily-time must look like 09:00",
+        "ui.language,         de,      ui.language must be 'en' or 'fr'"})
+    void aProblemSaysWhatTheValueMustLookLike(String key, String value, String problem, @TempDir Path dir) {
+        assertEquals(List.of(problem), new SettingsStore(dir.resolve("s.properties"), PARIS).update(Map.of(key, value)));
     }
 
     @Test

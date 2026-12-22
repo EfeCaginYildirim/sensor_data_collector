@@ -39,6 +39,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -101,14 +102,9 @@ public final class Main {
                 case "benchmark" -> benchmark(options, out);
                 case "fake-api" -> fakeApi(options, out);
                 case "ui" -> ui(options, out, env);
-                case "help" -> {
+                default -> { // help
                     usage(out);
                     yield 0;
-                }
-                default -> {
-                    out.println("error: unknown command '" + options.command() + "'");
-                    usage(out);
-                    yield EXIT_USAGE;
                 }
             };
         } catch (ConfigException e) {
@@ -165,7 +161,7 @@ public final class Main {
     }
 
     private static int demo(Options o, PrintStream out) throws IOException {
-        int days = o.intOption("days", 60);
+        int days = o.intOption("days", 60, 1);
         int monitorCount = o.intOption("monitors", 6);
         long seed = o.intOption("seed", 42);
         Logging.configure(o.flag("verbose") ? Level.INFO : Level.SEVERE, Optional.empty());
@@ -205,9 +201,9 @@ public final class Main {
 
     private static int benchmark(Options o, PrintStream out) throws IOException {
         int monitorCount = o.intOption("monitors", 10);
-        int days = o.intOption("days", 180);
-        int latencyMs = o.intOption("latency-ms", 50);
-        List<Integer> levels = o.value("concurrency").map(Main::parseInts).orElse(List.of(1, 2, 4, 8, 16));
+        int days = o.intOption("days", 180, 1);
+        int latencyMs = o.intOption("latency-ms", 50, 0);
+        List<Integer> levels = o.value("concurrency").map(Main::concurrencyLevels).orElse(List.of(1, 2, 4, 8, 16));
         Logging.configure(Level.SEVERE, Optional.empty());
 
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
@@ -322,12 +318,12 @@ public final class Main {
         return IntStream.rangeClosed(1001, 1000 + count).boxed().toList();
     }
 
-    private static List<Integer> parseInts(String csv) {
-        List<Integer> out = new ArrayList<>();
-        for (String s : csv.split(",")) {
-            out.add(Integer.parseInt(s.strip()));
+    private static List<Integer> concurrencyLevels(String csv) {
+        String levels = csv.replace(" ", "");
+        if (!levels.matches("[1-9]\\d{0,3}(,[1-9]\\d{0,3})*")) {
+            throw new IllegalArgumentException("--concurrency must be a list like 1,4,8, got '" + csv + "'");
         }
-        return out;
+        return Arrays.stream(levels.split(",")).map(Integer::valueOf).toList();
     }
 
     /** Compares the first and last week of key bearing indicators per monitor. */
@@ -392,7 +388,7 @@ public final class Main {
               --snapshot-dir <dir>   demo: also write JSON snapshots
               --latency-ms <n>       benchmark: artificial latency per request (50)
               --concurrency <list>   benchmark: levels to compare (1,2,4,8,16)
-              --port <n>             fake-api: TCP port (8080)
+              --port <n>             fake-api/ui: TCP port (8080 / any free one)
               --host <address>       fake-api: interface to bind (127.0.0.1; use 0.0.0.0 in containers)
               --data-dir <dir>       ui: settings and data folder (default: SDC_DATA_DIR, else the platform's app-data folder)
               --no-browser           ui: print the link instead of opening the browser
@@ -406,30 +402,43 @@ public final class Main {
 
         private static final List<String> FLAGS = List.of("in-memory", "run-now", "verbose", "no-browser");
 
+        /** The commands and their options; all of them also accept {@code --verbose}. */
+        static final Map<String, List<String>> COMMANDS = Map.of(
+            "run", List.of("config", "in-memory"),
+            "daemon", List.of("config", "in-memory", "run-now"),
+            "demo", List.of("days", "monitors", "seed", "snapshot-dir"),
+            "benchmark", List.of("days", "monitors", "latency-ms", "concurrency"),
+            "fake-api", List.of("host", "port", "monitors", "seed"),
+            "ui", List.of("data-dir", "port", "no-browser"),
+            "help", List.of());
+
         static Options parse(String[] args) {
-            String command = null;
+            if (args.length == 0 || List.of(args).contains("--help") || List.of(args).contains("-h")) {
+                return new Options("help", Map.of());
+            }
+            String command = args[0];
+            List<String> known = COMMANDS.get(command);
+            if (known == null) {
+                throw new IllegalArgumentException("unknown command '" + command + "'");
+            }
             Map<String, String> values = new HashMap<>();
-            for (int i = 0; i < args.length; i++) {
-                String a = args[i];
-                if (a.equals("-h") || a.equals("--help")) {
-                    return new Options("help", values);
+            for (int i = 1; i < args.length; i++) {
+                if (!args[i].startsWith("--")) {
+                    throw new IllegalArgumentException("unexpected argument '" + args[i] + "'");
                 }
-                if (a.startsWith("--")) {
-                    String name = a.substring(2);
-                    if (FLAGS.contains(name)) {
-                        values.put(name, "true");
-                    } else if (i + 1 < args.length && !args[i + 1].startsWith("--")) {
-                        values.put(name, args[++i]);
-                    } else {
-                        throw new IllegalArgumentException("option --" + name + " needs a value");
-                    }
-                } else if (command == null) {
-                    command = a;
+                String name = args[i].substring(2);
+                if (!known.contains(name) && !name.equals("verbose")) {
+                    throw new IllegalArgumentException("unknown option --" + name + " for " + command);
+                }
+                if (FLAGS.contains(name)) {
+                    values.put(name, "true");
+                } else if (i + 1 < args.length && !args[i + 1].startsWith("--")) {
+                    values.put(name, args[++i]);
                 } else {
-                    throw new IllegalArgumentException("unexpected argument '" + a + "'");
+                    throw new IllegalArgumentException("option --" + name + " needs a value");
                 }
             }
-            return new Options(command == null ? "help" : command, values);
+            return new Options(command, values);
         }
 
         Optional<String> value(String name) {
@@ -450,6 +459,14 @@ public final class Main {
             } catch (NumberFormatException e) {
                 throw new IllegalArgumentException("--" + name + " must be an integer, got '" + v + "'");
             }
+        }
+
+        int intOption(String name, int defaultValue, int min) {
+            int value = intOption(name, defaultValue);
+            if (value < min) {
+                throw new IllegalArgumentException("--" + name + " must be at least " + min + ", got " + value);
+            }
+            return value;
         }
     }
 }
