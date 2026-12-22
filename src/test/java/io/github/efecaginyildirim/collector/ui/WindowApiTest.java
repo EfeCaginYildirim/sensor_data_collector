@@ -2,6 +2,7 @@ package io.github.efecaginyildirim.collector.ui;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 import io.github.efecaginyildirim.collector.window.FakeWindow;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -70,6 +72,22 @@ class WindowApiTest {
 
         try (UiServer inBrowser = UiServer.start(service, 0, () -> { }, Optional.empty())) {
             assertEquals(RunningInstance.Answer.NO_WINDOW, RunningInstance.showWindow(inBrowser.launchUri()));
+        }
+    }
+
+    @Test
+    void aVersionFromBeforeTheWindowRunsInTheBrowser() throws Exception {
+        HttpServer older = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        older.createContext("/", ex -> {
+            ex.sendResponseHeaders(404, -1); // "no such endpoint"
+            ex.close();
+        });
+        older.start();
+        try {
+            assertEquals(RunningInstance.Answer.NO_WINDOW,
+                RunningInstance.showWindow(URI.create("http://127.0.0.1:" + older.getAddress().getPort() + "/?token=abc")));
+        } finally {
+            older.stop(0);
         }
     }
 

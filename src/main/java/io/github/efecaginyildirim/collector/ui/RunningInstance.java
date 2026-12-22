@@ -14,7 +14,7 @@ public final class RunningInstance {
     public enum Answer {
         /** Its window is in front now. */
         SHOWN,
-        /** It runs in the browser and has no window. */
+        /** It has no window: it runs in the browser, or is a version from before the window. */
         NO_WINDOW,
         /** It does not answer: it is still starting, or already closing. */
         UNREACHABLE
@@ -38,7 +38,7 @@ public final class RunningInstance {
         try (HttpClient http = HttpClient.newHttpClient()) {
             return switch (http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()) {
                 case 200 -> Answer.SHOWN;
-                case 409 -> Answer.NO_WINDOW;
+                case 404, 409 -> Answer.NO_WINDOW;
                 default -> Answer.UNREACHABLE;
             };
         } catch (IOException e) {
