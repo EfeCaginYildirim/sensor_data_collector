@@ -178,6 +178,16 @@ class UiServerTest {
     }
 
     @Test
+    void aRunWithInvalidSettingsIsRefusedWithTheReason() throws Exception {
+        Files.writeString(dir.resolve("settings.properties"), "ui.mode=api\n");
+
+        HttpResponse<String> refused = post("/api/runs", "");
+
+        assertEquals(422, refused.statusCode());
+        assertTrue(json(refused).get("error").asText().contains("api.base-url is required"), refused.body());
+    }
+
+    @Test
     void settingsNeverExposeThePassword() throws Exception {
         JsonNode s = json(get("/api/settings", cookie));
         assertEquals("demo", s.get("ui.mode").asText());
