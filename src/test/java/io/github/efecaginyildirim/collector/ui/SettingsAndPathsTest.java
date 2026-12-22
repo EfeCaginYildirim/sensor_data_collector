@@ -246,12 +246,25 @@ class SettingsAndPathsTest {
         acquired.instance().publish(url);
         AlreadyRunning running = assertInstanceOf(AlreadyRunning.class, SingleInstance.acquire(dir));
         assertEquals(url, running.address().orElseThrow());
-        assertEquals(url.toString(), Files.readString(dir.resolve("instance.url"), StandardCharsets.UTF_8));
 
         acquired.instance().close();
         assertFalse(Files.exists(dir.resolve("instance.url")));
         Acquired again = assertInstanceOf(Acquired.class, SingleInstance.acquire(dir), "the lock is released on close");
         again.instance().close();
+    }
+
+    @Test
+    void olderVersionsPublishALinkAndMustNotFindOne(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("instance.url");
+        URI link = URI.create("http://127.0.0.1:51234/?token=abc");
+        try (SingleInstance first = assertInstanceOf(Acquired.class, SingleInstance.acquire(dir)).instance()) {
+            Files.writeString(file, link.toString()); // as version 2.0.2 does
+            assertEquals(link, assertInstanceOf(AlreadyRunning.class, SingleInstance.acquire(dir)).address().orElseThrow());
+
+            first.publish(link);
+            assertThrows(IllegalArgumentException.class, () -> URI.create(Files.readString(file).strip()),
+                "version 2.0.2 would open it in the browser, with the secret of the session");
+        }
     }
 
     static Map<String, String> apiSettings(String password) {

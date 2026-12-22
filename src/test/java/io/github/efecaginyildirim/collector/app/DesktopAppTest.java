@@ -315,7 +315,8 @@ class DesktopAppTest {
     void withoutAWindowToolkitTheUiOpensInTheBrowser() throws Exception {
         CompletableFuture<Integer> app = launch(app(Optional.empty()));
         URI page = browser.get(20, TimeUnit.SECONDS);
-        assertNotEquals(Files.readString(dir.resolve("instance.url")), page.toString(), "the browser only gets a link that works once");
+        String secret = Files.readAllLines(dir.resolve("instance.url")).get(1);
+        assertFalse(page.toString().contains(secret), "the browser only gets a link that works once");
 
         assertEquals(0, app(Optional.empty()).run(), "a second launch opens the running session again");
         assertTrue(console().contains("already running"), console());

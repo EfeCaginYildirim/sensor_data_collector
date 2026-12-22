@@ -84,13 +84,15 @@ public final class SingleInstance implements AutoCloseable {
     public void publish(URI address) throws IOException {
         Path temp = Files.createTempFile(urlFile.getParent(), ".instance-", ".tmp");
         SettingsStore.restrictToOwner(temp);
-        Files.writeString(temp, address.toString(), StandardCharsets.UTF_8);
+        // the secret gets a line of its own: version 2.0.2 would open a link in the browser
+        Files.writeString(temp, address.toString().replace("?token=", "\n"), StandardCharsets.UTF_8);
         Files.move(temp, urlFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
 
     private static Optional<URI> readUrl(Path urlFile) {
         try {
-            return Files.exists(urlFile) ? Optional.of(URI.create(Files.readString(urlFile, StandardCharsets.UTF_8).strip()))
+            return Files.exists(urlFile)
+                ? Optional.of(URI.create(Files.readString(urlFile, StandardCharsets.UTF_8).strip().replace("\n", "?token=")))
                 : Optional.empty();
         } catch (IOException | IllegalArgumentException e) {
             return Optional.empty();
