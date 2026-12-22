@@ -72,6 +72,7 @@ jobs:
         run: packaging/package.sh app.jar "${{ needs.jar.outputs.version }}" dist
 
       - name: Open the package as a double-click would, collect, query, save, close the window
+        timeout-minutes: 10 # a dialog nobody answers would wait for hours
         run: |
           mkdir unpacked
           if [ "$RUNNER_OS" = macOS ]; then

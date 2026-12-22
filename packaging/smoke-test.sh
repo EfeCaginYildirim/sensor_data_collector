@@ -5,10 +5,10 @@
 # an empty data folder of its own (SDC_DATA_DIR), so running this on your own computer leaves your
 # settings and data alone.
 #
-# On the build server (CI=true) it also presses keys and buttons: to use a menu shortcut, to work in
-# another program, to save a file through the system's dialog and to close the window with the mouse.
-# Elsewhere it does not: the keys would go to whatever window you are using, and macOS asks for a
-# permission first.
+# On the build server (CI=true) it also presses keys and buttons: to use the menu shortcuts, to save a
+# file through the system's dialog, to close the window with the mouse and to answer the question that
+# comes up while a collection is running. Elsewhere it does not: the keys would go to whatever window
+# you are using, and macOS asks for a permission first.
 #
 # Usage: packaging/smoke-test.sh <unpacked-app-dir> <expected-version> [<screenshot.png>]
 set -euo pipefail
@@ -22,10 +22,15 @@ data=$(mktemp -d)
 window=true
 
 # launch            starts the app and returns when it has ended
-# window_on_screen  true if the app's window is open
-# window_in_front   true if it is also the one the user sees
+# window_on_screen  true if the app's window is open and not minimized
 # stop_app          ends the app after a failure
-# hide_window, close_window, press_enter, take_screenshot <file>
+# hide_window, close_window, take_screenshot <file>
+#
+# On the build server only:
+# dialog_open       true if the app shows a dialog
+# press_enter, press_escape
+# press_quit        answers "Quit" when the app asks whether to quit
+# try_to_close      closes the window with the keyboard, which an open dialog must prevent
 case "$(uname -s)" in
   Darwin)
     # Launch Services, as Finder does; -n starts this copy even if you have the app open yourself
@@ -42,7 +47,6 @@ case "$(uname -s)" in
         app.activationPolicy == 0 && ObjC.deepUnwrap(ObjC.castRefToObject(windows)).some((w) =>
           w.kCGWindowOwnerPID == app.processIdentifier && w.kCGWindowLayer == 0)")" = true ]
     }
-    window_in_front() { window_on_screen; }
     hide_window() {
       if [ "${CI:-}" = true ]; then # "Minimize" in the Window menu
         osascript -e 'tell application "System Events" to keystroke "m" using command down'
@@ -58,7 +62,17 @@ case "$(uname -s)" in
         app 'app.terminate' > /dev/null
       fi
     }
+    dialog_open() {
+      [ "$(osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid)) \
+        to (exists sheet 1 of window 1) or (exists (first window whose subrole is \"AXDialog\"))")" = true ]
+    }
     press_enter() { osascript -e 'tell application "System Events" to key code 36'; }
+    press_escape() { osascript -e 'tell application "System Events" to key code 53'; }
+    press_quit() {
+      osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid)) \
+        to click button \"Quit\" of (first window whose subrole is \"AXDialog\")" > /dev/null
+    }
+    try_to_close() { osascript -e 'tell application "System Events" to keystroke "w" using command down'; }
     take_screenshot() { screencapture -x "$1"; }
     ;;
   MINGW*|MSYS*|CYGWIN*)
@@ -67,7 +81,9 @@ case "$(uname -s)" in
     app() {
       powershell -NoProfile -Command "\$ErrorActionPreference = 'Stop'
         Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
-        Add-Type -Namespace Win -Name Api -MemberDefinition '[DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();'
+        Add-Type -Namespace Win -Name Api -MemberDefinition '
+          [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();
+          [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);'
         \$app = Get-Process -Id (Get-NetTCPConnection -State Listen -LocalPort $port).OwningProcess
         \$window = [Windows.Automation.AutomationElement]::FromHandle(\$app.MainWindowHandle).GetCurrentPattern(
           [Windows.Automation.WindowPattern]::Pattern)
@@ -77,16 +93,17 @@ case "$(uname -s)" in
     window_on_screen() {
       [ "$(app '"$($app.MainWindowTitle), $($window.Current.WindowVisualState)"')" = "$title, Normal" ]
     }
-    window_in_front() { [ "$(app '[Win.Api]::GetForegroundWindow() -eq $app.MainWindowHandle')" = True ]; }
-    hide_window() {
-      if [ "${CI:-}" = true ]; then # Windows is strict about programs that come to the front while you type in another
-        app 'Start-Process notepad; Start-Sleep 3; [Windows.Forms.SendKeys]::SendWait("x")'
-      else
-        app '$window.SetWindowVisualState("Minimized")'
-      fi
-    }
+    hide_window() { app '$window.SetWindowVisualState("Minimized")'; }
     close_window() { app '$window.Close()'; }
+    dialog_open() {
+      [ "$(app '[uint32]$owner = 0; $front = [Win.Api]::GetForegroundWindow()
+        [void][Win.Api]::GetWindowThreadProcessId($front, [ref]$owner)
+        $owner -eq $app.Id -and $front -ne $app.MainWindowHandle')" = True ]
+    }
     press_enter() { app '[Windows.Forms.SendKeys]::SendWait("{ENTER}")'; }
+    press_escape() { app '[Windows.Forms.SendKeys]::SendWait("{ESC}")'; }
+    press_quit() { press_enter; }
+    try_to_close() { :; } # the keys go to the dialog here
     take_screenshot() {
       app "\$area = [Windows.Forms.SystemInformation]::VirtualScreen
         \$image = New-Object Drawing.Bitmap \$area.Width, \$area.Height
@@ -153,15 +170,15 @@ case "$status" in *"\"window\":$window"*) ;; *) fail "expected \"window\":$windo
 # a second start must bring back the window that is open and then end
 if [ "$window" = true ]; then
   hide_window
-  in_background() { ! window_in_front; }
-  wait_for 5 in_background || fail "the window did not go to the background"
+  hidden() { ! window_on_screen; }
+  wait_for 5 hidden || fail "the window could not be minimized"
 fi
 launch > /dev/null 2>&1 &
 wait_for 30 ended $! || fail "a second start did not end by itself"
 [ "$(cat "$data/instance.url")" = "$url" ] || fail "a second start replaced the running instance"
 api "${base}api/status" > /dev/null || fail "the first instance stopped answering"
 if [ "$window" = true ]; then
-  wait_for 10 window_in_front || fail "a second start did not bring the window back"
+  wait_for 10 window_on_screen || fail "a second start did not bring the window back"
   echo "second start: window is back"
 fi
 
@@ -183,15 +200,32 @@ if [ "$window" = true ] && [ "${CI:-}" = true ]; then
   api -X POST -d "{\"spec\":$spec,\"format\":{\"separator\":\"comma\",\"decimal\":\".\"}}" "${base}api/dataset/save" \
     > "$data/saved.json" &
   save=$!
-  answered() { sleep 1; ended "$save" || { press_enter; return 1; }; }
+  wait_for 15 dialog_open || fail "there is no save dialog"
+  try_to_close
+  answered() { press_enter; sleep 1; ended "$save"; }
   wait_for 15 answered || fail "the save dialog did not close"
   case "$(cat "$data/saved.json")" in
     *'"saved":true'*) echo "save dialog: $(cat "$data/saved.json")" ;;
     *) fail "save dialog: $(cat "$data/saved.json")" ;;
   esac
-fi
 
-close_window || fail "the window could not be closed"
+  api -X PUT -d '{"demo.monitors":"100","demo.history-days":"3650"}' "${base}api/settings" > /dev/null || fail "settings"
+  api -X POST -d '{}' "${base}api/runs" > /dev/null || fail "start a long collection"
+  close_window
+  wait_for 10 dialog_open || fail "closing the window during a collection did not ask first"
+  press_escape
+  in_window() { ! dialog_open; }
+  wait_for 5 in_window || fail "the question did not go away"
+  case "$(api "${base}api/progress")" in
+    *'"running":true'*) echo "closing during a collection: asked first, and went on" ;;
+    *) fail "the collection did not go on" ;;
+  esac
+  close_window
+  wait_for 10 dialog_open || fail "closing the window again did not ask"
+  press_quit
+else
+  close_window || fail "the window could not be closed"
+fi
 wait_for 30 ended "$first" || fail "the app is still running after its window was closed"
 [ ! -e "$data/instance.url" ] || fail "the app did not end cleanly"
 echo "closed: the app has ended"
