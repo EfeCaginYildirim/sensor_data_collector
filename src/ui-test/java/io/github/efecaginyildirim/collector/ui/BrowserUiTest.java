@@ -56,4 +56,12 @@ class BrowserUiTest extends AbstractUiTest {
         assertThat(page.getByRole(AriaRole.ALERT)).hasText("This window is not signed in. Close it and start the app again; it opens a signed-in window.");
         expectFailedRequests();
     }
+
+    @Test
+    void anUnknownAddressShowsTheMonitors() {
+        open("Settings");
+        page.navigate(server.baseUri() + "#nowhere");
+        assertThat(page.getByRole(AriaRole.TABPANEL)).hasCount(1);
+        assertThat(tab("Monitors")).hasAttribute("aria-selected", "true");
+    }
 }

@@ -73,7 +73,10 @@ function showNotice(text) {
 
 // ── Navigation ───────────────────────────────────────────────────────────
 
-function show(view) {
+const VIEWS = ["monitors", "collect", "data", "settings"];
+
+function show(name) {
+  const view = VIEWS.includes(name) ? name : "monitors";
   state.view = view;
   $$(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
   $$(".view").forEach((v) => { v.hidden = v.id !== `view-${view}`; });
@@ -1050,7 +1053,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#test-button").addEventListener("click", testConnection);
   $("#quit-button").addEventListener("click", quit);
   $$('#settings-form [name="ui.mode"]').forEach((r) => r.addEventListener("change", () => applyMode(r.value)));
-  window.addEventListener("hashchange", () => show(location.hash.slice(1) || "monitors"));
+  window.addEventListener("hashchange", () => show(location.hash.slice(1)));
   window.addEventListener("beforeunload", () => {
     state.leaving = true;
     setTimeout(() => { state.leaving = false; }, 1000); // still here: the user stayed after all
@@ -1076,8 +1079,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   } finally {
     document.documentElement.removeAttribute("data-i18n-pending");
   }
-  const initial = location.hash.slice(1);
-  show(["monitors", "collect", "data", "settings"].includes(initial) ? initial : "monitors");
+  show(location.hash.slice(1));
 
   const followRuns = async () => {
     try {
