@@ -49,7 +49,7 @@ button, input, select { font: inherit; color: inherit; }
 .bar {
   display: flex;
   align-items: center;
-  gap: 2rem;
+  gap: 0 2rem;
   padding: 0 1.5rem;
   background: var(--ink);
   color: var(--panel);
@@ -73,9 +73,9 @@ button, input, select { font: inherit; color: inherit; }
 .tabs button[aria-selected="true"] { color: #fff; border-bottom-color: #7fc6da; }
 .tabs button:hover { color: #fff; }
 
-.status { margin: 0 0 0 auto; font-size: var(--step--1); color: #b7c4c8; }
-
-.language { display: flex; align-items: center; gap: 0.4rem; font-size: var(--step--1); color: #b7c4c8; }
+.status, .language { padding: 0.6rem 0; font-size: var(--step--1); color: #b7c4c8; } /* a second row in a narrow window */
+.status { margin: 0 0 0 auto; }
+.language { display: flex; align-items: center; gap: 0.4rem; }
 .language select { height: auto; padding: 0.2rem 0.35rem; color: var(--ink); }
 
 /* hide the English text until the saved language has been applied */
@@ -334,7 +334,7 @@ button.link:hover { color: #0b5770; }
   .monitor { grid-template-columns: 1fr 3.5rem; }
   .monitor .strip-cell, .monitor .collected { grid-column: 1 / -1; text-align: left; }
   fieldset { grid-template-columns: 1fr; }
-  .status { margin-left: 0; width: 100%; padding-bottom: 0.5rem; }
+  .status { margin-left: 0; flex: 1 1 14rem; }
 }
 
 @media (max-width: 960px) {
