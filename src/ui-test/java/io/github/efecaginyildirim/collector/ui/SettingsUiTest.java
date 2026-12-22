@@ -1,5 +1,6 @@
 package io.github.efecaginyildirim.collector.ui;
 
+import com.microsoft.playwright.Locator;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +37,33 @@ class SettingsUiTest extends AbstractUiTest {
             assertThat(field("Password")).hasAttribute("placeholder", "Saved. Leave empty to keep it");
             button("Test connection").click();
             assertThat(page.locator("#settings-result")).hasText("Connected to plant 1 (Demo Plant): 2 of 2 monitors found");
+        }
+    }
+
+    @Test
+    void nothingOfTheDemoIsLeftAfterSwitchingToTheVendor() throws Exception {
+        collect();
+        open("Monitors");
+        assertThat(page.locator("#detail")).isVisible();
+        tab("Data").click();
+        assertThat(page.locator("#filter-monitors label")).hasCount(6);
+        try (FakeMonitoringServer vendor = vendor(11, 12)) {
+            tab("Settings").click();
+            fillIn(vendor);
+            button("Save settings").click();
+            assertThat(page.locator("#settings-result")).hasText("Settings saved.");
+
+            tab("Monitors").click();
+            assertThat(page.getByText("No data yet. Collect once to fetch the history")).isVisible();
+            assertThat(page.locator("#detail")).isHidden();
+
+            button("Collect now").click();
+            assertThat(page.locator("#run-headline")).hasText("Last run: Success");
+            tab("Data").click();
+            Locator monitors = page.locator("#filter-monitors label");
+            assertThat(monitors).hasCount(2);
+            assertThat(monitors.first()).containsText("(11)");
+            assertThat(page.locator("#filter-monitors input:checked")).hasCount(2);
         }
     }
 

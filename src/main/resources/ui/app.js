@@ -236,12 +236,12 @@ function fillFeaturePickers() {
 async function loadChart() {
   const token = ++state.chartToken;
   const m = state.monitors.find((x) => x.monitorId === state.selected);
+  $("#detail").hidden = !m;
   if (!m) return;
   fillFeaturePickers();
   const a = $("#feature-a").value;
   const b = $("#feature-b").value;
   const features = [a, b].filter((f, i, all) => f && all.indexOf(f) === i);
-  $("#detail").hidden = false;
   const width = Math.max(300, $("#chart").getBoundingClientRect().width || 800);
   const series = await api(`/api/monitors/${m.monitorId}/series?features=${features.join(",")}&points=${Math.min(1500, Math.round(width))}`);
   if (token !== state.chartToken) return; // something else was chosen in the meantime
@@ -636,12 +636,12 @@ async function loadData() {
   $("#preset-form").hidden = empty;
   if (empty) return;
   const box = $("#filter-monitors");
-  const known = new Set($$("input", box).map((i) => Number(i.value)));
-  const fresh = known.size === 0;
-  monitors.filter((m) => !known.has(m.monitorId)).forEach((m) => {
+  const chosen = new Map($$("input", box).map((i) => [Number(i.value), i.checked]));
+  const fresh = !monitors.some((m) => chosen.has(m.monitorId)); // the first visit, or another data source
+  box.replaceChildren(...monitors.map((m) => {
     const name = `${m.machineName || ""} ${m.monitorName || ""}`.trim() || t("monitor.name", { id: m.monitorId });
-    box.appendChild(checkbox("monitor", m.monitorId, `${name} (${m.monitorId})`, fresh));
-  });
+    return checkbox("monitor", m.monitorId, `${name} (${m.monitorId})`, fresh || Boolean(chosen.get(m.monitorId)));
+  }));
   await Promise.all([loadPresets(), refreshData({ force: true })]);
 }
 
