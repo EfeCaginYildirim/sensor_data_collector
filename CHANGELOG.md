@@ -1,0 +1,60 @@
+# Changelog
+
+What changes for the people who use the app or the collector. Dates and downloads are on the
+[releases page](https://github.com/EfeCaginYildirim/sensor_data_collector/releases).
+
+## 2.1.0
+
+### Added
+
+- The app opens in a window of its own, with an icon in the Dock or the taskbar, and no longer needs
+  a browser. Closing the window ends the app, which asks first while a collection is running.
+  Starting the app again brings its window back. Started from the jar, it still uses the browser.
+- In the window, a CSV export asks where to save the file.
+- The time zone in the settings is a list by region.
+
+### Changed
+
+- Closing the app stops a running collection at once instead of waiting for it. The next collection
+  goes on where this one stopped.
+- A mistake on the command line is an error (exit code 64) instead of being ignored: an unknown
+  option, an option of another command or an impossible value. The command has to come first, as in
+  `run --verbose`.
+- An unknown key in the configuration file is an error (exit code 78) instead of being ignored.
+- `docker-compose.yml` gives a stopped collector 40 seconds to finish its run.
+
+### Fixed
+
+- After two quick clicks, the chart could show the monitor or column that was chosen first.
+- After switching from the demo to the vendor API, the old chart and the demo's monitors stayed on
+  the page.
+- Tabs, tables and the charts' pickers did not fit into a narrow window.
+- In the browser, the page reported a stopped app after "Quit app".
+- A configuration file that starts with a byte order mark, which some Windows editors add, was
+  misread.
+
+### Security
+
+- The updated SQL Server driver no longer accepts the certificate of another server
+  (CVE-2025-59250). Jackson is up to date as well.
+
+## 2.0.2
+
+- The app speaks English and French. The language is chosen in the top bar and also applies to
+  numbers, dates and charts.
+- Console and log output looks the same in every system language.
+
+## 2.0.1
+
+- The project is licensed under MIT. The licences of all included components come with the jar and
+  the desktop packages.
+
+## 2.0.0
+
+First release of the rewrite:
+
+- a desktop app for Windows and macOS (Apple Silicon) that needs no installed Java, with a demo mode;
+- collection without gaps or duplicates: several monitors at once, and the next run goes on where
+  the last one stopped;
+- data in SQL Server or in a single local file, with charts, filters and CSV export;
+- a command line with `run`, `daemon`, `demo`, `benchmark` and `fake-api`.

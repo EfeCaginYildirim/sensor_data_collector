@@ -14,8 +14,8 @@ the vendor, and measurably parallel. Data can go to SQL Server or to a single em
 
 ```bash
 mvn -q package -DskipTests
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar ui     # the app, in your browser
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar demo   # same idea on the console
+java -jar target/sensor-data-collector.jar ui     # the app, in your browser
+java -jar target/sensor-data-collector.jar demo   # same idea on the console
 ```
 
 ## Desktop app
@@ -27,7 +27,7 @@ switch to your vendor API in Settings.
 
 The [releases](https://github.com/EfeCaginYildirim/sensor_data_collector/releases) page has a zip
 per platform. It contains its own trimmed Java runtime, so nothing else needs to be installed
-(about 35 MB to download, 48 MB unpacked).
+(about 35 MB to download, 48 MB unpacked). The [changelog](CHANGELOG.md) says what is new.
 
 - **Windows**: unzip, open the `SensorDataCollector` folder and double-click
   `SensorDataCollector.exe`. The app is not code-signed, so the first start shows *Windows
@@ -52,7 +52,7 @@ The packages are built and tested on GitHub's Windows and macOS runners: each on
 double-click would, its window has to show the UI, a demo collection runs, a dataset is saved
 through the system's dialog, and closing the window has to end the app
 (`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
-`mvn package -DskipTests && packaging/package.sh target/sensor-data-collector-*.jar 2.0.0 dist`.
+`mvn package -DskipTests && packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist`.
 
 ![Monitors view: motors grouped by machine, each with a velocity strip against its alarm thresholds and a trend chart](docs/screenshots/monitors.png)
 
@@ -247,8 +247,8 @@ Requirements: Java 21, Maven 3.9, SQL Server 2016 SP1 or newer.
 ```bash
 cp config/collector.example.properties config/collector.properties   # git-ignored
 export SDC_API_PASSWORD=...  SDC_DB_PASSWORD=...                     # secrets via environment
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar run         # once; exit 0/2/1
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar daemon      # daily at schedule.daily-time
+java -jar target/sensor-data-collector.jar run         # once; exit 0/2/1
+java -jar target/sensor-data-collector.jar daemon      # daily at schedule.daily-time
 ```
 
 The schema is created on first start (`src/main/resources/db/{sqlserver,h2}/schema.sql`,
@@ -311,6 +311,21 @@ src/main/java/io/github/efecaginyildirim/collector/
 ├── config/       AppConfig, ConfigLoader
 └── fakeapi/      FakeMonitoringServer, SyntheticFleet
 ```
+
+## Releasing
+
+`pom.xml` names the next version, and the [changelog](CHANGELOG.md) says what is new in it. To release
+it, merge `develop` into `main` and tag that commit, for example `v2.1.0` for `2.1.0-SNAPSHOT`:
+
+```bash
+git fetch && git tag v2.1.0 origin/main && git push origin v2.1.0
+```
+
+[`package.yml`](.github/workflows/package.yml) then runs all tests, builds both desktop packages, uses
+each one through its window and publishes them with the notes from the changelog. If a step fails,
+nothing is published: delete the tag, fix the cause and tag again. (A release created on GitHub's
+website is public at once, so leave that to the workflow.) The first change after a release raises the
+version in `pom.xml` and starts a new section in the changelog.
 
 ## Known limitations
 
