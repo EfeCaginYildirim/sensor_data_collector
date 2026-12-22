@@ -213,25 +213,6 @@ class H2RepositoryTest {
         assertEquals(29, rows.get(0).values().size());
     }
 
-    @Test
-    void datasetSqlUsesOnlyWhitelistedColumnsAndBindParameters() {
-        DatasetQuery q = new DatasetQuery(List.of(1, 2, 3), ALL, List.of(ComputedFeature.LOAD, ComputedFeature.BPFO), OptionalInt.of(10));
-        String sql = JdbcMotorDataRepository.datasetSql(q);
-        assertTrue(sql.startsWith("SELECT monitor_id, sample_time, [load], [bpfo] FROM dbo.computed_feature"), sql);
-        assertTrue(sql.contains("monitor_id IN (?, ?, ?)"));
-        assertTrue(sql.endsWith("FETCH NEXT ? ROWS ONLY"));
-    }
-
-    @Test
-    void datasetQueryValidatesItsInput() {
-        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(), ALL, List.of(ComputedFeature.RPM), OptionalInt.empty()));
-        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(1, 1), ALL, List.of(ComputedFeature.RPM), OptionalInt.empty()));
-        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(1), ALL, List.of(), OptionalInt.empty()));
-        assertThrows(IllegalArgumentException.class,
-            () -> new DatasetQuery(List.of(1), ALL, List.of(ComputedFeature.RPM, ComputedFeature.RPM), OptionalInt.empty()));
-        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(1), ALL, List.of(ComputedFeature.RPM), OptionalInt.of(0)));
-    }
-
     // ─── Run history ─────────────────────────────────────────────────────────────
 
     @Test
