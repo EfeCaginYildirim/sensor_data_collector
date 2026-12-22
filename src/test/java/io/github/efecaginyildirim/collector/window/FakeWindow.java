@@ -23,9 +23,9 @@ public final class FakeWindow implements AppWindow, WindowToolkit {
     private final CountDownLatch closed = new CountDownLatch(1);
 
     @Override
-    public AppWindow open(Host app) {
+    public Optional<AppWindow> open(Host app) {
         host.complete(app);
-        return this;
+        return Optional.of(this);
     }
 
     /** @return the page the app loads into the window */

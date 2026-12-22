@@ -1,4 +1,4 @@
-# Once a month, Dependabot proposes updates as pull requests into develop, where the tests and both
+# Once a month, Dependabot proposes updates as pull requests into develop, where the tests and the
 # desktop packages have to pass. It reads this file from the default branch only.
 version: 2
 updates:

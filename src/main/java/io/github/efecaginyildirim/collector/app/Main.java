@@ -271,7 +271,7 @@ public final class Main {
         }
         boolean headless = o.flag("no-browser");
         DesktopApp app = new DesktopApp(dataDirectory, o.intOption("port", 0), out,
-            headless ? Optional.empty() : WindowToolkit.find(), headless ? link -> false : Browser::open);
+            headless ? WindowToolkit.NONE : WindowToolkit.find(), headless ? link -> false : Browser::open);
         Runtime.getRuntime().addShutdownHook(new Thread(app::stop, "shutdown"));
         return app.run();
     }

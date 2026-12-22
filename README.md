@@ -6,8 +6,8 @@
 
 Collects vibration and health data of industrial motors through a vendor's condition-monitoring
 API, shows the condition of every bearing, and exports clean CSV files. It is a desktop app for
-Windows and macOS, and a command line that fills a SQL Server every day for a predictive-maintenance
-or digital-twin pipeline. Written in Java 21.
+Windows, macOS and Linux, and a command line that fills a SQL Server every day for a
+predictive-maintenance or digital-twin pipeline. Written in Java 21.
 
 ![The app's window on macOS. The Monitors tab lists six bearings on three motors, each with a health score and its vibration on a strip from normal to warning.](docs/screenshots/monitors.png)
 
@@ -65,9 +65,9 @@ filters apply at export time, and manual exclusions are stored separately with t
 
 ### Download and run
 
-The [releases](https://github.com/EfeCaginYildirim/sensor_data_collector/releases) page has a zip
-per platform. It contains its own trimmed Java runtime, so nothing else needs to be installed
-(about 35 MB to download, 48 MB unpacked). The [changelog](CHANGELOG.md) says what is new.
+The [releases](https://github.com/EfeCaginYildirim/sensor_data_collector/releases) page has a package
+per system. It contains its own trimmed Java runtime, so you do not need to install Java (about 35 MB
+to download, up to 60 MB unpacked). The [changelog](CHANGELOG.md) says what is new.
 
 - **Windows**: unzip, open the `SensorDataCollector` folder and double-click
   `SensorDataCollector.exe`. The app is not code-signed, so the first start shows *Windows
@@ -79,7 +79,12 @@ per platform. It contains its own trimmed Java runtime, so nothing else needs to
   Privacy & Security**, scroll down and click **Open Anyway**. If macOS says the app is
   *damaged*, it was quarantined on download; run
   `xattr -dr com.apple.quarantine /Applications/SensorDataCollector.app` once.
-- **Linux and Intel Macs**: there is no package, but the jar runs there too, as shown at the top.
+- **Linux** (x64): on Ubuntu 22.04, Debian 12 or newer, install the `.deb` with
+  `sudo apt install ./SensorDataCollector-2.1.0-linux-x64.deb` and open *Sensor Data Collector* from
+  the menu. On other systems, unpack the `.tar.gz` and start `SensorDataCollector/bin/SensorDataCollector`.
+  Its window needs glibc 2.34, GTK 3 and WebKitGTK (`webkit2gtk4.1` on Fedora); without them, the app
+  opens in your browser.
+- **Intel Macs**: there is no package, but the jar runs there too, as shown at the top.
 
 Closing the window quits the app, and with it the daily schedule; if a collection is running, the
 app asks first. Double-clicking the app again while it runs brings its window back. Logs are in the
@@ -89,8 +94,8 @@ Started from the jar (`java -jar … ui`), the app opens in your browser instead
 every system, but the window needs a library made for each of them. Stop it with
 **Settings > Quit app** or Ctrl+C.
 
-The packages are built and tested on GitHub's Windows and macOS runners: each one is opened like a
-double-click would, its window has to show the UI, a demo collection runs, a dataset is saved
+The packages are built and tested on GitHub's Windows, macOS and Ubuntu runners: each one is opened
+like a double-click would, its window has to show the UI, a demo collection runs, a dataset is saved
 through the system's dialog, and closing the window has to end the app
 (`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
 `mvn package -DskipTests && packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist`.
@@ -99,8 +104,8 @@ through the system's dialog, and closing the window has to end the app
 
 It is deliberately light: no framework, no build step for the front end, one 50 KB chart library
 (uPlot). Data and settings live in the platform's app-data folder (`%APPDATA%\SensorDataCollector`
-on Windows, `~/Library/Application Support/SensorDataCollector` on macOS), in one embedded H2
-file per mode.
+on Windows, `~/Library/Application Support/SensorDataCollector` on macOS,
+`~/.local/share/sensor-data-collector` on Linux), in one embedded H2 file per mode.
 
 The page comes from a small web server inside the app that only listens on `127.0.0.1`. The link
 the app opens works only once: its random 256-bit token is exchanged for an `HttpOnly`,
@@ -217,12 +222,14 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 379 tests and runs in under a minute. It covers 94 % of the lines, leaving out the
-native window: that needs a screen, so `packaging/smoke-test.sh` tries it out in the finished package.
-Another 31 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit
-and in Chromium, the engines of the app's window on macOS and Windows: the first collection, charts,
-filters, excluding a range by dragging, CSV export, saved selections, settings, both languages and
-narrow windows. They also fail if the page logs an error. Examples of what the tests pin down:
+The suite has 380 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+94 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
+tries it out in the finished package.
+Another 31 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
+the engine of the app's window on macOS and Linux, and in Chromium, the one on Windows: the first
+collection, charts, filters, excluding a range by dragging, CSV export, saved selections, settings,
+both languages and narrow windows. They also fail if the page logs an error. Examples of what the
+tests pin down:
 
 - a `401` is sent once, not three times; a `503` is retried with growing backoff;
 - ten days of downtime leave no gap;
@@ -334,7 +341,7 @@ it, merge `develop` into `main` and tag that commit, for example `v2.1.0` for `2
 git fetch && git tag v2.1.0 origin/main && git push origin v2.1.0
 ```
 
-[`package.yml`](.github/workflows/package.yml) then runs all tests, builds both desktop packages, uses
+[`package.yml`](.github/workflows/package.yml) then runs all tests, builds the desktop packages, uses
 each one through its window and publishes them with the notes from the changelog. If a step fails,
 nothing is published: delete the tag, fix the cause and tag again. (A release created on GitHub's
 website is public at once, so leave that to the workflow.) The first change after a release raises the

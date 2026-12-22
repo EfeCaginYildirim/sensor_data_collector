@@ -2,12 +2,17 @@ package io.github.efecaginyildirim.collector.window;
 
 import org.eclipse.swt.graphics.Rectangle;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.file.Path;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -40,9 +45,35 @@ class SwtWindowTest {
 
     @Test
     void onlyAnAppThatBringsItsWindowLibraryHasAWindow() throws Exception {
-        assertTrue(WindowToolkit.find(getClass().getClassLoader()).isPresent());
+        assertNotSame(WindowToolkit.NONE, WindowToolkit.find(getClass().getClassLoader()));
         try (URLClassLoader plainJar = new URLClassLoader(new URL[0], null)) {
-            assertTrue(WindowToolkit.find(plainJar).isEmpty());
+            assertSame(WindowToolkit.NONE, WindowToolkit.find(plainJar));
         }
+    }
+
+    @Test
+    @EnabledOnOs(OS.LINUX) // the only system that may lack what a window needs
+    @DisabledIfEnvironmentVariable(named = "DISPLAY", matches = ".+")
+    @DisabledIfEnvironmentVariable(named = "WAYLAND_DISPLAY", matches = ".+")
+    void withoutAScreenThereIsNoWindow() {
+        assertEquals(Optional.empty(), WindowToolkit.find().open(new WindowToolkit.Host() {
+            @Override
+            public String language() {
+                return "en";
+            }
+
+            @Override
+            public Path webViewFolder() {
+                return Path.of("webview");
+            }
+
+            @Override
+            public boolean collecting() {
+                return false;
+            }
+
+            @Override
+            public void closing() { }
+        }));
     }
 }

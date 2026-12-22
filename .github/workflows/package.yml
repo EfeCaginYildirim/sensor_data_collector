@@ -1,9 +1,9 @@
 name: Desktop app
 
-# Builds the double-click app for Windows and macOS, starts each package on its own OS and uses it
-# through its window. Pull requests keep the zips and a screenshot of each window as workflow
+# Builds the double-click app for Windows, macOS and Linux, starts each package on its own OS and uses
+# it through its window. Pull requests keep the packages and a screenshot of each window as workflow
 # artifacts. A tag with the version of pom.xml (v2.1.0 for 2.1.0-SNAPSHOT) also runs all tests and
-# publishes the zips as a GitHub release, with the notes from CHANGELOG.md.
+# publishes the packages as a GitHub release, with the notes from CHANGELOG.md.
 
 on:
   pull_request:
@@ -13,6 +13,9 @@ on:
 
 permissions:
   contents: read
+
+env: # a copy of Maven Central comes first, because the original refuses GitHub's runners now and then
+  MAVEN_ARGS: --settings .github/maven-settings.xml
 
 jobs:
   jar:
@@ -61,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-latest, ubuntu-24.04] # not the latest Ubuntu: its libraries hide problems of older ones
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -82,20 +85,47 @@ jobs:
       - name: Package
         run: packaging/package.sh sensor-data-collector-*.jar "${{ needs.jar.outputs.version }}" dist
 
-      - name: Open the package as a double-click would, collect, query, save, close the window
-        timeout-minutes: 10 # a dialog nobody answers would wait for hours
+      - name: Unpack it and look for the licence texts
         run: |
           mkdir unpacked
-          if [ "$RUNNER_OS" = macOS ]; then
-            ditto -x -k dist/*.zip unpacked
-          else
-            powershell -NoProfile -Command "Expand-Archive -Path (Get-Item dist\*.zip) -DestinationPath unpacked"
-          fi
-          # the licence texts travel with the app: ours next to the jar, OpenJDK's in the runtime, SWT's in its jar
+          case "$RUNNER_OS" in
+            macOS) ditto -x -k dist/*.zip unpacked ;;
+            Windows) powershell -NoProfile -Command "Expand-Archive -Path (Get-Item dist\*.zip) -DestinationPath unpacked" ;;
+            Linux) tar -C unpacked -xzf dist/*.tar.gz ;;
+          esac
+          # ours are next to the jar, OpenJDK's in the runtime, SWT's in its jar
           find unpacked -path '*app/LICENSE' -o -path '*app/THIRD_PARTY_NOTICES.md' -o -type d -name legal -path '*runtime*' | tee licences.txt
           [ "$(wc -l < licences.txt)" -eq 3 ] || { echo "licence files missing"; exit 1; }
           jar --list --file "$(find unpacked -name swt.jar)" | grep about || { echo "SWT licence missing"; exit 1; }
-          packaging/smoke-test.sh unpacked "${{ needs.jar.outputs.version }}" window.png
+          mv unpacked 'Ωmega é' # letters that the runners' language does not know
+
+      - name: Open the package as a double-click would, collect, query, save, close the window
+        if: runner.os != 'Linux'
+        timeout-minutes: 10 # a dialog nobody answers would wait for hours
+        run: packaging/smoke-test.sh 'Ωmega é' "${{ needs.jar.outputs.version }}" window.png
+
+      - name: The same on an old Debian without GTK, where the app has to do without its window
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm --env LANG=C.UTF-8 --volume "$PWD:/test" --workdir /test buildpack-deps:bullseye-curl \
+            packaging/smoke-test.sh 'Ωmega é' "${{ needs.jar.outputs.version }}"
+
+      - name: Install the Debian package, and a virtual screen for its window
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq --no-install-recommends ./dist/*.deb desktop-file-utils openbox scrot wmctrl xdotool xvfb
+          desktop-file-validate /usr/share/applications/sensor-data-collector.desktop
+
+      - name: The same with the Debian package, in its window
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          sensor-data-collector help > /dev/null
+          xvfb-run --server-args '-screen 0 1280x900x24' bash -c 'openbox & exec packaging/smoke-test.sh "$@"' - \
+            /opt "${{ needs.jar.outputs.version }}" window.png
+          sudo apt-get remove -qq sensor-data-collector
+          [ ! -e /opt/SensorDataCollector ] || { echo "the package left files behind"; exit 1; }
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -129,16 +159,21 @@ jobs:
         with:
           name: desktop-macOS
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-Linux
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          files=(./*.jar ./*.zip ./*.deb ./*.tar.gz)
           # a release made in the GitHub UI creates the tag itself: add the files, and the notes if it has none
           if text=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body 2> /dev/null); then
-            gh release upload "$GITHUB_REF_NAME" ./*.jar ./*.zip --clobber
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
             [ -n "$text" ] || gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" ./*.jar ./*.zip --notes-file notes.md \
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" --notes-file notes.md \
               --title "Sensor Data Collector ${GITHUB_REF_NAME#v}"
           fi

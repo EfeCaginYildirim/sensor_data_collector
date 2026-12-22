@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env: # a copy of Maven Central comes first, because the original refuses GitHub's runners now and then
+  MAVEN_ARGS: --settings .github/maven-settings.xml
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -46,6 +49,22 @@ jobs:
           name: jacoco-report
           path: target/site/jacoco/
 
+  windows:
+    name: Tests on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and test
+        run: mvn -B verify
+
   sql-server:
     name: SQL Server tests
     needs: build # which leaves its downloads in the cache
@@ -75,11 +94,11 @@ jobs:
     name: UI tests (${{ matrix.browser }})
     needs: build # which leaves its downloads in the cache
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30 # the browsers' libraries can take a while to download
     strategy:
       fail-fast: false
       matrix:
-        browser: [webkit, chromium] # the engines of the app's window on macOS and on Windows
+        browser: [webkit, chromium] # the engines of the app's window on macOS and Linux, and on Windows
     steps:
       - uses: actions/checkout@v7
 
