@@ -12,6 +12,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -34,9 +36,13 @@ class MainTest {
     record Result(int exitCode, String output) { }
 
     static Result exec(String... args) {
+        return exec(Map.of(), args);
+    }
+
+    static Result exec(Map<String, String> env, String... args) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8);
-        int code = Main.execute(args, out, Map.of());
+        int code = Main.execute(args, out, env);
         return new Result(code, bytes.toString(StandardCharsets.UTF_8));
     }
 
@@ -119,6 +125,38 @@ class MainTest {
 
             assertEquals(2, r.exitCode(), r.output());
             assertTrue(r.output().contains("monitor 1002 not found"), r.output());
+        }
+    }
+
+    @Test
+    void runContinuesFromWhatTheDatabaseAlreadyHas(@TempDir Path dir) throws Exception {
+        SyntheticFleet fleet = SyntheticFleet.create(1, List.of(1001, 1002), SyntheticFleet.Options.defaults(1, Instant.now()));
+        try (FakeMonitoringServer server = FakeMonitoringServer.start(fleet, Clock.fixed(Instant.now(), ZoneOffset.UTC), "demo", "demo")) {
+            Path config = writeConfig(dir, server.baseUri().toString());
+            Map<String, String> database = Map.of("SDC_DB_URL", "jdbc:h2:file:" + dir.resolve("collector"));
+
+            Result first = exec(database, "run", "--config", config.toString());
+            Result second = exec(database, "run", "--config", config.toString());
+
+            assertEquals(0, first.exitCode(), first.output());
+            assertEquals(0, second.exitCode(), second.output());
+            assertFalse(first.output().contains("new=0 "), first.output());
+            assertEquals(2, second.output().lines().filter(l -> l.contains("new=0 ")).count(), second.output());
+        }
+    }
+
+    @Test
+    void aDatabaseOrPortThatCannotBeOpenedEndsWithExitCode1(@TempDir Path dir) throws Exception {
+        Path config = writeConfig(dir, "http://127.0.0.1:1/api/v1");
+        Files.writeString(dir.resolve("file"), "not a folder");
+        Result noDatabase = exec(Map.of("SDC_DB_URL", "jdbc:h2:file:" + dir.resolve("file").resolve("collector")), "run", "--config", config.toString());
+        assertEquals(1, noDatabase.exitCode(), noDatabase.output());
+        assertTrue(noDatabase.output().startsWith("error: "), noDatabase.output());
+
+        try (ServerSocket taken = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            Result noPort = exec("fake-api", "--port", String.valueOf(taken.getLocalPort()));
+            assertEquals(1, noPort.exitCode(), noPort.output());
+            assertTrue(noPort.output().startsWith("error: "), noPort.output());
         }
     }
 

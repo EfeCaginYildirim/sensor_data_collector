@@ -216,6 +216,7 @@ logs an error. Examples of what the tests pin down:
 - ten days of downtime leave no gap;
 - a failing chunk keeps only the gap-free prefix, and the next run resumes there;
 - a database error is reported as a failure (the first version reported it as "0 new rows");
+- a daemon stopped during a run finishes that run first, tested with a real process and SIGTERM;
 - a misspelled option or configuration key is an error, not a silent default;
 - the chart of a filtered dataset has exactly as many rows as its CSV export;
 - the change filter never drops a monitor's first or last row;
