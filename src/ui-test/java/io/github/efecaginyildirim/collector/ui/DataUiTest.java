@@ -3,6 +3,7 @@ package io.github.efecaginyildirim.collector.ui;
 import com.microsoft.playwright.Download;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.Route;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.BoundingBox;
 import com.microsoft.playwright.options.SelectOption;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
@@ -79,6 +81,28 @@ class DataUiTest extends AbstractUiTest {
 
         assertThat(rows()).hasText("2,172");
         assertThat(page.locator("#exclusions tbody tr")).containsText("None for the selected monitors.");
+    }
+
+    @Test
+    void theChartShowsTheColumnChosenLast() {
+        List<Route> held = new ArrayList<>();
+        page.route("**/api/dataset/series", route -> {
+            if (route.request().postData().contains("\"plot\":[\"RPM\"]")) {
+                held.add(route);
+            } else {
+                route.resume();
+            }
+        });
+        Locator column = page.locator("#chart-feature");
+        column.selectOption("RPM");
+        page.waitForCondition(() -> !held.isEmpty());
+        column.selectOption("LOAD");
+        Locator legend = page.locator("#data-chart .u-label").last();
+        assertThat(legend).hasText("Load (%)");
+
+        answerLate(held.get(0));
+
+        assertThat(legend).hasText("Load (%)");
     }
 
     @Test

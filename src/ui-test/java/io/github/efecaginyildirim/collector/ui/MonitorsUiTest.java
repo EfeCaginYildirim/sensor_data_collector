@@ -1,8 +1,11 @@
 package io.github.efecaginyildirim.collector.ui;
 
 import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Route;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.Pattern;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
@@ -47,6 +50,24 @@ class MonitorsUiTest extends AbstractUiTest {
 
         assertThat(page.locator("#detail-title")).hasText(name(1004));
         assertThat(page.locator("#chart .u-label")).hasText(new String[] {"Time", "Speed (rpm)"});
+    }
+
+    @Test
+    void theChartShowsTheMonitorClickedLast() throws Exception {
+        collect();
+        open("Monitors");
+        assertThat(page.locator("#chart canvas")).isVisible();
+        List<Route> held = new ArrayList<>();
+        page.route("**/api/monitors/1002/series*", held::add);
+
+        monitor(1002).click();
+        page.waitForCondition(() -> !held.isEmpty());
+        monitor(1003).click();
+        assertThat(page.locator("#detail-title")).hasText(name(1003));
+
+        answerLate(held.get(0));
+
+        assertThat(page.locator("#detail-title")).hasText(name(1003));
     }
 
     private Locator monitor(int id) {

@@ -4,6 +4,7 @@ import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.Route;
 import com.microsoft.playwright.assertions.PlaywrightAssertions;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.SelectOption;
@@ -28,6 +29,7 @@ import java.util.stream.Collectors;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * Opens the page of a real app, with a data folder of its own, in the engine that shows it to users:
@@ -144,6 +146,12 @@ abstract class AbstractUiTest {
     void chooseVendorApi() {
         assertThat(page.locator("[name='ui.mode']:checked")).hasValue("demo");
         page.locator("[name='ui.mode'][value=api]").check();
+    }
+
+    /** Lets a request that the test held back continue, and returns when the page has dealt with the answer. */
+    void answerLate(Route held) {
+        assertNull(page.waitForResponse(held.request().url(), held::resume).finished());
+        page.evaluate("() => fetch('/api/status').then(next => next.text())");
     }
 
     Locator tab(String name) {

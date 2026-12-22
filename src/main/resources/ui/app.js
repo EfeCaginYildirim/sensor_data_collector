@@ -25,6 +25,7 @@ const state = {
   features: [],
   selected: null,
   chart: null,
+  chartToken: 0,
   wasRunning: false,
   settings: null,
   window: false, // whether the page is shown in the app's own window instead of a browser
@@ -233,6 +234,7 @@ function fillFeaturePickers() {
 }
 
 async function loadChart() {
+  const token = ++state.chartToken;
   const m = state.monitors.find((x) => x.monitorId === state.selected);
   if (!m) return;
   fillFeaturePickers();
@@ -242,6 +244,7 @@ async function loadChart() {
   $("#detail").hidden = false;
   const width = Math.max(300, $("#chart").getBoundingClientRect().width || 800);
   const series = await api(`/api/monitors/${m.monitorId}/series?features=${features.join(",")}&points=${Math.min(1500, Math.round(width))}`);
+  if (token !== state.chartToken) return; // something else was chosen in the meantime
 
   $("#detail-title").textContent = `${m.machineName || ""} ${m.monitorName || ""}`.trim();
   $("#chart-note").textContent = series.sourceRows > series.times.length
@@ -464,7 +467,7 @@ const EXPORT_FORMATS = {
 const formatUtc = (date) => t("time.utc", { time: I18N.dateTime(date, true) });
 const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
 
-state.data = { built: false, token: 0, exclusions: [], chart: null, pending: null, refreshTimer: null };
+state.data = { built: false, token: 0, exclusions: [], chart: null, chartToken: 0, pending: null, refreshTimer: null };
 
 function familyName(family) {
   return t(`feature.${family}`);
@@ -773,6 +776,7 @@ function hatchPattern(ctx) {
 }
 
 async function loadDataChart(spec = currentSpec()) {
+  const token = ++state.data.chartToken;
   const monitorId = Number($("#chart-monitor").value);
   const feature = $("#chart-feature").value;
   cancelExclusion();
@@ -785,6 +789,7 @@ async function loadDataChart(spec = currentSpec()) {
   const series = await api("/api/dataset/series", {
     method: "POST", body: { spec, monitorId, plot: [feature], points: Math.min(1500, Math.round(width)) },
   });
+  if (token !== state.data.chartToken) return; // something else was chosen in the meantime
   const ranges = state.data.exclusions.filter((e) => e.monitorId === monitorId)
     .map((e) => [Date.parse(e.from) / 1000, Date.parse(e.to) / 1000]);
   $("#data-chart-note").textContent = (series.sourceRows === 0 ? t("dataChart.noRows")
