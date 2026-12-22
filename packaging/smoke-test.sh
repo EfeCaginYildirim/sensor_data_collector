@@ -1,26 +1,88 @@
 #!/usr/bin/env bash
-# Starts a packaged app the way a double-click does (no arguments), then drives it over HTTP: sign in,
-# collect the demo data, query a filtered dataset, quit. The app gets an empty data folder of its own
-# (SDC_DATA_DIR), so running this on your own computer leaves your settings and data alone.
+# Uses a packaged app the way its user would: a double-click has to open the app's window with the UI
+# in it, a second one has to bring that window back, and closing the window has to end the app. In
+# between, the app is driven over HTTP: collect the demo data, query a filtered dataset. The app gets
+# an empty data folder of its own (SDC_DATA_DIR), so running this on your own computer leaves your
+# settings and data alone.
 #
-# Usage: packaging/smoke-test.sh <unpacked-app-dir> <expected-version>
+# On the build server (CI=true) it also presses keys and buttons, to save a file through the system's
+# dialog and to close the window with the mouse. Elsewhere it does not: the keys would go to whatever
+# window you are using, and macOS asks for a permission first.
+#
+# Usage: packaging/smoke-test.sh <unpacked-app-dir> <expected-version> [<screenshot.png>]
 set -euo pipefail
 
 dir=$1
 expected=$2
+screenshot=${3:-}
 name=SensorDataCollector
+title="Sensor Data Collector"
 data=$(mktemp -d)
+window=true
 
+# launch            starts the app and returns when it has ended
+# window_on_screen  true if the app's window can be seen
+# stop_app          ends the app after a failure
+# hide_window, close_window, press_enter, take_screenshot <file>
 case "$(uname -s)" in
   Darwin)
-    # Launch Services, as Finder does; -n starts this copy even if another one is already running
-    launch() { open -n --env SDC_DATA_DIR="$data" "$dir/$name.app"; }
+    # Launch Services, as Finder does; -n starts this copy even if you have the app open yourself
+    launch() { exec open -n -W --env SDC_DATA_DIR="$data" "$dir/$name.app"; }
+    app() {
+      osascript -l JavaScript -e "ObjC.import('AppKit'); ObjC.import('CoreGraphics');
+        const app = \$.NSRunningApplication.runningApplicationWithProcessIdentifier($(app_pid)); $1"
+    }
+    app_pid() { lsof -t -a -i "tcp:$port" -s tcp:LISTEN; }
+    stop_app() { kill "$(app_pid)"; }
+    window_on_screen() {
+      # activation policy 0: an app with a Dock icon and a menu bar
+      [ "$(app "const windows = \$.CGWindowListCopyWindowInfo(\$.kCGWindowListOptionOnScreenOnly, 0);
+        app.activationPolicy == 0 && ObjC.deepUnwrap(ObjC.castRefToObject(windows)).some((w) =>
+          w.kCGWindowOwnerPID == app.processIdentifier && w.kCGWindowLayer == 0)")" = true ]
+    }
+    hide_window() { app 'app.hide' > /dev/null; }
+    close_window() {
+      if [ "${CI:-}" = true ]; then
+        osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(app_pid)) \
+          to click (first button of window \"$title\" whose subrole is \"AXCloseButton\")" > /dev/null
+      else
+        app 'app.terminate' > /dev/null
+      fi
+    }
+    press_enter() { osascript -e 'tell application "System Events" to key code 36'; }
+    take_screenshot() { screencapture -x "$1"; }
     ;;
   MINGW*|MSYS*|CYGWIN*)
-    launch() { SDC_DATA_DIR="$(cygpath -w "$data")" "$dir/$name/$name.exe" & }
+    launch() { SDC_DATA_DIR="$(cygpath -w "$data")" exec "$dir/$name/$name.exe"; }
+    # the .exe starts a second process of the same name; the one with the server has the window
+    app() {
+      powershell -NoProfile -Command "\$ErrorActionPreference = 'Stop'
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+        \$app = Get-Process -Id (Get-NetTCPConnection -State Listen -LocalPort $port).OwningProcess
+        \$window = [Windows.Automation.AutomationElement]::FromHandle(\$app.MainWindowHandle).GetCurrentPattern(
+          [Windows.Automation.WindowPattern]::Pattern)
+        $1" | tr -d '\r'
+    }
+    stop_app() { app '$app.Kill()'; }
+    window_on_screen() {
+      [ "$(app '"$($app.MainWindowTitle), $($window.Current.WindowVisualState)"')" = "$title, Normal" ]
+    }
+    hide_window() { app '$window.SetWindowVisualState("Minimized")'; }
+    close_window() { app '$window.Close()'; }
+    press_enter() { app '[Windows.Forms.SendKeys]::SendWait("{ENTER}")'; }
+    take_screenshot() {
+      app "\$area = [Windows.Forms.SystemInformation]::VirtualScreen
+        \$image = New-Object Drawing.Bitmap \$area.Width, \$area.Height
+        [Drawing.Graphics]::FromImage(\$image).CopyFromScreen(\$area.Location, [Drawing.Point]::Empty, \$area.Size)
+        \$image.Save('$(cygpath -w "$1")')"
+    }
     ;;
   *)
-    launch() { SDC_DATA_DIR="$data" "$dir/$name/bin/$name" > /dev/null 2>&1 & }
+    # this package opens the browser, so there is no window to look at
+    window=false
+    launch() { SDC_DATA_DIR="$data" exec "$dir/$name/bin/$name"; }
+    stop_app() { kill "$first"; }
+    close_window() { api -X POST "${base}api/shutdown" > /dev/null; }
     ;;
 esac
 
@@ -28,47 +90,88 @@ fail() {
   echo "FAILED: $*" >&2
   echo "--- log ---" >&2
   cat "$data"/logs/collector-0.log >&2 2>/dev/null || true
+  if [ -n "${port:-}" ]; then
+    [ -z "$screenshot" ] || take_screenshot "$screenshot" || true
+    stop_app || true
+  fi
   exit 1
 }
 
-launch
-for _ in $(seq 1 60); do [ -s "$data/instance.url" ] && break; sleep 1; done
-[ -s "$data/instance.url" ] || fail "the app did not start within 60 s"
+# wait_for <seconds> <command...>: succeeds as soon as the command does
+wait_for() {
+  for _ in $(seq 1 "$1"); do
+    "${@:2}" && return 0
+    sleep 1
+  done
+  return 1
+}
+ended() { ! kill -0 "$1" 2>/dev/null; }
+
+launch > /dev/null 2>&1 &
+first=$!
+wait_for 60 test -s "$data/instance.url" || fail "the app did not start within 60 s"
 url=$(cat "$data/instance.url")
 base=${url%%\?*}
-jar=$(mktemp)
+port=${base##*:}
+port=${port%/}
 echo "started: $base"
 
-curl -sf -c "$jar" -o /dev/null "$url" || fail "sign-in"
-api() { curl -sf -b "$jar" -H 'Content-Type: application/json' "$@"; }
+if [ "$window" = true ]; then
+  # the log names the program that shows the UI, and nothing but the page itself has asked so far
+  wait_for 30 grep -qs 'UI opened in .*AppleWebKit' "$data/logs/collector-0.log" || fail "the window did not load the UI"
+  wait_for 10 window_on_screen || fail "the window is not on the screen"
+  echo "window: open"
+  [ -z "$screenshot" ] || { sleep 2; take_screenshot "$screenshot"; }
+fi
+
+cookies=$(mktemp)
+curl -sf -c "$cookies" -o /dev/null "$url" || fail "sign-in"
+api() { curl -sf -b "$cookies" -H 'Content-Type: application/json' "$@"; }
 
 status=$(api "${base}api/status") || fail "status"
 echo "status: $status"
 case "$status" in *"\"version\":\"$expected\""*) ;; *) fail "expected version $expected" ;; esac
+case "$status" in *"\"window\":$window"*) ;; *) fail "expected \"window\":$window" ;; esac
 
-# a second start must reuse the running instance
-launch
-sleep 5
+# a second start must bring back the window that is open and then end
+[ "$window" = false ] || hide_window
+launch > /dev/null 2>&1 &
+wait_for 30 ended $! || fail "a second start did not end by itself"
 [ "$(cat "$data/instance.url")" = "$url" ] || fail "a second start replaced the running instance"
 api "${base}api/status" > /dev/null || fail "the first instance stopped answering"
+if [ "$window" = true ]; then
+  wait_for 10 window_on_screen || fail "a second start did not bring the window back"
+  echo "second start: window is back"
+fi
 
 api -X POST -d '{}' "${base}api/runs" > /dev/null || fail "start a collection"
-for _ in $(seq 1 120); do
+collected() {
   progress=$(api "${base}api/progress")
-  case "$progress" in *'"running":false'*'"lastStatus":"'*) break ;; esac
-  sleep 1
-done
+  case "$progress" in *'"running":false'*'"lastStatus":"'*) ;; *) return 1 ;; esac
+}
+wait_for 120 collected || fail "collection still running: $progress"
 case "$progress" in *'"lastStatus":"SUCCESS"'*) echo "collection: SUCCESS" ;; *) fail "collection: $progress" ;; esac
 
-preview=$(api -X POST -d '{"spec":{"monitorIds":[1001],"features":["VRMSX","BPFO"],"sampling":"daily"},"limit":5}' \
-  "${base}api/dataset/preview") || fail "dataset preview"
+spec='{"monitorIds":[1001],"features":["VRMSX","BPFO"],"sampling":"daily"}'
+preview=$(api -X POST -d "{\"spec\":$spec,\"limit\":5}" "${base}api/dataset/preview") || fail "dataset preview"
 written=$(printf '%s' "$preview" | sed -E 's/.*"written":([0-9]+).*/\1/')
 [ "$written" -gt 0 ] || fail "dataset preview is empty: $preview"
 echo "dataset preview: $written daily rows"
 
-api -X POST "${base}api/shutdown" > /dev/null || fail "quit"
-for _ in $(seq 1 30); do
-  curl -s -o /dev/null --max-time 2 "${base}api/status" || { echo "quit: stopped"; rm -rf "$data"; exit 0; }
-  sleep 1
-done
-fail "the app did not stop after quit"
+if [ "$window" = true ] && [ "${CI:-}" = true ]; then
+  api -X POST -d "{\"spec\":$spec,\"format\":{\"separator\":\"comma\",\"decimal\":\".\"}}" "${base}api/dataset/save" \
+    > "$data/saved.json" &
+  save=$!
+  answered() { sleep 1; ended "$save" || { press_enter; return 1; }; }
+  wait_for 15 answered || fail "the save dialog did not close"
+  case "$(cat "$data/saved.json")" in
+    *'"saved":true'*) echo "save dialog: $(cat "$data/saved.json")" ;;
+    *) fail "save dialog: $(cat "$data/saved.json")" ;;
+  esac
+fi
+
+close_window || fail "the window could not be closed"
+wait_for 30 ended "$first" || fail "the app is still running after its window was closed"
+[ ! -e "$data/instance.url" ] || fail "the app did not end cleanly"
+echo "closed: the app has ended"
+rm -rf "$data" "$cookies" 2>/dev/null || true # Windows may still hold the web view's cache

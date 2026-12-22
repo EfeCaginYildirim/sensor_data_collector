@@ -1,8 +1,8 @@
 name: Desktop app
 
-# Builds the double-click app for Windows and macOS, starts each package on its own OS and drives it
-# over HTTP. Pull requests keep the zips as workflow artifacts; a version tag (v2.0.0) publishes them
-# as a GitHub release.
+# Builds the double-click app for Windows and macOS, starts each package on its own OS and uses it
+# through its window. Pull requests keep the zips and a screenshot of each window as workflow
+# artifacts; a version tag (v2.0.0) publishes the zips as a GitHub release.
 
 on:
   pull_request:
@@ -62,6 +62,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: maven
 
       - uses: actions/download-artifact@v4
         with:
@@ -70,7 +71,7 @@ jobs:
       - name: Package
         run: packaging/package.sh app.jar "${{ needs.jar.outputs.version }}" dist
 
-      - name: Start the package as a double-click would, collect, query, quit
+      - name: Open the package as a double-click would, collect, query, save, close the window
         run: |
           mkdir unpacked
           if [ "$RUNNER_OS" = macOS ]; then
@@ -78,10 +79,18 @@ jobs:
           else
             powershell -NoProfile -Command "Expand-Archive -Path (Get-Item dist\*.zip) -DestinationPath unpacked"
           fi
-          # the licence texts travel with the app: ours next to the jar, OpenJDK's in the runtime
+          # the licence texts travel with the app: ours next to the jar, OpenJDK's in the runtime, SWT's in its jar
           find unpacked -path '*app/LICENSE' -o -path '*app/THIRD_PARTY_NOTICES.md' -o -type d -name legal -path '*runtime*' | tee licences.txt
           [ "$(wc -l < licences.txt)" -eq 3 ] || { echo "licence files missing"; exit 1; }
-          packaging/smoke-test.sh unpacked "${{ needs.jar.outputs.version }}"
+          unzip -l "$(find unpacked -name swt.jar)" | grep about || { echo "SWT licence missing"; exit 1; }
+          packaging/smoke-test.sh unpacked "${{ needs.jar.outputs.version }}" window.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-${{ runner.os }}
+          path: window.png
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
