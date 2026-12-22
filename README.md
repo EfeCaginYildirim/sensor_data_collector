@@ -313,7 +313,7 @@ Invalid configuration is reported all at once, with every problem listed, includ
 src/main/java/io/github/efecaginyildirim/collector/
 ├── app/          CLI, DesktopApp (life cycle), logging
 ├── window/       AppWindow, SwtWindow, WindowText
-├── ui/           UiServer, CollectorService, SettingsStore, PresetStore, ProgressTracker, SingleInstance
+├── ui/           UiServer, UiApi, CollectorService, SettingsStore, PresetStore, ProgressTracker, SingleInstance
 ├── dataset/      DatasetSpec, DatasetPipeline, ExcludeRule, ChangeFilter, Sampling, CsvWriter
 ├── collect/      CollectionJob, RunListener, DailyScheduler, WindowPlanner, RunReport
 ├── api/          MonitoringApi, HttpMonitoringApi, RetryPolicy, ApiJsonMapper

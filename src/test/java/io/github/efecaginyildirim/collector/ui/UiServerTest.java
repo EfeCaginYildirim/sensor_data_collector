@@ -245,7 +245,7 @@ class UiServerTest {
     @Test
     void theLogNamesEachKindOfClientOnce() throws Exception {
         List<String> logged = new CopyOnWriteArrayList<>();
-        Logger logger = Logger.getLogger(UiServer.class.getName());
+        Logger logger = Logger.getLogger(UiApi.class.getName());
         Handler handler = new Handler() {
             @Override
             public void publish(LogRecord r) {

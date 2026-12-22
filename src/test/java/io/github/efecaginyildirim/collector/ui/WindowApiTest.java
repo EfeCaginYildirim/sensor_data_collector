@@ -176,9 +176,9 @@ class WindowApiTest {
         IOException full = new IOException("No space left on device");
 
         for (Exception e : List.of(full, new UncheckedIOException(full))) {
-            assertEquals("the file could not be saved: No space left on device", UiServer.saveProblem(e));
+            assertEquals("the file could not be saved: No space left on device", UiApi.saveProblem(e));
         }
-        assertEquals("the file could not be saved: no permission to write motor.csv", UiServer.saveProblem(new AccessDeniedException("motor.csv")));
+        assertEquals("the file could not be saved: no permission to write motor.csv", UiApi.saveProblem(new AccessDeniedException("motor.csv")));
     }
 
     @Test
