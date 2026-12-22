@@ -90,14 +90,18 @@ final class SwtWindow implements AppWindow {
         System.setProperty("org.eclipse.swt.browser.EdgeDataDir", host.webViewFolder().toString());
         System.setProperty("org.eclipse.swt.browser.Edge.allowSingleSignOnUsingOSPrimaryAccount", "false");
         System.setProperty("org.eclipse.swt.browser.DisableWebViewUnavailableDialog", "true");
+        System.setProperty("org.eclipse.swt.internal.win32.Edge.timeout", "60000"); // SWT's 5 s are short for a first start
         return new SwtWindow(new Display(), host);
     }
 
     private Browser createBrowser() {
         try {
             return new Browser(shell, SWT.NONE);
-        } catch (SWTError e) {
-            if (e.code == SWT.ERROR_NOT_IMPLEMENTED && ask(WindowText.NO_WEB_VIEW, WindowText.DOWNLOAD, WindowText.CLOSE)) {
+        } catch (SWTError | SWTException e) {
+            boolean missing = e instanceof SWTError error && error.code == SWT.ERROR_NOT_IMPLEMENTED;
+            if (!missing) {
+                showError(text(WindowText.WEB_VIEW_FAILED, e.getMessage()));
+            } else if (ask(WindowText.NO_WEB_VIEW, WindowText.DOWNLOAD, WindowText.CLOSE)) {
                 Program.launch(WEBVIEW2_DOWNLOAD);
             }
             display.dispose();

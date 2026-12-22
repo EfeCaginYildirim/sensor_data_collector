@@ -16,6 +16,10 @@ public enum WindowText {
         "Sensor Data Collector needs Microsoft Edge WebView2 to show its window, and this computer does not have it. Install it, then start the app again.",
         "Sensor Data Collector a besoin de Microsoft Edge WebView2 pour afficher sa fenêtre, et cet ordinateur ne l'a pas. Installez-le, puis relancez l'application."),
     DOWNLOAD("Download", "Télécharger"),
+    /** Argument: what went wrong. */
+    WEB_VIEW_FAILED(
+        "Sensor Data Collector could not show its window.\n\n%s",
+        "Sensor Data Collector n'a pas pu afficher sa fenêtre.\n\n%s"),
 
     QUIT_WHILE_COLLECTING(
         "A collection is still running. If you quit now, the monitors collected so far are kept and the next collection fetches the rest.",
