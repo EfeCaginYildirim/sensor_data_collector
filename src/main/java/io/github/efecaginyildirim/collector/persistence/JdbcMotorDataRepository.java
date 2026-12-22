@@ -171,11 +171,6 @@ public final class JdbcMotorDataRepository implements MotorDataRepository, Motor
             () -> DriverManager.getConnection(config.jdbcUrl(), config.user(), config.password()), dialect, 1_000);
     }
 
-    /** @return the dialect in use */
-    public SqlDialect dialect() {
-        return dialect;
-    }
-
     // ─── Schema ──────────────────────────────────────────────────────────────────
 
     @Override
