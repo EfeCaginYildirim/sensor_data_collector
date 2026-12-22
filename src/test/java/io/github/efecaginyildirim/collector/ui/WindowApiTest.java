@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -17,6 +19,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
@@ -166,6 +169,16 @@ class WindowApiTest {
         assertFalse(error.contains("Exception"), error);
         assertTrue(error.contains("motor.csv"), error);
         assertTrue(Files.isDirectory(dir.resolve("motor.csv")), "what was there is untouched");
+    }
+
+    @Test
+    void theReasonForAFailedSaveIsShownWithoutJavaNames() {
+        IOException full = new IOException("No space left on device");
+
+        for (Exception e : List.of(full, new UncheckedIOException(full))) {
+            assertEquals("the file could not be saved: No space left on device", UiServer.saveProblem(e));
+        }
+        assertEquals("the file could not be saved: no permission to write motor.csv", UiServer.saveProblem(new AccessDeniedException("motor.csv")));
     }
 
     @Test

@@ -607,11 +607,17 @@ public final class UiServer implements AutoCloseable {
             service.exportTo(spec, target.get(), format);
         } catch (IOException | UncheckedIOException e) {
             LOG.log(System.Logger.Level.ERROR, "export to " + target.get() + " failed", e);
-            throw new HttpError(500, "the file could not be saved: "
-                + (e instanceof AccessDeniedException denied ? "no permission to write " + denied.getFile() : e.getMessage()));
+            throw new HttpError(500, saveProblem(e));
         }
         sendJson(ex, 200, JSON.createObjectNode().put("saved", true)
             .put("name", target.get().getFileName().toString()).put("bytes", Files.size(target.get())));
+    }
+
+    /** @return why a file could not be saved, in words for the user */
+    static String saveProblem(Exception e) {
+        Throwable cause = e instanceof UncheckedIOException ? e.getCause() : e;
+        return "the file could not be saved: "
+            + (cause instanceof AccessDeniedException denied ? "no permission to write " + denied.getFile() : cause.getMessage());
     }
 
     /** Notes which web engine shows the UI, for bug reports; each one once, since the page asks for the status all the time. */
