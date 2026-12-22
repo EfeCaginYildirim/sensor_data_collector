@@ -77,6 +77,14 @@ public final class SettingsStore {
         this.defaultZone = defaultZone;
     }
 
+    /**
+     * @param dataDirectory the app's data folder
+     * @return the settings kept there
+     */
+    public static SettingsStore in(Path dataDirectory) {
+        return new SettingsStore(dataDirectory.resolve("settings.properties"), ZoneId.systemDefault());
+    }
+
     /** @return the settings file */
     public Path file() {
         return file;

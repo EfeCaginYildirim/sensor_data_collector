@@ -53,6 +53,8 @@ import java.util.function.Supplier;
  *       database work overlaps with the remaining downloads and no write contention arises.</li>
  *   <li>A run has a deadline. Monitors not finished by then are reported as failed and their
  *       requests are interrupted; nothing partial is written for them.</li>
+ *   <li>{@link #stop()} ends a run early in the same way. The calling thread is only ever
+ *       interrupted while it waits for the network, never while it writes to the database.</li>
  * </ul>
  *
  * <h2>Gap-free guarantee</h2>
@@ -65,6 +67,7 @@ import java.util.function.Supplier;
 public final class CollectionJob {
 
     private static final System.Logger LOG = System.getLogger(CollectionJob.class.getName());
+    private static final String STOPPED = "run stopped";
 
     private final MonitoringApi api;
     private final MotorDataRepository repository;
@@ -74,6 +77,9 @@ public final class CollectionJob {
     private final Clock clock;
     private final Optional<SnapshotWriter> snapshots;
     private final AtomicBoolean running = new AtomicBoolean();
+    private final Object stopLock = new Object();
+    private boolean stopped;
+    private Thread waitingForNetwork;
 
     /**
      * @param api                   vendor API client
@@ -126,6 +132,20 @@ public final class CollectionJob {
         }
     }
 
+    /**
+     * Stops this job for good, for example because the app is closing. Returns at once; a run in
+     * progress then finishes the monitor it is saving, interrupts its open requests and reports the
+     * remaining monitors as failed. Their next run, by a new job, resumes where the data ends.
+     */
+    public void stop() {
+        synchronized (stopLock) {
+            stopped = true;
+            if (waitingForNetwork != null) {
+                waitingForNetwork.interrupt();
+            }
+        }
+    }
+
     /** @return whether a run is in progress */
     public boolean isRunning() {
         return running.get();
@@ -149,6 +169,36 @@ public final class CollectionJob {
 
     private record MonitorFetch(MonitorPlan plan, List<ChunkResult> chunks, Throwable error) { }
 
+    private interface NetworkWait<T> {
+        T get() throws InterruptedException;
+    }
+
+    /** Waits for the network on the calling thread; the only place where {@link #stop()} may interrupt it. */
+    private <T> T interruptibly(NetworkWait<T> wait) throws InterruptedException {
+        synchronized (stopLock) {
+            if (stopped) {
+                throw new InterruptedException(STOPPED);
+            }
+            waitingForNetwork = Thread.currentThread();
+        }
+        try {
+            return wait.get();
+        } finally {
+            synchronized (stopLock) {
+                waitingForNetwork = null;
+                if (stopped) {
+                    Thread.interrupted(); // our own interrupt must not reach the database code that follows
+                }
+            }
+        }
+    }
+
+    private boolean isStopped() {
+        synchronized (stopLock) {
+            return stopped;
+        }
+    }
+
     private RunReport doRun(SafeListener listener) {
         String runId = UUID.randomUUID().toString().substring(0, 8);
         long startNanos = System.nanoTime();
@@ -158,9 +208,9 @@ public final class CollectionJob {
 
         Plant plant;
         try {
-            plant = api.fetchPlant(config.plantId());
-        } catch (RuntimeException e) {
-            String reason = "fetching plant " + config.plantId() + " failed: " + e.getMessage();
+            plant = interruptibly(() -> api.fetchPlant(config.plantId()));
+        } catch (RuntimeException | InterruptedException e) {
+            String reason = isStopped() ? STOPPED : "fetching plant " + config.plantId() + " failed: " + e.getMessage();
             List<MonitorOutcome> outcomes = config.monitorIds().stream()
                 .map(id -> MonitorOutcome.failed(id, Optional.empty(), Optional.empty(), "plant hierarchy unavailable"))
                 .toList();
@@ -191,10 +241,14 @@ public final class CollectionJob {
                 long remaining = deadline - System.nanoTime();
                 MonitorFetch f;
                 try {
-                    f = remaining > 0 ? finished.poll(remaining, TimeUnit.NANOSECONDS) : null;
+                    f = remaining > 0 ? interruptibly(() -> finished.poll(remaining, TimeUnit.NANOSECONDS)) : null;
                 } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    abortReason = "run interrupted";
+                    if (isStopped()) {
+                        abortReason = STOPPED;
+                    } else {
+                        Thread.currentThread().interrupt();
+                        abortReason = "run interrupted";
+                    }
                     break;
                 }
                 if (f == null) {

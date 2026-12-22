@@ -2,11 +2,17 @@ package io.github.efecaginyildirim.collector.app;
 
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
+import io.github.efecaginyildirim.collector.ui.AppPaths;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,6 +22,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -101,6 +108,41 @@ class MainTest {
         assertEquals(0, r.exitCode(), r.output());
         List<String> rows = r.output().lines().filter(l -> l.matches("^[14]\\s+\\d+\\.\\d+ s.*")).toList();
         assertEquals(2, rows.size(), r.output());
+    }
+
+    @Test
+    @Timeout(30)
+    void uiRunsUntilItIsAskedToQuitEvenWhenLogFilesCannotBeWritten(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("logs"), "a file where the log folder should be");
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        CompletableFuture<Integer> app = CompletableFuture.supplyAsync(() -> Main.execute(
+            new String[] {"ui", "--no-browser", "--data-dir", dir.toString()}, new PrintStream(bytes, true, StandardCharsets.UTF_8), Map.of()));
+        while (!bytes.toString(StandardCharsets.UTF_8).contains("?token=")) {
+            assertFalse(app.isDone(), () -> bytes.toString(StandardCharsets.UTF_8));
+            Thread.sleep(20);
+        }
+        URI link = URI.create(bytes.toString(StandardCharsets.UTF_8).lines().filter(l -> l.contains("?token=")).findFirst().orElseThrow()
+            .replaceFirst(".*http", "http"));
+
+        try (HttpClient http = HttpClient.newHttpClient()) {
+            http.send(HttpRequest.newBuilder(link.resolve("/api/shutdown"))
+                .header("Cookie", "sdc_session=" + link.getQuery().substring("token=".length())).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.discarding());
+        }
+
+        assertEquals(0, app.get());
+    }
+
+    @Test
+    void theDataFolderComesFromTheOptionThenTheEnvironmentThenThePlatform() {
+        Main.Options plain = Main.Options.parse(new String[] {"ui"});
+        Main.Options withOption = Main.Options.parse(new String[] {"ui", "--data-dir", "from-option"});
+        Map<String, String> env = Map.of("SDC_DATA_DIR", "from-environment");
+
+        assertEquals(Path.of("from-option"), Main.dataDirectory(withOption, env));
+        assertEquals(Path.of("from-environment"), Main.dataDirectory(plain, env));
+        assertEquals(AppPaths.defaultDataDirectory(), Main.dataDirectory(plain, Map.of()));
+        assertEquals(AppPaths.defaultDataDirectory(), Main.dataDirectory(plain, Map.of("SDC_DATA_DIR", " ")), "blank counts as unset");
     }
 
     static Path writeConfig(Path dir, String baseUrl) throws Exception {

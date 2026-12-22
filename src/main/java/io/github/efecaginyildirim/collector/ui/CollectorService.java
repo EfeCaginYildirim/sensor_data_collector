@@ -30,9 +30,12 @@ import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.ui.SettingsStore.Mode;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -111,6 +114,7 @@ public final class CollectorService implements AutoCloseable {
     private final Object lock = new Object();
 
     private boolean busy;
+    private CollectionJob job;
     private JdbcMotorDataRepository repository;
     private Mode repositoryMode;
     private FakeMonitoringServer demoServer;
@@ -124,7 +128,7 @@ public final class CollectorService implements AutoCloseable {
     public CollectorService(Path dataDirectory, Clock clock) {
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.settings = new SettingsStore(dataDirectory.resolve("settings.properties"), ZoneId.systemDefault());
+        this.settings = SettingsStore.in(dataDirectory);
         this.presets = new PresetStore(dataDirectory.resolve("presets.json"));
         synchronized (lock) {
             repositoryFor(SettingsStore.mode(settings.load()));
@@ -140,7 +144,7 @@ public final class CollectorService implements AutoCloseable {
      * @return whether the run was started
      */
     public StartResult startRun() {
-        CollectionJob job;
+        CollectionJob next;
         JdbcMotorDataRepository repo;
         synchronized (lock) {
             if (busy) {
@@ -149,16 +153,17 @@ public final class CollectorService implements AutoCloseable {
             Map<String, String> s = settings.load();
             try {
                 repo = repositoryFor(SettingsStore.mode(s));
-                job = buildJob(s, repo);
+                next = buildJob(s, repo);
             } catch (ConfigException e) {
                 progress.runAborted("INVALID_SETTINGS", e.getMessage());
                 return StartResult.INVALID_SETTINGS;
             }
             busy = true;
+            job = next;
         }
         runner.execute(() -> {
             try {
-                job.run(RunListener.all(progress, new RunHistoryListener(repo)));
+                next.run(RunListener.all(progress, new RunHistoryListener(repo)));
             } catch (RuntimeException | Error e) {
                 LOG.log(System.Logger.Level.ERROR, "collection run failed unexpectedly", e);
                 progress.runAborted("FAILED", "Run failed unexpectedly: " + e);
@@ -254,6 +259,41 @@ public final class CollectorService implements AutoCloseable {
         MotorDataReaderAndExclusions store = store();
         CsvWriter csv = new CsvWriter(out, format, spec.features());
         return DatasetPipeline.run(store.reader(), spec, store.exclusions(spec), csv::write);
+    }
+
+    /**
+     * Writes a dataset to a CSV file. Rows go to a draft in the data folder first, so that a failing
+     * export does not touch the file it was going to replace.
+     *
+     * @param spec   the selection
+     * @param target the file to create or replace
+     * @param format separator and decimal mark
+     * @throws IOException if the file cannot be written
+     */
+    public void exportTo(DatasetSpec spec, Path target, CsvWriter.Format format) throws IOException {
+        Path draft = Files.createTempFile(dataDirectory, ".export-", ".csv");
+        try {
+            try (Writer out = Files.newBufferedWriter(draft, StandardCharsets.UTF_8)) {
+                export(spec, out, format);
+            }
+            copyAll(draft, target);
+        } finally {
+            Files.deleteIfExists(draft);
+        }
+    }
+
+    /**
+     * Copies a finished draft, or leaves no file at all if that fails half-way, as on a full disk. Not
+     * moved, because the draft is private to the user and the export is an ordinary file.
+     */
+    static void copyAll(Path draft, Path target) throws IOException {
+        OutputStream out = Files.newOutputStream(target); // if this fails, the target is still as it was
+        try (out) {
+            Files.copy(draft, out);
+        } catch (IOException e) {
+            Files.deleteIfExists(target);
+            throw e;
+        }
     }
 
     /**
@@ -530,17 +570,23 @@ public final class CollectorService implements AutoCloseable {
         }
     }
 
-    /** Stops the schedule, waits up to 30 s for a running collection, then closes the database. */
+    /**
+     * Stops the schedule and a running collection, then closes the database. What the collection has
+     * saved so far is kept, and the next one continues from there.
+     */
     @Override
     public void close() {
         synchronized (lock) {
             if (scheduler != null) {
                 scheduler.close();
             }
+            if (job != null) {
+                job.stop();
+            }
         }
         runner.shutdown();
         try {
-            if (!runner.awaitTermination(30, TimeUnit.SECONDS)) {
+            if (!runner.awaitTermination(30, TimeUnit.SECONDS)) { // normally immediate: only a database write may still run
                 runner.shutdownNow();
             }
         } catch (InterruptedException e) {

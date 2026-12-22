@@ -137,6 +137,23 @@ class FakeMonitoringServerTest {
         assertTrue(elapsed.compareTo(Duration.ofMillis(6 * 300)) < 0, "elapsed " + elapsed);
     }
 
+    @Test
+    void closingDoesNotWaitForInjectedDelays() throws Exception {
+        String token = token();
+        server.inject("/plants/1", Fault.delay(Duration.ofSeconds(5)), 1);
+        CompletableFuture<?> pending = http.sendAsync(request("/plants/1", token).build(), HttpResponse.BodyHandlers.ofString());
+        while (server.requestCount("/plants/1") == 0) {
+            Thread.sleep(5);
+        }
+        long start = System.nanoTime();
+
+        server.close();
+
+        Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
+        assertTrue(elapsed.compareTo(Duration.ofSeconds(2)) < 0, "elapsed " + elapsed);
+        assertThrows(Exception.class, pending::join, "the client sees a closed connection, not an answer");
+    }
+
     // ─── helpers ─────────────────────────────────────────────────────────────────
 
     private String token() throws Exception {

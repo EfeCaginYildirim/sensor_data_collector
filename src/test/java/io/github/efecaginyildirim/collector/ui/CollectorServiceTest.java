@@ -1,13 +1,17 @@
 package io.github.efecaginyildirim.collector.ui;
 
+import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
+import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
 import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.persistence.MotorDataReader.MonitorSummary;
 import io.github.efecaginyildirim.collector.ui.CollectorService.ConnectionCheck;
 import io.github.efecaginyildirim.collector.ui.CollectorService.StartResult;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -71,6 +75,16 @@ class CollectorServiceTest {
         assertEquals(NOW, monitors.get(0).collectedUntil().orElseThrow());
         assertEquals(1, service.runs(10).size());
         assertTrue(Files.exists(dir.resolve("data/demo.mv.db")));
+    }
+
+    @Test
+    void aFileThatCannotBeWrittenCompletelyIsNotLeftTruncated() throws Exception {
+        Path target = dir.resolve("motor.csv");
+        Path unreadable = dir.resolve("no-such-draft"); // fails once the target is open, as a full disk does
+
+        assertThrows(IOException.class, () -> CollectorService.copyAll(unreadable, target));
+
+        assertFalse(Files.exists(target));
     }
 
     @Test
@@ -172,5 +186,32 @@ class CollectorServiceTest {
 
         service.updateSettings(Map.of("schedule.enabled", "false"));
         assertTrue(service.status().nextRun().isEmpty());
+    }
+
+    @Test
+    @Timeout(20)
+    void closingDuringACollectionIsQuickAndLeavesAReadableDatabase() throws Exception {
+        SyntheticFleet fleet = SyntheticFleet.create(1, List.of(1001, 1002), SyntheticFleet.Options.defaults(1, NOW));
+        try (FakeMonitoringServer api = FakeMonitoringServer.start(fleet, CLOCK, "demo", "demo")) {
+            api.inject(r -> r.monitorId().orElse(0) == 1002, FakeMonitoringServer.Fault.delay(Duration.ofSeconds(60)), -1);
+            service = new CollectorService(dir, CLOCK);
+            assertEquals(List.of(), service.updateSettings(Map.of(
+                "ui.mode", "api", "api.base-url", api.baseUri().toString(), "api.username", "demo", "api.password", "demo",
+                "collection.plant-id", "1", "collection.monitor-ids", "1001,1002", "collection.initial-start-date", "2025-05-01")));
+            service.startRun();
+            while (service.progress().monitors().stream().noneMatch(m -> m.state().equals("done"))) {
+                Thread.sleep(10);
+            }
+
+            long start = System.nanoTime();
+            service.close();
+            Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
+
+            assertTrue(elapsed.compareTo(Duration.ofSeconds(5)) < 0, "a slow request must not hold up closing: " + elapsed);
+            service = new CollectorService(dir, CLOCK);
+            assertEquals("PARTIAL", service.runs(10).get(0).status(), "the stopped run is in the history");
+            assertEquals(List.of(1001), service.monitors().stream().filter(m -> m.computedSamples() > 0)
+                .map(MonitorSummary::monitorId).toList(), "what was saved is still there");
+        }
     }
 }

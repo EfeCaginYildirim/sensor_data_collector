@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Builds the desktop app for the current OS: a trimmed Java runtime (jlink) plus a native launcher
-# (jpackage), zipped. The result runs without an installed Java; double-clicking it starts the
-# local web UI ("ui" is the default argument) and opens the browser.
+# (jpackage), zipped. The result runs without an installed Java; double-clicking it opens the app's
+# window ("ui" is the default argument).
+#
+# The window comes from SWT, which has one library per system; Maven fetches the one for this
+# computer. The Linux package leaves it out and opens the browser: SWT needs WebKitGTK there, which
+# the user may not have.
 #
 # Usage: packaging/package.sh <shaded-jar> <version> <output-dir>
 #   e.g. packaging/package.sh target/sensor-data-collector-2.0.0.jar 2.0.0 dist
@@ -36,12 +40,36 @@ esac
 mkdir -p "$work/input" "$out"
 cp "$jar" "$work/input/app.jar"
 cp "$here/../LICENSE" "$here/../THIRD_PARTY_NOTICES.md" "$work/input/"
+jars=("$jar")
+
+if [ "$os" != linux ]; then
+  mkdir "$work/swt"
+  swt_dir="$work/swt"
+  [ "$os" = windows ] && swt_dir=$(cygpath -m "$swt_dir")
+  (cd "$here/.." && mvn -B -q dependency:copy -DoutputDirectory="$swt_dir")
+  (
+    cd "$work/swt"
+    jar --extract --file swt.jar
+    # the native libraries go next to the jar, or SWT would unpack them into the user's home folder
+    case "$os" in
+      macos) mv libswt-cocoa-*.jnilib libswt-pi-cocoa-*.jnilib "$work/input/" ;;
+      windows) mv swt-win32-*.dll swt-gdip-*.dll swt-osversion-*.dll WebView2Loader.dll "$work/input/" ;;
+    esac
+    # left out: the bridges to AWT and OpenGL, 4.6 MB of files for SWT's own developers, and the
+    # signature, which no longer fits. The licence texts (about.html, about_files) stay in the jar.
+    rm -rf swt.jar ./*.jnilib ./*.dll .api_description META-INF/ECLIPSE_.*
+    find . -name '*.bridgesupport*' -delete
+    sed '/^[[:space:]]*$/q' META-INF/MANIFEST.MF > "$work/swt-manifest"
+    jar --create --file "$work/input/swt.jar" --manifest "$work/swt-manifest" -C . .
+  )
+  jars+=("$work/input/swt.jar")
+fi
 
 # Modules the app needs, plus ones jdeps cannot see: EC cryptography for TLS to the vendor API.
 # H2's optional tools (web console, Java-source functions, scripting) pull in the AWT/Swing stack,
 # a compiler and a script engine; the app uses none of them, and leaving them out saves ~30 MB.
 optional='java.desktop|java.compiler|java.scripting|java.instrument'
-modules=$(jdeps --ignore-missing-deps --multi-release 21 --print-module-deps "$jar" \
+modules=$(jdeps --ignore-missing-deps --multi-release 21 --print-module-deps "${jars[@]}" \
   | tr ',' '\n' | grep -vxE "$optional" | tr '\n' ',' | sed 's/,$//')
 modules="$modules,jdk.crypto.ec"
 echo "runtime modules: $modules"
@@ -68,17 +96,21 @@ args=(
   --icon "$icon"
   --dest "$work/image"
 )
-[ "$os" = macos ] && args+=(--mac-package-identifier io.github.efecaginyildirim.sensordatacollector)
+# jpackage's launcher puts the folder of the jars in the place of $APPDIR
+[ "$os" != linux ] && args+=(--java-options '-Dswt.library.path=$APPDIR')
+# macOS only lets the first thread of a program draw windows
+[ "$os" = macos ] && args+=(--java-options -XstartOnFirstThread
+  --mac-package-identifier io.github.efecaginyildirim.sensordatacollector)
 jpackage "${args[@]}"
 
 base="$name-$version-$os-$arch"
 case "$os" in
   macos)
     app="$work/image/$name.app"
-    # The app has no window of its own (it lives in the browser), so it should not sit in the Dock
-    # as an unresponsive icon. LSUIElement makes it a background agent; re-sign after the edit.
-    plutil -insert LSUIElement -bool YES "$app/Contents/Info.plist"
+    # The name in the menu bar. jpackage allows 15 characters for it, so set it here and sign again.
+    plutil -replace CFBundleName -string "Sensor Data Collector" "$app/Contents/Info.plist"
     codesign --force --deep --sign - "$app"
+    codesign --verify --deep --strict "$app"
     ditto -c -k --sequesterRsrc --keepParent "$app" "$out/$base.zip"
     ;;
   windows)
