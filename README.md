@@ -216,6 +216,7 @@ logs an error. Examples of what the tests pin down:
 - ten days of downtime leave no gap;
 - a failing chunk keeps only the gap-free prefix, and the next run resumes there;
 - a database error is reported as a failure (the first version reported it as "0 new rows");
+- a misspelled option or configuration key is an error, not a silent default;
 - the chart of a filtered dataset has exactly as many rows as its CSV export;
 - the change filter never drops a monitor's first or last row;
 - the chart belongs to the monitor clicked last, however late the answer for an earlier one arrives;
@@ -274,7 +275,7 @@ docker compose up --build
 All keys are in [`config/collector.example.properties`](config/collector.example.properties).
 Any key can be overridden by an environment variable: `SDC_` + the key in upper case with `.` and
 `-` replaced by `_` (e.g. `api.max-concurrent-requests` → `SDC_API_MAX_CONCURRENT_REQUESTS`).
-Invalid configuration is reported all at once, with every problem listed.
+Invalid configuration is reported all at once, with every problem listed, including misspelled keys in the file.
 
 | Key | Default | Meaning |
 |---|---|---|

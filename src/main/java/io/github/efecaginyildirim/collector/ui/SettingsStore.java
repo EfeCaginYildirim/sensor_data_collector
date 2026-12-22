@@ -190,7 +190,8 @@ public final class SettingsStore {
     public static AppConfig apiConfig(Map<String, String> settings) {
         Properties p = new Properties();
         settings.forEach((k, v) -> {
-            if (!v.isEmpty() && (k.startsWith("api.") || k.startsWith("collection.") || k.startsWith("schedule."))) {
+            if (!v.isEmpty() && !k.equals("schedule.enabled") // only the app itself knows that one
+                && (k.startsWith("api.") || k.startsWith("collection.") || k.startsWith("schedule."))) {
                 p.setProperty(k, v);
             }
         });
