@@ -262,8 +262,8 @@ public final class CollectorService implements AutoCloseable {
     }
 
     /**
-     * Writes a dataset to a CSV file. Rows go to a draft in the data folder first, so a failing export
-     * never leaves a truncated file behind or destroys the file it was going to replace.
+     * Writes a dataset to a CSV file. Rows go to a draft in the data folder first, so that a failing
+     * export does not touch the file it was going to replace.
      *
      * @param spec   the selection
      * @param target the file to create or replace
@@ -276,12 +276,23 @@ public final class CollectorService implements AutoCloseable {
             try (Writer out = Files.newBufferedWriter(draft, StandardCharsets.UTF_8)) {
                 export(spec, out, format);
             }
-            // copied as a stream, not moved: the draft is private to the user, the export is an ordinary file
-            try (OutputStream out = Files.newOutputStream(target)) {
-                Files.copy(draft, out);
-            }
+            copyAll(draft, target);
         } finally {
             Files.deleteIfExists(draft);
+        }
+    }
+
+    /**
+     * Copies a finished draft, or leaves no file at all if that fails half-way, as on a full disk. Not
+     * moved, because the draft is private to the user and the export is an ordinary file.
+     */
+    static void copyAll(Path draft, Path target) throws IOException {
+        OutputStream out = Files.newOutputStream(target); // if this fails, the target is still as it was
+        try (out) {
+            Files.copy(draft, out);
+        } catch (IOException e) {
+            Files.deleteIfExists(target);
+            throw e;
         }
     }
 

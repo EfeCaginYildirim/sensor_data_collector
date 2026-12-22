@@ -165,6 +165,7 @@ class WindowApiTest {
 
         assertFalse(error.contains("Exception"), error);
         assertTrue(error.contains("motor.csv"), error);
+        assertTrue(Files.isDirectory(dir.resolve("motor.csv")), "what was there is untouched");
     }
 
     @Test

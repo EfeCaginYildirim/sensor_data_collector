@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -74,6 +75,16 @@ class CollectorServiceTest {
         assertEquals(NOW, monitors.get(0).collectedUntil().orElseThrow());
         assertEquals(1, service.runs(10).size());
         assertTrue(Files.exists(dir.resolve("data/demo.mv.db")));
+    }
+
+    @Test
+    void aFileThatCannotBeWrittenCompletelyIsNotLeftTruncated() throws Exception {
+        Path target = dir.resolve("motor.csv");
+        Path unreadable = dir.resolve("no-such-draft"); // fails once the target is open, as a full disk does
+
+        assertThrows(IOException.class, () -> CollectorService.copyAll(unreadable, target));
+
+        assertFalse(Files.exists(target));
     }
 
     @Test
