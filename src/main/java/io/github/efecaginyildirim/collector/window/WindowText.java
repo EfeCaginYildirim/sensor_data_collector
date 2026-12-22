@@ -15,13 +15,13 @@ public enum WindowText {
     NO_WEB_VIEW(
         "Sensor Data Collector needs Microsoft Edge WebView2 to show its window, and this computer does not have it. Install it, then start the app again.",
         "Sensor Data Collector a besoin de Microsoft Edge WebView2 pour afficher sa fenêtre, et cet ordinateur ne l'a pas. Installez-le, puis relancez l'application."),
-    OPEN_DOWNLOAD_PAGE("Open download page", "Ouvrir la page de téléchargement"),
+    DOWNLOAD("Download", "Télécharger"),
 
     QUIT_WHILE_COLLECTING(
         "A collection is still running. If you quit now, the monitors collected so far are kept and the next collection fetches the rest.",
         "Une collecte est en cours. Si vous quittez maintenant, les capteurs déjà collectés sont conservés et la prochaine collecte récupère le reste."),
     QUIT("Quit", "Quitter"),
-    KEEP_OPEN("Keep collecting", "Continuer la collecte"),
+    CANCEL("Cancel", "Annuler"),
 
     SAVE_DATASET("Save dataset", "Enregistrer le jeu de données"),
     CSV_FILES("CSV files", "Fichiers CSV"),

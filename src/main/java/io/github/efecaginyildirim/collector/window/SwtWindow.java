@@ -95,7 +95,7 @@ final class SwtWindow implements AppWindow {
         try {
             return new Browser(shell, SWT.NONE);
         } catch (SWTError e) {
-            if (e.code == SWT.ERROR_NOT_IMPLEMENTED && ask(WindowText.NO_WEB_VIEW, WindowText.OPEN_DOWNLOAD_PAGE, WindowText.CLOSE)) {
+            if (e.code == SWT.ERROR_NOT_IMPLEMENTED && ask(WindowText.NO_WEB_VIEW, WindowText.DOWNLOAD, WindowText.CLOSE)) {
                 Program.launch(WEBVIEW2_DOWNLOAD);
             }
             display.dispose();
@@ -206,7 +206,7 @@ final class SwtWindow implements AppWindow {
     }
 
     private boolean mayClose() {
-        return !host.collecting() || ask(WindowText.QUIT_WHILE_COLLECTING, WindowText.QUIT, WindowText.KEEP_OPEN);
+        return !host.collecting() || ask(WindowText.QUIT_WHILE_COLLECTING, WindowText.QUIT, WindowText.CANCEL);
     }
 
     private void closeNow() {
