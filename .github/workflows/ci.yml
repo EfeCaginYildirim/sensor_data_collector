@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env: # a copy of Maven Central comes first, because the original refuses GitHub's runners now and then
+  MAVEN_ARGS: --settings .github/maven-settings.xml
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -91,7 +94,7 @@ jobs:
     name: UI tests (${{ matrix.browser }})
     needs: build # which leaves its downloads in the cache
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30 # the browsers' libraries can take a while to download
     strategy:
       fail-fast: false
       matrix:
