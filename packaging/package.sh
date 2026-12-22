@@ -8,7 +8,7 @@
 # the user may not have.
 #
 # Usage: packaging/package.sh <shaded-jar> <version> <output-dir>
-#   e.g. packaging/package.sh target/sensor-data-collector-2.0.0.jar 2.0.0 dist
+#   e.g. packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist
 #
 # Output: SensorDataCollector-<version>-windows-x64.zip  (folder with SensorDataCollector.exe)
 #         SensorDataCollector-<version>-macos-arm64.zip  (SensorDataCollector.app)

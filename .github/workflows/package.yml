@@ -38,7 +38,7 @@ jobs:
         run: |
           version=$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          cp "target/sensor-data-collector-$version.jar" app.jar
+          cp target/sensor-data-collector.jar app.jar
 
       - uses: actions/upload-artifact@v4
         with:

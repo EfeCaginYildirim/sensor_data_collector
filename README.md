@@ -14,8 +14,8 @@ the vendor, and measurably parallel. Data can go to SQL Server or to a single em
 
 ```bash
 mvn -q package -DskipTests
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar ui     # the app, in your browser
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar demo   # same idea on the console
+java -jar target/sensor-data-collector.jar ui     # the app, in your browser
+java -jar target/sensor-data-collector.jar demo   # same idea on the console
 ```
 
 ## Desktop app
@@ -52,7 +52,7 @@ The packages are built and tested on GitHub's Windows and macOS runners: each on
 double-click would, its window has to show the UI, a demo collection runs, a dataset is saved
 through the system's dialog, and closing the window has to end the app
 (`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
-`mvn package -DskipTests && packaging/package.sh target/sensor-data-collector-*.jar 2.0.0 dist`.
+`mvn package -DskipTests && packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist`.
 
 ![Monitors view: motors grouped by machine, each with a velocity strip against its alarm thresholds and a trend chart](docs/screenshots/monitors.png)
 
@@ -247,8 +247,8 @@ Requirements: Java 21, Maven 3.9, SQL Server 2016 SP1 or newer.
 ```bash
 cp config/collector.example.properties config/collector.properties   # git-ignored
 export SDC_API_PASSWORD=...  SDC_DB_PASSWORD=...                     # secrets via environment
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar run         # once; exit 0/2/1
-java -jar target/sensor-data-collector-2.0.0-SNAPSHOT.jar daemon      # daily at schedule.daily-time
+java -jar target/sensor-data-collector.jar run         # once; exit 0/2/1
+java -jar target/sensor-data-collector.jar daemon      # daily at schedule.daily-time
 ```
 
 The schema is created on first start (`src/main/resources/db/{sqlserver,h2}/schema.sql`,
