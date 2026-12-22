@@ -101,7 +101,7 @@ public final class Main {
                 case "demo" -> demo(options, out);
                 case "benchmark" -> benchmark(options, out);
                 case "fake-api" -> fakeApi(options, out);
-                case "ui" -> ui(options, out);
+                case "ui" -> ui(options, out, env);
                 case "help" -> {
                     usage(out);
                     yield 0;
@@ -265,8 +265,8 @@ public final class Main {
         return 0;
     }
 
-    private static int ui(Options o, PrintStream out) throws IOException, InterruptedException {
-        Path dataDirectory = o.value("data-dir").map(Path::of).orElseGet(AppPaths::defaultDataDirectory);
+    private static int ui(Options o, PrintStream out, Map<String, String> env) throws IOException, InterruptedException {
+        Path dataDirectory = dataDirectory(o, env);
         boolean openBrowser = !o.flag("no-browser");
         Logging.configure(o.flag("verbose") ? Level.INFO : Level.WARNING, Optional.of(dataDirectory.resolve("logs")));
 
@@ -308,6 +308,14 @@ public final class Main {
             closed.countDown();
         }
         return 0;
+    }
+
+    /** The desktop app's data folder: {@code --data-dir}, else {@code SDC_DATA_DIR}, else the platform's app-data folder. */
+    static Path dataDirectory(Options o, Map<String, String> env) {
+        return o.value("data-dir")
+            .or(() -> Optional.ofNullable(env.get("SDC_DATA_DIR")).filter(v -> !v.isBlank()))
+            .map(Path::of)
+            .orElseGet(AppPaths::defaultDataDirectory);
     }
 
     // ─── Wiring ──────────────────────────────────────────────────────────────────
@@ -415,7 +423,7 @@ public final class Main {
               --concurrency <list>   benchmark: levels to compare (1,2,4,8,16)
               --port <n>             fake-api: TCP port (8080)
               --host <address>       fake-api: interface to bind (127.0.0.1; use 0.0.0.0 in containers)
-              --data-dir <dir>       ui: settings and data folder (default: the platform's app-data folder)
+              --data-dir <dir>       ui: settings and data folder (default: SDC_DATA_DIR, else the platform's app-data folder)
               --no-browser           ui: print the link instead of opening the browser
 
             Every configuration key can be overridden by an environment variable,

@@ -2,6 +2,7 @@ package io.github.efecaginyildirim.collector.app;
 
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
+import io.github.efecaginyildirim.collector.ui.AppPaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -101,6 +102,18 @@ class MainTest {
         assertEquals(0, r.exitCode(), r.output());
         List<String> rows = r.output().lines().filter(l -> l.matches("^[14]\\s+\\d+\\.\\d+ s.*")).toList();
         assertEquals(2, rows.size(), r.output());
+    }
+
+    @Test
+    void theDataFolderComesFromTheOptionThenTheEnvironmentThenThePlatform() {
+        Main.Options plain = Main.Options.parse(new String[] {"ui"});
+        Main.Options withOption = Main.Options.parse(new String[] {"ui", "--data-dir", "from-option"});
+        Map<String, String> env = Map.of("SDC_DATA_DIR", "from-environment");
+
+        assertEquals(Path.of("from-option"), Main.dataDirectory(withOption, env));
+        assertEquals(Path.of("from-environment"), Main.dataDirectory(plain, env));
+        assertEquals(AppPaths.defaultDataDirectory(), Main.dataDirectory(plain, Map.of()));
+        assertEquals(AppPaths.defaultDataDirectory(), Main.dataDirectory(plain, Map.of("SDC_DATA_DIR", " ")), "blank counts as unset");
     }
 
     static Path writeConfig(Path dir, String baseUrl) throws Exception {
