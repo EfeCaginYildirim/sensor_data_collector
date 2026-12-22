@@ -10,16 +10,10 @@ import io.github.efecaginyildirim.collector.dataset.CsvWriter;
 import io.github.efecaginyildirim.collector.dataset.DatasetPipeline;
 import io.github.efecaginyildirim.collector.dataset.DatasetSpec;
 import io.github.efecaginyildirim.collector.model.ComputedFeature;
-import io.github.efecaginyildirim.collector.model.MonitorInfo.MonitorStatus;
-import io.github.efecaginyildirim.collector.model.MonitorInfo.Reading;
-import io.github.efecaginyildirim.collector.persistence.MotorDataReader.MonitorSummary;
-import io.github.efecaginyildirim.collector.persistence.MotorDataReader.StatusSnapshot;
 import io.github.efecaginyildirim.collector.persistence.DatasetRow;
-import io.github.efecaginyildirim.collector.persistence.RunHistory.RunRecord;
 import io.github.efecaginyildirim.collector.persistence.SampleExclusion;
 import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.time.Timestamps;
-import io.github.efecaginyildirim.collector.ui.CollectorService.ConnectionCheck;
 import io.github.efecaginyildirim.collector.ui.CollectorService.StartResult;
 import io.github.efecaginyildirim.collector.window.AppWindow;
 
@@ -247,22 +241,22 @@ public final class UiServer implements AutoCloseable {
         switch (route) {
             case "GET /api/status" -> {
                 logClient(ex.getRequestHeaders().getFirst("User-Agent"));
-                Http.sendJson(ex, 200, status());
+                Http.sendJson(ex, 200, UiJson.status(service.status(), version, service.language(), window.isPresent()));
             }
-            case "GET /api/features" -> Http.sendJson(ex, 200, features());
-            case "GET /api/monitors" -> Http.sendJson(ex, 200, monitors());
+            case "GET /api/features" -> Http.sendJson(ex, 200, UiJson.features());
+            case "GET /api/monitors" -> Http.sendJson(ex, 200, UiJson.monitors(service.monitors()));
             case "GET /api/monitors/{id}/history" -> Http.sendJson(ex, 200,
-                history(Integer.parseInt(monitor.group(1)), Http.intParam(ex, "limit", 100, 1, 1000)));
+                UiJson.history(service.statusHistory(Integer.parseInt(monitor.group(1)), Http.intParam(ex, "limit", 100, 1, 1000))));
             case "GET /api/monitors/{id}/series" -> Http.sendJson(ex, 200,
                 series(Integer.parseInt(monitor.group(1)), Http.queryParam(ex, "features").orElse("KURTACCLX,BPFO"),
                     Http.intParam(ex, "points", 400, 10, 5000)));
-            case "GET /api/runs" -> Http.sendJson(ex, 200, runs(Http.intParam(ex, "limit", 20, 1, 500)));
+            case "GET /api/runs" -> Http.sendJson(ex, 200, UiJson.runs(service.runs(Http.intParam(ex, "limit", 20, 1, 500))));
             case "POST /api/runs" -> startRun(ex);
-            case "GET /api/progress" -> Http.sendJson(ex, 200, progress());
-            case "GET /api/settings" -> Http.sendJson(ex, 200, settings());
+            case "GET /api/progress" -> Http.sendJson(ex, 200, UiJson.progress(service.progress()));
+            case "GET /api/settings" -> Http.sendJson(ex, 200, UiJson.settings(service.settingsForDisplay()));
             case "PUT /api/settings" -> saveSettings(ex);
             case "PUT /api/language" -> saveLanguage(ex);
-            case "POST /api/settings/test" -> Http.sendJson(ex, 200, connectionCheck(service.testConnection(Http.readStringMap(ex))));
+            case "POST /api/settings/test" -> Http.sendJson(ex, 200, UiJson.connectionCheck(service.testConnection(Http.readStringMap(ex))));
             case "POST /api/dataset/preview" -> datasetPreview(ex);
             case "POST /api/dataset/series" -> datasetSeries(ex);
             case "POST /api/dataset/export" -> datasetExport(ex);
@@ -273,7 +267,7 @@ public final class UiServer implements AutoCloseable {
                 boolean removed = service.removeExclusion(Long.parseLong(exclusion.group(1)));
                 Http.sendJson(ex, removed ? 200 : 404, JSON.createObjectNode().put("removed", removed));
             }
-            case "GET /api/presets" -> Http.sendJson(ex, 200, presets());
+            case "GET /api/presets" -> Http.sendJson(ex, 200, UiJson.presets(service.presets()));
             case "POST /api/presets" -> savePreset(ex);
             case "DELETE /api/presets" -> {
                 boolean removed = service.deletePreset(Http.queryParam(ex, "name").orElse(""));
@@ -321,73 +315,6 @@ public final class UiServer implements AutoCloseable {
 
     // ─── Endpoints ───────────────────────────────────────────────────────────────
 
-    private ObjectNode status() {
-        CollectorService.Status s = service.status();
-        ObjectNode n = JSON.createObjectNode();
-        n.put("version", version);
-        n.put("mode", s.mode().name().toLowerCase(Locale.ROOT));
-        n.put("dataDirectory", s.dataDirectory().toAbsolutePath().toString());
-        n.put("running", s.running());
-        n.put("language", service.language());
-        n.put("window", window.isPresent());
-        putOptional(n, "nextRun", s.nextRun().map(z -> z.toOffsetDateTime().toString()));
-        putOptional(n, "nextRunZone", s.nextRun().map(z -> z.getZone().getId()));
-        return n;
-    }
-
-    private static ArrayNode features() {
-        ArrayNode a = JSON.createArrayNode();
-        for (ComputedFeature f : ComputedFeature.values()) {
-            a.add(f.apiName());
-        }
-        return a;
-    }
-
-    private ArrayNode monitors() {
-        ArrayNode a = JSON.createArrayNode();
-        for (MonitorSummary m : service.monitors()) {
-            ObjectNode n = a.addObject();
-            n.put("monitorId", m.monitorId());
-            n.put("areaName", m.areaName());
-            n.put("machineGroupName", m.machineGroupName());
-            n.put("machineName", m.machineName());
-            n.put("monitorName", m.monitorName());
-            putOptional(n, "collectedUntil", m.collectedUntil().map(Instant::toString));
-            n.put("basicSamples", m.basicSamples());
-            n.put("computedSamples", m.computedSamples());
-            m.latestStatus().ifPresent(s -> n.set("status", status(s)));
-        }
-        return a;
-    }
-
-    private static ObjectNode status(StatusSnapshot snapshot) {
-        MonitorStatus s = snapshot.status();
-        ObjectNode n = JSON.createObjectNode();
-        n.put("collectedAt", snapshot.collectedAt().toString());
-        n.put("healthScore", s.healthScore());
-        n.put("status", s.status());
-        n.put("alarms", s.alarms());
-        n.put("speed", s.speed());
-        n.set("velocityX", reading(s.velocityX()));
-        n.set("velocityY", reading(s.velocityY()));
-        n.set("velocityZ", reading(s.velocityZ()));
-        n.set("temperature", reading(s.temperature()));
-        return n;
-    }
-
-    private static ObjectNode reading(Reading r) {
-        return JSON.createObjectNode().put("value", r.value()).put("operational", r.operational())
-            .put("caution", r.caution()).put("warning", r.warning());
-    }
-
-    private ArrayNode history(int monitorId, int limit) {
-        ArrayNode a = JSON.createArrayNode();
-        for (StatusSnapshot s : service.statusHistory(monitorId, limit)) {
-            a.addObject().put("collectedAt", s.collectedAt().toString()).put("healthScore", s.status().healthScore());
-        }
-        return a;
-    }
-
     private ObjectNode series(int monitorId, String featureList, int points) {
         List<ComputedFeature> features = new ArrayList<>();
         for (String name : featureList.split(",")) {
@@ -401,45 +328,7 @@ public final class UiServer implements AutoCloseable {
         if (features.isEmpty() || features.size() > 8) {
             throw new IllegalArgumentException("request between 1 and 8 features");
         }
-        return seriesJson(service.series(monitorId, features, points));
-    }
-
-    private static ObjectNode seriesJson(Series s) {
-        ObjectNode n = JSON.createObjectNode();
-        ArrayNode names = n.putArray("features");
-        s.features().forEach(f -> names.add(f.apiName()));
-        ArrayNode times = n.putArray("times");
-        s.times().forEach(times::add);
-        ArrayNode values = n.putArray("values");
-        for (List<Double> column : s.values()) {
-            ArrayNode c = values.addArray();
-            column.forEach(v -> {
-                if (v == null) {
-                    c.addNull();
-                } else {
-                    c.add(v);
-                }
-            });
-        }
-        n.put("sourceRows", s.sourceRows());
-        return n;
-    }
-
-    private ArrayNode runs(int limit) {
-        ArrayNode a = JSON.createArrayNode();
-        for (RunRecord r : service.runs(limit)) {
-            ObjectNode n = a.addObject();
-            n.put("runId", r.runId());
-            n.put("startedAt", r.startedAt().toString());
-            n.put("elapsedMs", r.elapsed().toMillis());
-            n.put("status", r.status());
-            putOptional(n, "failure", r.failure());
-            n.put("monitorsTotal", r.monitorsTotal());
-            n.put("monitorsFailed", r.monitorsFailed());
-            n.put("newRows", r.newRows());
-            n.put("summary", r.summary());
-        }
-        return a;
+        return UiJson.series(service.series(monitorId, features, points));
     }
 
     private void startRun(HttpExchange ex) throws IOException {
@@ -452,36 +341,6 @@ public final class UiServer implements AutoCloseable {
                 service.progress().lastSummary().orElse("the settings are incomplete")));
             default -> throw new IllegalStateException(result.name());
         }
-    }
-
-    private ObjectNode progress() {
-        ProgressTracker.Progress p = service.progress();
-        ObjectNode n = JSON.createObjectNode();
-        n.put("running", p.running());
-        putOptional(n, "runId", p.runId());
-        putOptional(n, "startedAt", p.startedAt().map(Instant::toString));
-        n.put("chunksTotal", p.chunksTotal());
-        n.put("chunksDone", p.chunksDone());
-        putOptional(n, "lastStatus", p.lastStatus());
-        putOptional(n, "lastSummary", p.lastSummary());
-        ArrayNode monitors = n.putArray("monitors");
-        for (ProgressTracker.MonitorProgress m : p.monitors()) {
-            ObjectNode mn = monitors.addObject();
-            mn.put("monitorId", m.monitorId());
-            mn.put("state", m.state());
-            mn.put("chunksTotal", m.chunksTotal());
-            mn.put("chunksDone", m.chunksDone());
-            mn.put("chunksFailed", m.chunksFailed());
-            putOptional(mn, "outcome", m.outcome());
-            putOptional(mn, "error", m.error());
-        }
-        return n;
-    }
-
-    private ObjectNode settings() {
-        ObjectNode n = JSON.createObjectNode();
-        service.settingsForDisplay().forEach(n::put);
-        return n;
     }
 
     private void saveLanguage(HttpExchange ex) throws IOException {
@@ -499,7 +358,7 @@ public final class UiServer implements AutoCloseable {
     private void saveSettings(HttpExchange ex) throws IOException {
         List<String> problems = service.updateSettings(Http.readStringMap(ex));
         if (problems.isEmpty()) {
-            ObjectNode n = settings();
+            ObjectNode n = UiJson.settings(service.settingsForDisplay());
             n.put("saved", true);
             Http.sendJson(ex, 200, n);
         } else {
@@ -510,16 +369,6 @@ public final class UiServer implements AutoCloseable {
         }
     }
 
-    private static ObjectNode connectionCheck(ConnectionCheck c) {
-        ObjectNode n = JSON.createObjectNode().put("ok", c.ok()).put("message", c.message());
-        ArrayNode found = n.putArray("found");
-        c.found().forEach(found::add);
-        ArrayNode missing = n.putArray("missing");
-        c.missing().forEach(missing::add);
-        c.problems().forEach(n.putArray("problems")::add);
-        return n;
-    }
-
     // ─── Datasets, exclusions, presets ──────────────────────────────────────────
 
     private void datasetPreview(HttpExchange ex) throws IOException {
@@ -528,24 +377,7 @@ public final class UiServer implements AutoCloseable {
         int limit = Math.max(1, Math.min(1000, body.path("limit").asInt(100)));
         List<DatasetRow> rows = new ArrayList<>();
         DatasetPipeline.Stats stats = service.preview(spec, limit, rows);
-        ObjectNode n = JSON.createObjectNode();
-        ArrayNode columns = n.putArray("columns");
-        columns.add("time_utc").add("monitor_id");
-        spec.features().forEach(f -> columns.add(f.apiName()));
-        ArrayNode data = n.putArray("rows");
-        for (DatasetRow r : rows) {
-            ArrayNode row = data.addArray().add(r.time().toString()).add(r.monitorId());
-            r.values().forEach(v -> {
-                if (v == null) {
-                    row.addNull();
-                } else {
-                    row.add(v);
-                }
-            });
-        }
-        n.set("stats", DatasetJson.stats(stats));
-        n.put("truncated", stats.written() > rows.size());
-        Http.sendJson(ex, 200, n);
+        Http.sendJson(ex, 200, DatasetJson.preview(spec, rows, stats));
     }
 
     private void datasetSeries(HttpExchange ex) throws IOException {
@@ -559,7 +391,7 @@ public final class UiServer implements AutoCloseable {
         List<ComputedFeature> plot = body.has("plot")
             ? DatasetJson.features(body.get("plot"), "plot")
             : spec.features().subList(0, Math.min(2, spec.features().size()));
-        Http.sendJson(ex, 200, seriesJson(service.datasetSeries(spec, monitorId.asInt(), plot, points)));
+        Http.sendJson(ex, 200, UiJson.series(service.datasetSeries(spec, monitorId.asInt(), plot, points)));
     }
 
     private void datasetExport(HttpExchange ex) throws IOException {
@@ -629,9 +461,7 @@ public final class UiServer implements AutoCloseable {
                 ids.add(Integer.parseInt(part.strip()));
             }
         }
-        ArrayNode a = JSON.createArrayNode();
-        service.exclusions(ids).forEach(e -> a.add(exclusionJson(e)));
-        return a;
+        return UiJson.exclusions(service.exclusions(ids));
     }
 
     private void addExclusion(HttpExchange ex) throws IOException {
@@ -648,20 +478,7 @@ public final class UiServer implements AutoCloseable {
             throw new IllegalArgumentException("the range must end after it starts");
         }
         SampleExclusion e = service.addExclusion(monitorId.asInt(), new TimeWindow(from, to), body.path("reason").asText(""));
-        Http.sendJson(ex, 201, exclusionJson(e));
-    }
-
-    private static ObjectNode exclusionJson(SampleExclusion e) {
-        return JSON.createObjectNode().put("id", e.id()).put("monitorId", e.monitorId())
-            .put("from", e.window().start().toString()).put("to", e.window().end().toString())
-            .put("reason", e.reason()).put("createdAt", e.createdAt().toString());
-    }
-
-    private ArrayNode presets() {
-        ArrayNode a = JSON.createArrayNode();
-        service.presets().forEach(p -> a.addObject().put("name", p.name()).put("savedAt", p.savedAt().toString())
-            .set("spec", DatasetJson.toJson(p.spec())));
-        return a;
+        Http.sendJson(ex, 201, UiJson.exclusion(e));
     }
 
     private void savePreset(HttpExchange ex) throws IOException {
@@ -671,10 +488,6 @@ public final class UiServer implements AutoCloseable {
     }
 
     // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-    private static void putOptional(ObjectNode n, String field, Optional<String> value) {
-        value.ifPresentOrElse(v -> n.put(field, v), () -> n.putNull(field));
-    }
 
     private static boolean constantTimeEquals(String a, String b) {
         return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
