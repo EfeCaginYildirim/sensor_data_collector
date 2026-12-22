@@ -276,9 +276,11 @@ public final class FakeMonitoringServer implements AutoCloseable {
         maxInFlight.set(0);
     }
 
+    /** Stops at once: answers still held back by an injected delay are dropped. */
     @Override
     public void close() {
         server.stop(0);
+        executor.shutdownNow();
         executor.close();
     }
 

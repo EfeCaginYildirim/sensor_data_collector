@@ -111,6 +111,7 @@ public final class CollectorService implements AutoCloseable {
     private final Object lock = new Object();
 
     private boolean busy;
+    private CollectionJob job;
     private JdbcMotorDataRepository repository;
     private Mode repositoryMode;
     private FakeMonitoringServer demoServer;
@@ -140,7 +141,7 @@ public final class CollectorService implements AutoCloseable {
      * @return whether the run was started
      */
     public StartResult startRun() {
-        CollectionJob job;
+        CollectionJob next;
         JdbcMotorDataRepository repo;
         synchronized (lock) {
             if (busy) {
@@ -149,16 +150,17 @@ public final class CollectorService implements AutoCloseable {
             Map<String, String> s = settings.load();
             try {
                 repo = repositoryFor(SettingsStore.mode(s));
-                job = buildJob(s, repo);
+                next = buildJob(s, repo);
             } catch (ConfigException e) {
                 progress.runAborted("INVALID_SETTINGS", e.getMessage());
                 return StartResult.INVALID_SETTINGS;
             }
             busy = true;
+            job = next;
         }
         runner.execute(() -> {
             try {
-                job.run(RunListener.all(progress, new RunHistoryListener(repo)));
+                next.run(RunListener.all(progress, new RunHistoryListener(repo)));
             } catch (RuntimeException | Error e) {
                 LOG.log(System.Logger.Level.ERROR, "collection run failed unexpectedly", e);
                 progress.runAborted("FAILED", "Run failed unexpectedly: " + e);
@@ -530,17 +532,23 @@ public final class CollectorService implements AutoCloseable {
         }
     }
 
-    /** Stops the schedule, waits up to 30 s for a running collection, then closes the database. */
+    /**
+     * Stops the schedule and a running collection, then closes the database. What the collection has
+     * saved so far is kept, and the next one continues from there.
+     */
     @Override
     public void close() {
         synchronized (lock) {
             if (scheduler != null) {
                 scheduler.close();
             }
+            if (job != null) {
+                job.stop();
+            }
         }
         runner.shutdown();
         try {
-            if (!runner.awaitTermination(30, TimeUnit.SECONDS)) {
+            if (!runner.awaitTermination(30, TimeUnit.SECONDS)) { // normally immediate: only a database write may still run
                 runner.shutdownNow();
             }
         } catch (InterruptedException e) {
