@@ -106,13 +106,7 @@ final class DatasetJson {
         ArrayNode data = n.putArray("rows");
         for (DatasetRow r : rows) {
             ArrayNode row = data.addArray().add(r.time().toString()).add(r.monitorId());
-            r.values().forEach(v -> {
-                if (v == null) {
-                    row.addNull();
-                } else {
-                    row.add(v);
-                }
-            });
+            r.values().forEach(row::add); // a missing value becomes null
         }
         n.set("stats", stats(stats));
         n.put("truncated", stats.written() > rows.size());

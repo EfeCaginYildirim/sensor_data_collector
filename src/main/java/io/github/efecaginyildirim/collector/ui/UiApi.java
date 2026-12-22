@@ -150,9 +150,7 @@ final class UiApi {
         if (problems.isEmpty()) {
             Http.sendJson(ex, 200, JSON.createObjectNode().put("saved", true).put("language", language));
         } else {
-            ObjectNode n = JSON.createObjectNode().put("saved", false);
-            problems.forEach(n.putArray("problems")::add);
-            Http.sendJson(ex, 400, n);
+            sendProblems(ex, problems);
         }
     }
 
@@ -163,11 +161,14 @@ final class UiApi {
             n.put("saved", true);
             Http.sendJson(ex, 200, n);
         } else {
-            ObjectNode n = JSON.createObjectNode().put("saved", false);
-            ArrayNode list = n.putArray("problems");
-            problems.forEach(list::add);
-            Http.sendJson(ex, 400, n);
+            sendProblems(ex, problems);
         }
+    }
+
+    private static void sendProblems(HttpExchange ex, List<String> problems) throws IOException {
+        ObjectNode n = JSON.createObjectNode().put("saved", false);
+        problems.forEach(n.putArray("problems")::add);
+        Http.sendJson(ex, 400, n);
     }
 
     // ─── Datasets, exclusions, presets ──────────────────────────────────────────
@@ -184,15 +185,12 @@ final class UiApi {
     private void datasetSeries(HttpExchange ex) throws IOException {
         JsonNode body = Http.readJson(ex);
         DatasetSpec spec = DatasetJson.spec(body.get("spec"));
-        JsonNode monitorId = body.get("monitorId");
-        if (monitorId == null || !monitorId.canConvertToInt()) {
-            throw new IllegalArgumentException("monitorId is required");
-        }
+        int monitorId = monitorId(body);
         int points = Math.max(10, Math.min(5000, body.path("points").asInt(600)));
         List<ComputedFeature> plot = body.has("plot")
             ? DatasetJson.features(body.get("plot"), "plot")
             : spec.features().subList(0, Math.min(2, spec.features().size()));
-        Http.sendJson(ex, 200, UiJson.series(service.datasetSeries(spec, monitorId.asInt(), plot, points)));
+        Http.sendJson(ex, 200, UiJson.series(service.datasetSeries(spec, monitorId, plot, points)));
     }
 
     private void datasetExport(HttpExchange ex) throws IOException {
@@ -247,6 +245,14 @@ final class UiApi {
         }
     }
 
+    private static int monitorId(JsonNode body) {
+        JsonNode id = body.get("monitorId");
+        if (id == null || !id.canConvertToInt()) {
+            throw new IllegalArgumentException("monitorId is required");
+        }
+        return id.asInt();
+    }
+
     private static String exportFileName() {
         return "dataset-" + FILE_TIME.format(Instant.now()) + ".csv";
     }
@@ -267,10 +273,7 @@ final class UiApi {
 
     private void addExclusion(HttpExchange ex) throws IOException {
         JsonNode body = Http.readJson(ex);
-        JsonNode monitorId = body.get("monitorId");
-        if (monitorId == null || !monitorId.canConvertToInt()) {
-            throw new IllegalArgumentException("monitorId is required");
-        }
+        int monitorId = monitorId(body);
         Instant from = Timestamps.parse(body.path("from").asText(null))
             .orElseThrow(() -> new IllegalArgumentException("from must be a timestamp"));
         Instant to = Timestamps.parse(body.path("to").asText(null))
@@ -278,7 +281,7 @@ final class UiApi {
         if (!from.isBefore(to)) {
             throw new IllegalArgumentException("the range must end after it starts");
         }
-        SampleExclusion e = service.addExclusion(monitorId.asInt(), new TimeWindow(from, to), body.path("reason").asText(""));
+        SampleExclusion e = service.addExclusion(monitorId, new TimeWindow(from, to), body.path("reason").asText(""));
         Http.sendJson(ex, 201, UiJson.exclusion(e));
     }
 

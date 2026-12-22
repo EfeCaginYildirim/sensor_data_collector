@@ -99,14 +99,7 @@ final class UiJson {
         s.times().forEach(times::add);
         ArrayNode values = n.putArray("values");
         for (List<Double> column : s.values()) {
-            ArrayNode c = values.addArray();
-            column.forEach(v -> {
-                if (v == null) {
-                    c.addNull();
-                } else {
-                    c.add(v);
-                }
-            });
+            column.forEach(values.addArray()::add); // a missing value becomes null
         }
         n.put("sourceRows", s.sourceRows());
         return n;
