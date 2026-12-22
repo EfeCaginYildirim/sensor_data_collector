@@ -1,10 +1,13 @@
 package io.github.efecaginyildirim.collector.api;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
@@ -36,6 +39,19 @@ class RetryPolicyTest {
             assertTrue(range[0] >= 0 && range[1] <= ceiling.toMillis(), "within [0, ceiling]");
             assertTrue(range[1] - range[0] > ceiling.toMillis() / 2, "spread over the range, not stuck");
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "-", value = {"7, PT7S", "' 7 ', PT7S", "0, PT0S", "86400, PT1M", // never longer than a minute
+        "-, -", "-1, -", "soon, -", "'Wed, 21 Oct 2026 07:28:00 GMT', -"})
+    void onlyANumberOfSecondsReplacesTheUsualDelay(String retryAfter, Duration delay) {
+        assertEquals(Optional.ofNullable(delay), RetryPolicy.defaults(3).retryAfter(retryAfter));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"408, true", "429, true", "500, true", "503, true", "400, false", "401, false", "404, false"})
+    void onlyProblemsThatMayPassAreRetried(int status, boolean retried) {
+        assertEquals(retried, RetryPolicy.isRetryableStatus(status));
     }
 
     @Test
