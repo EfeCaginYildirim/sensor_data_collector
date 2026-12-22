@@ -55,6 +55,7 @@ final class SwtWindow implements AppWindow {
     private final Browser browser;
     private volatile URI page = URI.create("about:blank");
     private int openDialogs;
+    private boolean loaded;
 
     private SwtWindow(Display display, Host host) {
         this.display = display;
@@ -78,7 +79,10 @@ final class SwtWindow implements AppWindow {
         browser = createBrowser();
         browser.addLocationListener(LocationListener.changingAdapter(e -> e.doit = belongsToApp(page, e.location)));
         browser.addOpenWindowListener(e -> e.required = true); // and no browser to open it in: there are no pop-ups
-        browser.addProgressListener(ProgressListener.completedAdapter(e -> translateMenus.run())); // a new language reloads the page
+        browser.addProgressListener(ProgressListener.completedAdapter(e -> {
+            loaded = true;
+            translateMenus.run(); // a new language reloads the page
+        }));
         shell.layout();
     }
 
@@ -120,8 +124,15 @@ final class SwtWindow implements AppWindow {
     @Override
     public void runUntilClosed() {
         while (!shell.isDisposed()) {
-            if (!display.readAndDispatch()) {
-                display.sleep();
+            try {
+                if (!display.readAndDispatch()) {
+                    display.sleep();
+                }
+            } catch (RuntimeException | SWTError e) { // from WebView2, which goes on starting after its constructor
+                LOG.log(System.Logger.Level.ERROR, "the web view failed", e);
+                if (!loaded) {
+                    fail(text(WindowText.WEB_VIEW_FAILED, e.getMessage()));
+                }
             }
         }
         display.dispose();
