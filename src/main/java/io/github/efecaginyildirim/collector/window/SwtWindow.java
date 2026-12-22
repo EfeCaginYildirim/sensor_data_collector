@@ -70,12 +70,13 @@ final class SwtWindow implements AppWindow {
         }
         shell.addListener(SWT.Close, this::closeButton);
         display.addListener(SWT.Close, this::quitBySystem);
+        Runnable translateMenus = createMenus(); // before the window opens: macOS takes them over when it becomes active
         shell.open();
 
         browser = createBrowser();
         browser.addLocationListener(LocationListener.changingAdapter(e -> e.doit = belongsToApp(page, e.location)));
         browser.addOpenWindowListener(e -> e.required = true); // and no browser to open it in: there are no pop-ups
-        createMenus();
+        browser.addProgressListener(ProgressListener.completedAdapter(e -> translateMenus.run())); // a new language reloads the page
         shell.layout();
     }
 
@@ -239,12 +240,16 @@ final class SwtWindow implements AppWindow {
         return Optional.ofNullable(dialog.open()).map(Path::of);
     }
 
-    /** macOS has a menu bar outside the window, and expects at least these commands there. Windows needs none. */
-    private void createMenus() {
+    /**
+     * macOS has a menu bar outside the window, and expects at least these commands there. Windows needs none.
+     *
+     * @return puts the menus into the user's current language
+     */
+    private Runnable createMenus() {
         Menu bar = display.getMenuBar();
         Menu app = display.getSystemMenu();
         if (bar == null || app == null) {
-            return;
+            return () -> { };
         }
         MenuItem windowItem = new MenuItem(bar, SWT.CASCADE);
         Menu window = new Menu(windowItem);
@@ -252,7 +257,6 @@ final class SwtWindow implements AppWindow {
         MenuItem minimize = menuItem(window, 'M', () -> shell.setMinimized(true));
         MenuItem close = menuItem(window, 'W', shell::close);
 
-        // the page reloads when the user picks another language, and the menus follow it
         Runnable translate = () -> {
             for (MenuItem item : app.getItems()) {
                 appMenuText(item.getID()).ifPresent(t -> item.setText(text(t, NAME)));
@@ -262,8 +266,6 @@ final class SwtWindow implements AppWindow {
             close.setText(text(WindowText.CLOSE));
         };
         translate.run();
-        browser.addProgressListener(ProgressListener.completedAdapter(e -> translate.run()));
-
         for (MenuItem item : app.getItems()) {
             switch (item.getID()) {
                 case SWT.ID_ABOUT -> item.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> about()));
@@ -272,6 +274,7 @@ final class SwtWindow implements AppWindow {
                 default -> { }
             }
         }
+        return translate;
     }
 
     private static MenuItem menuItem(Menu menu, char key, Runnable action) {
