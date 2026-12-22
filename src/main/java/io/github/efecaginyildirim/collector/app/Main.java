@@ -179,7 +179,7 @@ public final class Main {
             CollectionJob job = new CollectionJob(demoApi(server), repo, cc, 8, clock,
                 o.value("snapshot-dir").map(Path::of).map(SnapshotWriter::new));
 
-            out.println("Fake vendor API at " + server.baseUri() + " serving " + monitorCount + " synthetic motors.");
+            out.println("Fake vendor API at " + server.baseUri() + " serving " + monitorCount + " synthetic monitors.");
             out.println();
             out.println("== Run 1: initial backfill of " + days + " days ==");
             out.print(job.run(new RunHistoryListener(repo)).summary());
@@ -383,7 +383,7 @@ public final class Main {
               --run-now              daemon: also run immediately at start
               --verbose              more log output
               --days <n>             demo/benchmark: days of history (60 / 180)
-              --monitors <n>         demo/benchmark/fake-api: number of synthetic motors (6 / 10 / 6)
+              --monitors <n>         demo/benchmark/fake-api: number of synthetic monitors, two per motor (6 / 10 / 6)
               --seed <n>             demo/fake-api: random seed of the synthetic data
               --snapshot-dir <dir>   demo: also write JSON snapshots
               --latency-ms <n>       benchmark: artificial latency per request (50)

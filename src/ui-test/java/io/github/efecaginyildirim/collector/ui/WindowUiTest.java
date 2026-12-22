@@ -53,6 +53,6 @@ class WindowUiTest extends AbstractUiTest {
         open("Settings");
         String opens = "e => e.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}))";
         assertEquals(false, page.locator("h2 >> visible=true").evaluate(opens));
-        assertEquals(true, field("Motors").evaluate(opens));
+        assertEquals(true, field("Days of history").evaluate(opens));
     }
 }

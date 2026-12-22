@@ -101,8 +101,8 @@ non-JSON writes are refused, and a strict Content-Security-Policy allows only th
 scripts. The window shows nothing but these pages: other addresses and pop-ups are blocked.
 
 `demo` needs no credentials or database: it starts a built-in fake of the vendor API with six
-synthetic motors (two of them developing a bearing defect), backfills 60 days, runs again "one day
-later", and prints what it collected.
+monitors on three synthetic motors (two of them developing a bearing defect), backfills 60 days, runs
+again "one day later", and prints what it collected.
 
 ```
 == Run 1: initial backfill of 60 days ==
@@ -253,7 +253,7 @@ java -jar target/sensor-data-collector.jar daemon      # daily at schedule.daily
 
 The schema is created on first start (`src/main/resources/db/{sqlserver,h2}/schema.sql`,
 idempotent). Without a SQL Server, set `db.url=jdbc:h2:file:./data/collector` — no credentials
-needed; six motors take roughly 5 MB per year.
+needed; six monitors take about 4 MB per year.
 
 **Full stack in Docker** — SQL Server, the fake API and the collector daemon:
 
