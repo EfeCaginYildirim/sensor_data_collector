@@ -290,10 +290,21 @@ class DesktopAppTest {
 
     @Test
     void closingTheWindowDuringTheStartEndsTheAppCleanly() throws Exception {
-        window.close();
+        CompletableFuture<Integer> app = launch(app(Optional.of(h -> {
+            window.open(h);
+            window.close(); // before the UI is there
+            return window;
+        })));
 
-        assertEquals(0, launchInWindow().get(20, TimeUnit.SECONDS));
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
 
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.getName().equals("start")) {
+                thread.join();
+            }
+        }
+        assertFalse(window.page.isDone(), "nothing starts any more");
+        assertFalse(Files.exists(dir.resolve("instance.url")));
         assertInstanceOf(SingleInstance.Acquired.class, SingleInstance.acquire(dir));
     }
 
