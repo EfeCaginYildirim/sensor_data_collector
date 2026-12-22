@@ -312,6 +312,21 @@ src/main/java/io/github/efecaginyildirim/collector/
 └── fakeapi/      FakeMonitoringServer, SyntheticFleet
 ```
 
+## Releasing
+
+`pom.xml` names the next version, and the [changelog](CHANGELOG.md) says what is new in it. To release
+it, merge `develop` into `main` and tag that commit, for example `v2.1.0` for `2.1.0-SNAPSHOT`:
+
+```bash
+git fetch && git tag v2.1.0 origin/main && git push origin v2.1.0
+```
+
+[`package.yml`](.github/workflows/package.yml) then runs all tests, builds both desktop packages, uses
+each one through its window and publishes them with the notes from the changelog. If a step fails,
+nothing is published: delete the tag, fix the cause and tag again. (A release created on GitHub's
+website is public at once, so leave that to the workflow.) The first change after a release raises the
+version in `pom.xml` and starts a new section in the changelog.
+
 ## Known limitations
 
 - The API contract is reconstructed; the points marked *Assumption* in `docs/API_CONTRACT.md`
