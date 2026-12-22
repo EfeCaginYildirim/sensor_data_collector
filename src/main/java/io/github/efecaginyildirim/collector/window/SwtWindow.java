@@ -33,6 +33,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
 
 /**
  * The app's window: a native frame around the web view that comes with the operating system (WebKit
@@ -53,6 +54,7 @@ final class SwtWindow implements AppWindow {
     private final Shell shell;
     private final Browser browser;
     private volatile URI page = URI.create("about:blank");
+    private int openDialogs;
 
     private SwtWindow(Display display, Host host) {
         this.display = display;
@@ -164,11 +166,7 @@ final class SwtWindow implements AppWindow {
     @Override
     public void fail(String message) {
         later(() -> {
-            MessageBox box = new MessageBox(shell, SWT.ICON_ERROR | SWT.OK);
-            box.setText(NAME);
-            box.setMessage(message);
-            box.setButtonLabels(Map.of(SWT.OK, text(WindowText.CLOSE)));
-            box.open();
+            showError(message);
             closeNow();
         });
     }
@@ -205,8 +203,10 @@ final class SwtWindow implements AppWindow {
         }
     }
 
+    /** Not under an open dialog, which would then wait for ever; the Mac's menus still work while one is open. */
     private boolean mayClose() {
-        return !host.collecting() || ask(WindowText.QUIT_WHILE_COLLECTING, WindowText.QUIT, WindowText.CANCEL);
+        return openDialogs == 0
+            && (!host.collecting() || ask(WindowText.QUIT_WHILE_COLLECTING, WindowText.QUIT, WindowText.CANCEL));
     }
 
     private void closeNow() {
@@ -229,7 +229,24 @@ final class SwtWindow implements AppWindow {
         box.setText(NAME);
         box.setMessage(text(question));
         box.setButtonLabels(Map.of(SWT.OK, text(yes), SWT.CANCEL, text(no)));
-        return box.open() == SWT.OK;
+        return inDialog(box::open) == SWT.OK;
+    }
+
+    private void showError(String message) {
+        MessageBox box = new MessageBox(shell, SWT.ICON_ERROR | SWT.OK);
+        box.setText(NAME);
+        box.setMessage(message);
+        box.setButtonLabels(Map.of(SWT.OK, text(WindowText.CLOSE)));
+        inDialog(box::open);
+    }
+
+    private <T> T inDialog(Supplier<T> dialog) {
+        openDialogs++;
+        try {
+            return dialog.get();
+        } finally {
+            openDialogs--;
+        }
     }
 
     private Optional<Path> saveDialog(String suggestedName) {
@@ -240,7 +257,7 @@ final class SwtWindow implements AppWindow {
         dialog.setFilterExtensions("*.csv");
         dialog.setFilterNames(text(WindowText.CSV_FILES));
         dialog.setOverwrite(true); // ask before replacing a file
-        return Optional.ofNullable(dialog.open()).map(Path::of);
+        return Optional.ofNullable(inDialog(dialog::open)).map(Path::of);
     }
 
     /**
@@ -304,7 +321,7 @@ final class SwtWindow implements AppWindow {
         box.setText(NAME);
         box.setMessage(text(WindowText.ABOUT_TEXT, NAME,
             Objects.requireNonNullElse(getClass().getPackage().getImplementationVersion(), "dev")));
-        box.open();
+        inDialog(box::open);
     }
 
     private void setIcons() {
