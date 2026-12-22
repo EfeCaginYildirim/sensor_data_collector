@@ -71,4 +71,22 @@ class LanguageUiTest extends AbstractUiTest {
 
         assertThat(tab("Capteurs")).isVisible();
     }
+
+    @Test
+    void anAnswerCutOffByTheReloadIsNotUsed() throws Exception {
+        collect();
+        page.addInitScript("""
+            {
+              const real = fetch;
+              fetch = async (path, options) => path.includes("/series?") ? new Response(new ReadableStream({
+                start(answer) { addEventListener("beforeunload", () => answer.error(new TypeError("cut off"))); }
+              })) : real(path, options);
+            }""");
+        open("Monitors");
+        assertThat(page.locator("#detail")).isVisible(); // the chart's answer has begun
+
+        choose("Language", "Français"); // reloads the page
+
+        assertThat(tab("Capteurs")).isVisible();
+    }
 }

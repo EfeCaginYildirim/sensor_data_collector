@@ -206,7 +206,7 @@ brings its own:
   transaction boundaries, which covers the SQL Server-specific statements without a server.
   `docker compose up` runs the same code against a real SQL Server.
 
-The suite has 305 tests and runs in under a minute. Another 26 **UI tests** (`src/ui-test`, with
+The suite has 305 tests and runs in under a minute. Another 27 **UI tests** (`src/ui-test`, with
 Playwright) use the page like a person does, in WebKit and in Chromium, the engines of the app's
 window on macOS and Windows: the first collection, charts, filters, excluding a range by dragging,
 CSV export, saved selections, settings, both languages and narrow windows. They also fail if the page

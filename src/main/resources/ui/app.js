@@ -50,14 +50,15 @@ async function api(path, { method = "GET", body } = {}) {
     options.body = body === undefined ? "{}" : JSON.stringify(body);
   }
   let response;
+  let data;
   try {
     response = await fetch(path, options);
+    data = response.status === 204 ? null : await response.json();
   } catch (e) {
     if (state.leaving) return new Promise(() => {}); // nobody needs this answer any more
     showNotice(t("notice.notRunning"));
     throw e;
   }
-  const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (response.status === 401) {
     showNotice(t("notice.signedOut"));
   }
