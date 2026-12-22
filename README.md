@@ -206,11 +206,12 @@ brings its own:
   transaction boundaries, which covers the SQL Server-specific statements without a server.
   `docker compose up` runs the same code against a real SQL Server.
 
-The suite has 305 tests and runs in under a minute. Another 27 **UI tests** (`src/ui-test`, with
-Playwright) use the page like a person does, in WebKit and in Chromium, the engines of the app's
-window on macOS and Windows: the first collection, charts, filters, excluding a range by dragging,
-CSV export, saved selections, settings, both languages and narrow windows. They also fail if the page
-logs an error. Examples of what the tests pin down:
+The suite has 357 tests and runs in under a minute. It covers 94 % of the lines, leaving out the
+native window: that needs a screen, so `packaging/smoke-test.sh` tries it out in the finished package.
+Another 27 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit
+and in Chromium, the engines of the app's window on macOS and Windows: the first collection, charts,
+filters, excluding a range by dragging, CSV export, saved selections, settings, both languages and
+narrow windows. They also fail if the page logs an error. Examples of what the tests pin down:
 
 - a `401` is sent once, not three times; a `503` is retried with growing backoff;
 - ten days of downtime leave no gap;
@@ -231,7 +232,7 @@ The first commit after the original code (`test: characterize …`) adds tests t
 the original implementation, documenting two of the bugs before the rewrite fixed them.
 
 ```bash
-mvn verify                                  # tests + JaCoCo report in target/site/jacoco
+mvn verify                                  # tests, coverage minimum, JaCoCo report in target/site/jacoco
 mvn -Pui-tests test                         # UI tests in WebKit; the first run downloads about 330 MB
 mvn -Pui-tests test -Dui.browser=chromium   # the same in Chromium
 mvn javadoc:javadoc                         # API docs in target/site/apidocs
