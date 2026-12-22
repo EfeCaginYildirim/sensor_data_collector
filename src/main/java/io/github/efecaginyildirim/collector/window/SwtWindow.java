@@ -236,6 +236,7 @@ final class SwtWindow implements AppWindow {
         FileDialog dialog = new FileDialog(shell, SWT.SAVE | SWT.SHEET);
         dialog.setText(text(WindowText.SAVE_DATASET));
         dialog.setFileName(suggestedName);
+        dialog.setFilterPath(null); // where the system thinks best; SWT's own default is "This PC", where nothing can be saved
         dialog.setFilterExtensions("*.csv");
         dialog.setFilterNames(text(WindowText.CSV_FILES));
         dialog.setOverwrite(true); // ask before replacing a file
