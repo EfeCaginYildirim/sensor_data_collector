@@ -28,6 +28,8 @@ const state = {
   wasRunning: false,
   settings: null,
   window: false, // whether the page is shown in the app's own window instead of a browser
+  timers: [],
+  leaving: false, // quitting or reloading, which cuts open requests off (WebKit reports that as a failure)
 };
 
 // ── HTTP ─────────────────────────────────────────────────────────────────
@@ -50,6 +52,7 @@ async function api(path, { method = "GET", body } = {}) {
   try {
     response = await fetch(path, options);
   } catch (e) {
+    if (state.leaving) return new Promise(() => {}); // nobody needs this answer any more
     showNotice(t("notice.notRunning"));
     throw e;
   }
@@ -440,6 +443,10 @@ async function testConnection() {
 async function quit() {
   await api("/api/shutdown", { method: "POST" }).catch(() => {});
   if (state.window) return; // it closes by itself, or asks first while a collection is running
+  state.leaving = true;
+  state.timers.forEach(clearInterval);
+  state.view = null;
+  $$(".tabs, .language").forEach((e) => { e.hidden = true; });
   document.querySelector("main").innerHTML = '<div class="empty"><p></p></div>';
   $("main .empty p").textContent = t("quit.done");
   $("#status").textContent = t("status.stopped");
@@ -1039,8 +1046,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   $("#quit-button").addEventListener("click", quit);
   $$('#settings-form [name="ui.mode"]').forEach((r) => r.addEventListener("change", () => applyMode(r.value)));
   window.addEventListener("hashchange", () => show(location.hash.slice(1) || "monitors"));
+  window.addEventListener("beforeunload", () => {
+    state.leaving = true;
+    setTimeout(() => { state.leaving = false; }, 1000); // still here: the user stayed after all
+  });
   let resizeTimer;
-  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state.view === "data") loadDataChart(); else loadChart(); }, 200); });
+  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state.view === "data") loadDataChart(); else if (state.view === "monitors") loadChart(); }, 200); });
   fillZones();
 
   try {
@@ -1063,11 +1074,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   const initial = location.hash.slice(1);
   show(["monitors", "collect", "data", "settings"].includes(initial) ? initial : "monitors");
 
-  setInterval(async () => {
+  const followRuns = async () => {
     try {
       const status = await api("/api/status");
       if (status.running || state.wasRunning || state.view === "collect") await loadProgress();
     } catch (e) { /* notice already shown */ }
-  }, 1000);
-  setInterval(() => loadStatus().catch(() => {}), 15000);
+  };
+  state.timers = [setInterval(followRuns, 1000), setInterval(() => loadStatus().catch(() => {}), 15000)];
 });

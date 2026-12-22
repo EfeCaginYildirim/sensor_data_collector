@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
@@ -100,6 +101,19 @@ abstract class AbstractUiTest {
     void open(String tab) {
         page.navigate(server.launchUri().toString());
         tab(tab).click();
+    }
+
+    /** Goes through the tabs of a page that has data, waiting on each until the server's answers are shown. */
+    void onEveryTab(Consumer<String> check) {
+        String[][] tabs = {{"monitors", "#chart canvas"}, {"collect", "#run-monitors td", "#runs td"},
+            {"data", "#data-chart canvas"}, {"settings", "[name='ui.mode']:checked"}};
+        for (String[] tab : tabs) {
+            page.locator("#tab-" + tab[0]).click();
+            for (String answer : List.of(tab).subList(1, tab.length)) {
+                assertThat(page.locator(answer).first()).isVisible();
+            }
+            check.accept(tab[0]);
+        }
     }
 
     /** For tests in which requests fail on purpose; browsers log each of them. */
