@@ -124,6 +124,8 @@ final class SwtWindow implements AppWindow {
     @Override
     public void toFront() {
         later(() -> {
+            // while the user types in another program, Windows only lets a window come to the front that was minimized
+            shell.setMinimized(!MACOS && display.getActiveShell() == null);
             shell.setMinimized(false);
             shell.forceActive();
         });
