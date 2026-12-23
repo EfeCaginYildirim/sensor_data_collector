@@ -130,6 +130,12 @@ abstract class AbstractUiTest {
         CollectorServiceTest.awaitIdle(service);
     }
 
+    /** From now on, the server has an unexpected error whenever the page asks for this. */
+    void breakRequests(String path) {
+        page.route("**/api/" + path, route -> route.fulfill(new Route.FulfillOptions()
+            .setStatus(500).setBody("{\"error\":\"IllegalStateException: the disk is full\"}")));
+    }
+
     /** @return a vendor API with these monitors in plant 1, for the user "efe" with the password "secret" */
     static FakeMonitoringServer vendor(Integer... monitorIds) throws IOException {
         return FakeMonitoringServer.start(SyntheticFleet.create(1, List.of(monitorIds),

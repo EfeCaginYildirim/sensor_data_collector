@@ -119,6 +119,24 @@ class NewDataUiTest extends AbstractUiTest {
         assertThat(page.getByRole(AriaRole.ALERT)).isHidden();
     }
 
+    @Test
+    void oldNumbersDoNotPassForNewOnesAfterAnError() throws Exception {
+        collect();
+        open("Data");
+        assertThat(page.locator("#funnel")).containsText("2,172");
+        assertEquals(List.of(), service.updateSettings(Map.of("demo.monitors", "8")));
+
+        breakRequests("dataset/preview");
+        collect();
+        assertThat(page.getByRole(AriaRole.ALERT)).hasText("IllegalStateException: the disk is full.");
+
+        page.unrouteAll();
+        tab("Data").click();
+        assertThat(page.locator("#funnel")).containsText("2,896");
+        assertThat(page.getByRole(AriaRole.ALERT)).isHidden();
+        expectFailedRequests();
+    }
+
     private void collectAndLetThePageLook() {
         page.waitForResponse("**/api/runs?*", () -> assertDoesNotThrow(this::collect)); // it has noticed the end of the run
         letThePageLook();

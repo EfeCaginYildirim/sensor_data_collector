@@ -17,6 +17,8 @@ What changes for the people who use the app or the collector. Dates and download
   Ctrl+Shift+Z on Linux.
 - The Data tab shows what a collection brought as soon as it ends. Before, it kept the old numbers
   until a filter was changed or the tab was opened again.
+- The Data tab shows the error when the app cannot read the data. Before, the old numbers stayed there
+  without a word.
 
 ## 2.1.0
 

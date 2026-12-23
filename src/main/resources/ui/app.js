@@ -639,7 +639,8 @@ async function loadData() {
  */
 async function updateData({ background = false } = {}) {
   state.data.runId = state.runId;
-  const monitors = await api("/api/monitors");
+  const monitors = await api("/api/monitors").catch(showDataError);
+  if (!monitors) return;
   state.monitors = monitors;
   const empty = monitors.length === 0;
   $("#data-empty").hidden = !empty;
@@ -669,6 +670,12 @@ function showDataProblem(text) {
   box.hidden = !text;
 }
 
+/** What the server says about a failed request. Without it, the numbers on the page would pass for the newest ones. */
+function showDataError(e) {
+  if (!(e instanceof ApiError)) throw e;
+  showDataProblem(e.message);
+}
+
 async function refreshData({ force = false, background = false } = {}) {
   $("#change-options").hidden = !$("#filters").elements.namedItem("changeOnly").checked;
   const spec = currentSpec();
@@ -694,12 +701,8 @@ async function refreshData({ force = false, background = false } = {}) {
   } catch (e) {
     if (token !== state.data.token) return;
     state.data.lastSpec = null;
-    if (e instanceof ApiError && e.status === 400) {
-      showDataProblem(e.message);
-      $("#export-button").disabled = true;
-    } else {
-      throw e;
-    }
+    showDataError(e);
+    $("#export-button").disabled = true;
   }
 }
 
@@ -897,7 +900,7 @@ async function saveExclusion(event) {
     cancelExclusion();
     await refreshData({ force: true });
   } catch (e) {
-    if (e instanceof ApiError) showDataProblem(e.message); else throw e;
+    showDataError(e);
   }
 }
 
@@ -1007,7 +1010,7 @@ async function savePreset(event) {
     $("#preset-name").value = "";
     await loadPresets(name);
   } catch (e) {
-    if (e instanceof ApiError) showDataProblem(e.message); else throw e;
+    showDataError(e);
   }
 }
 
