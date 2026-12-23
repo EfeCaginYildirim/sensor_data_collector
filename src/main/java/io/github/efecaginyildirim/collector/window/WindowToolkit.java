@@ -19,6 +19,9 @@ public interface WindowToolkit {
         /** @return folder for the web view's cache, on systems where the app may choose one; created when needed */
         Path webViewFolder();
 
+        /** @return file in which the window keeps its size and place for the next start */
+        Path placeFile();
+
         /** @return whether a collection is running, so that the window asks before it closes */
         boolean collecting();
 

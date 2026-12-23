@@ -5,7 +5,6 @@ import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Route;
 import com.microsoft.playwright.options.AriaRole;
-import com.microsoft.playwright.options.BoundingBox;
 import com.microsoft.playwright.options.SelectOption;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,10 +60,7 @@ class DataUiTest extends AbstractUiTest {
 
     @Test
     void aRangeMarkedOnTheChartIsLeftOutUntilItIsIncludedAgain() {
-        BoundingBox chart = page.locator("#data-chart .u-over").boundingBox();
-        page.mouse().move(chart.x + chart.width / 4, chart.y + chart.height / 2);
-        page.mouse().down();
-        page.mouse().move(chart.x + chart.width / 2, chart.y + chart.height / 2);
+        dragOverTheChart();
         page.mouse().up();
         assertThat(page.locator("#exclude-range")).containsText("(1001) from ");
 

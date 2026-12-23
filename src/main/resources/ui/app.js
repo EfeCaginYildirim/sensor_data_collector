@@ -26,9 +26,10 @@ const state = {
   selected: null,
   chart: null,
   chartToken: 0,
-  wasRunning: false,
+  runId: null, // the last run whose data is shown
   settings: null,
   window: false, // whether the page is shown in the app's own window instead of a browser
+  failed: null, // the request that the notice is about
   requests: new AbortController(),
   leaving: false, // quitting or reloading, which cuts open requests off (WebKit reports that as a failure)
 };
@@ -36,10 +37,11 @@ const state = {
 // ── HTTP ─────────────────────────────────────────────────────────────────
 
 class ApiError extends Error {
-  constructor(status, body) {
+  constructor(status, body, path) {
     super(body && body.error ? body.error : `HTTP ${status}`);
     this.status = status;
     this.body = body;
+    this.path = path;
   }
 }
 
@@ -56,20 +58,29 @@ async function api(path, { method = "GET", body } = {}) {
     data = response.status === 204 ? null : await response.json();
   } catch (e) {
     if (state.leaving) return new Promise(() => {}); // nobody needs this answer any more
-    showNotice(t("notice.notRunning"));
+    showNotice(t("notice.notRunning"), path);
     throw e;
   }
   if (response.status === 401) {
-    showNotice(t("notice.signedOut"));
+    showNotice(t("notice.signedOut"), path);
   }
-  if (!response.ok) throw new ApiError(response.status, data);
+  if (!response.ok) throw new ApiError(response.status, data, path);
+  if (path === state.failed) $("#notice").hidden = true; // it works again
   return data;
 }
 
-function showNotice(text) {
+/** Stays above every tab until one is opened, or until the failed request works again. */
+function showNotice(text, failed = null) {
   const notice = $("#notice");
-  notice.textContent = text;
+  if (notice.textContent !== text) notice.textContent = text; // screen readers read it out each time it is set
   notice.hidden = false;
+  state.failed = failed;
+}
+
+/** Shows an error that no part of the page deals with, so that old numbers do not pass for new ones. */
+function reportError(e) {
+  if (!(e instanceof ApiError) || e.status === 401) return; // it has its notice already
+  showNotice(t("notice.failed", { error: sentence(I18N.server(e.message)) }), e.path);
 }
 
 // ── Navigation ───────────────────────────────────────────────────────────
@@ -82,6 +93,7 @@ function show(name) {
   $$(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
   $$(".view").forEach((v) => { v.hidden = v.id !== `view-${view}`; });
   if (location.hash !== `#${view}`) history.replaceState(null, "", `#${view}`);
+  $("#notice").hidden = true;
   if (view === "monitors") loadMonitors();
   if (view === "collect") { loadProgress(); loadRuns(); }
   if (view === "data") loadData();
@@ -282,12 +294,10 @@ const statusWord = (status) => (t(`result.${status}`) === `result.${status}` ? s
 async function collectNow() {
   try {
     await api("/api/runs", { method: "POST" });
-    state.wasRunning = true;
     if (state.view !== "collect") show("collect"); else loadProgress();
   } catch (e) {
-    if (e.status === 409) { show("collect"); return; }
-    $("#run-headline").textContent = I18N.server(e.message);
-    show("collect");
+    show("collect"); // which also says it if the settings are incomplete
+    if (e.status >= 500) reportError(e);
   }
 }
 
@@ -319,12 +329,11 @@ async function loadProgress() {
   $("#summary-box").hidden = !p.lastSummary;
   $("#last-summary").textContent = p.lastSummary || "";
 
-  if (state.wasRunning && !p.running) {
+  if (!p.running && p.runId !== state.runId) {
+    state.runId = p.runId;
     loadRuns();
     loadMonitors();
   }
-  state.wasRunning = p.running;
-  return p;
 }
 
 async function loadRuns() {
@@ -427,7 +436,7 @@ async function saveSettings(event) {
     result.textContent = t("settings.saved");
     loadStatus();
   } catch (e) {
-    if (e.body && e.body.problems) showProblems(e.body.problems);
+    if (e.body && e.body.problems) showProblems(e.body.problems); else reportError(e);
     result.textContent = t("settings.notSaved");
     result.className = "result bad";
   }
@@ -471,7 +480,7 @@ const EXPORT_FORMATS = {
 const formatUtc = (date) => t("time.utc", { time: I18N.dateTime(date, true) });
 const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
 
-state.data = { built: false, token: 0, exclusions: [], chart: null, chartToken: 0, pending: null, refreshTimer: null };
+state.data = { built: false, runId: null, token: 0, exclusions: [], chart: null, chartToken: 0, pending: null, refreshTimer: null };
 
 function familyName(family) {
   return t(`feature.${family}`);
@@ -632,6 +641,15 @@ function applySpec(spec) {
 
 async function loadData() {
   buildFilters();
+  await Promise.all([loadPresets(), updateData()]);
+}
+
+/**
+ * Shows what has been collected by now, and leaves everything that the user chose as it is.
+ * In the background, a range that is being marked on the chart comes first.
+ */
+async function updateData({ background = false } = {}) {
+  state.data.runId = state.runId;
   const monitors = await api("/api/monitors");
   state.monitors = monitors;
   const empty = monitors.length === 0;
@@ -642,11 +660,12 @@ async function loadData() {
   const box = $("#filter-monitors");
   const chosen = new Map($$("input", box).map((i) => [Number(i.value), i.checked]));
   const fresh = !monitors.some((m) => chosen.has(m.monitorId)); // the first visit, or another data source
+  const all = fresh || [...chosen.values()].every(Boolean);
   box.replaceChildren(...monitors.map((m) => {
     const name = `${m.machineName || ""} ${m.monitorName || ""}`.trim() || t("monitor.name", { id: m.monitorId });
-    return checkbox("monitor", m.monitorId, `${name} (${m.monitorId})`, fresh || Boolean(chosen.get(m.monitorId)));
+    return checkbox("monitor", m.monitorId, `${name} (${m.monitorId})`, chosen.get(m.monitorId) ?? all);
   }));
-  await Promise.all([loadPresets(), refreshData({ force: true })]);
+  await refreshData({ force: true, background });
 }
 
 function scheduleRefresh() {
@@ -661,7 +680,7 @@ function showDataProblem(text) {
   box.hidden = !text;
 }
 
-async function refreshData({ force = false } = {}) {
+async function refreshData({ force = false, background = false } = {}) {
   $("#change-options").hidden = !$("#filters").elements.namedItem("changeOnly").checked;
   const spec = currentSpec();
   const key = JSON.stringify(spec);
@@ -682,16 +701,13 @@ async function refreshData({ force = false } = {}) {
     renderPreview(preview);
     renderExclusions();
     $("#export-button").disabled = preview.stats.written === 0;
-    await loadDataChart(spec);
+    await loadDataChart(spec, background);
   } catch (e) {
     if (token !== state.data.token) return;
     state.data.lastSpec = null;
-    if (e instanceof ApiError && e.status === 400) {
-      showDataProblem(e.message);
-      $("#export-button").disabled = true;
-    } else {
-      throw e;
-    }
+    $("#export-button").disabled = true; // it would save something else than the tab shows
+    if (!(e instanceof ApiError) || e.status !== 400) throw e;
+    showDataProblem(e.message);
   }
 }
 
@@ -779,11 +795,16 @@ function hatchPattern(ctx) {
   return ctx.createPattern(tile, "repeat");
 }
 
-async function loadDataChart(spec = currentSpec()) {
+/** Whether a range is being marked, from pressing the mouse button until it is excluded or cancelled. */
+function markingRange() {
+  return Boolean(state.data.pending || $("#data-chart:active"));
+}
+
+async function loadDataChart(spec = currentSpec(), background = false) {
   const token = ++state.data.chartToken;
   const monitorId = Number($("#chart-monitor").value);
   const feature = $("#chart-feature").value;
-  cancelExclusion();
+  if (!background) cancelExclusion();
   if (!monitorId || !feature) {
     if (state.data.chart) { state.data.chart.destroy(); state.data.chart = null; }
     $("#data-chart-note").textContent = t("dataChart.pick");
@@ -794,6 +815,10 @@ async function loadDataChart(spec = currentSpec()) {
     method: "POST", body: { spec, monitorId, plot: [feature], points: Math.min(1500, Math.round(width)) },
   });
   if (token !== state.data.chartToken) return; // something else was chosen in the meantime
+  if (background && markingRange()) {
+    state.data.runId = null; // the next look tries again
+    return;
+  }
   const ranges = state.data.exclusions.filter((e) => e.monitorId === monitorId)
     .map((e) => [Date.parse(e.from) / 1000, Date.parse(e.to) / 1000]);
   $("#data-chart-note").textContent = (series.sourceRows === 0 ? t("dataChart.noRows")
@@ -1061,11 +1086,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   let resizeTimer;
   window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state.view === "data") loadDataChart(); else loadChart(); }, 200); });
+  window.addEventListener("unhandledrejection", (event) => {
+    if (event.reason instanceof ApiError) event.preventDefault(); // the console is for mistakes in this file
+    reportError(event.reason);
+  });
   fillZones();
 
   try {
     const status = await api("/api/status");
     state.window = status.window;
+    if (!status.running) state.runId = status.runId;
     if (state.window) {
       $("#export-button").dataset.i18n = "export.save";
       document.addEventListener("contextmenu", limitContextMenu);
@@ -1076,6 +1106,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     state.features = await api("/api/features");
     await loadStatus();
   } catch (e) {
+    reportError(e);
     return;
   } finally {
     document.documentElement.removeAttribute("data-i18n-pending");
@@ -1085,8 +1116,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   setInterval(async () => {
     try {
       const status = await api("/api/status");
-      if (status.running || state.wasRunning || state.view === "collect") await loadProgress();
-    } catch (e) { /* notice already shown */ }
+      // a short run may have come and gone since the last look
+      if (status.running || status.runId !== state.runId || state.view === "collect") await loadProgress();
+      const busy = markingRange() || $$("#filters input").some(halfTyped);
+      if (state.view === "data" && state.data.runId !== state.runId && !busy) await updateData({ background: true });
+    } catch (e) {
+      reportError(e);
+    }
   }, 1000);
   setInterval(() => loadStatus().catch(() => {}), 15000);
 });

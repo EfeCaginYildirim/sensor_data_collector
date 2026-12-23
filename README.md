@@ -80,15 +80,15 @@ to download, up to 60 MB unpacked). The [changelog](CHANGELOG.md) says what is n
   *damaged*, it was quarantined on download; run
   `xattr -dr com.apple.quarantine /Applications/SensorDataCollector.app` once.
 - **Linux** (x64): on Ubuntu 22.04, Debian 12 or newer, install the `.deb` with
-  `sudo apt install ./SensorDataCollector-2.1.0-linux-x64.deb` and open *Sensor Data Collector* from
+  `sudo apt install ./SensorDataCollector-*-linux-x64.deb` and open *Sensor Data Collector* from
   the menu. On other systems, unpack the `.tar.gz` and start `SensorDataCollector/bin/SensorDataCollector`.
   Its window needs glibc 2.34, GTK 3 and WebKitGTK (`webkit2gtk4.1` on Fedora); without them, the app
   opens in your browser.
 - **Intel Macs**: there is no package, but the jar runs there too, as shown at the top.
 
 Closing the window quits the app, and with it the daily schedule; if a collection is running, the
-app asks first. Double-clicking the app again while it runs brings its window back. Logs are in the
-`logs` folder of the data folder shown in Settings.
+app asks first. Double-clicking the app again while it runs brings its window back. The window opens
+where you left it. Logs are in the `logs` folder of the data folder shown in Settings.
 
 Started from the jar (`java -jar … ui`), the app opens in your browser instead: one jar runs on
 every system, but the window needs a library made for each of them. Stop it with
@@ -222,14 +222,14 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 380 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+The suite has 396 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
 94 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
 tries it out in the finished package.
-Another 31 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
+Another 54 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
 the engine of the app's window on macOS and Linux, and in Chromium, the one on Windows: the first
 collection, charts, filters, excluding a range by dragging, CSV export, saved selections, settings,
-both languages and narrow windows. They also fail if the page logs an error. Examples of what the
-tests pin down:
+errors, both languages and narrow windows. They also fail if the page logs an error. Examples of what
+the tests pin down:
 
 - a `401` is sent once, not three times; a `503` is retried with growing backoff;
 - ten days of downtime leave no gap;
@@ -320,7 +320,7 @@ Invalid configuration is reported all at once, with every problem listed, includ
 ```
 src/main/java/io/github/efecaginyildirim/collector/
 ├── app/          CLI, DesktopApp (life cycle), logging
-├── window/       AppWindow, SwtWindow, WindowText
+├── window/       AppWindow, SwtWindow, WindowPlace, WindowText
 ├── ui/           UiServer, UiApi, CollectorService, SettingsStore, PresetStore, ProgressTracker, SingleInstance
 ├── dataset/      DatasetSpec, DatasetPipeline, ExcludeRule, ChangeFilter, Sampling, CsvWriter
 ├── collect/      CollectionJob, RunListener, DailyScheduler, WindowPlanner, RunReport

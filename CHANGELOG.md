@@ -3,6 +3,24 @@
 What changes for the people who use the app or the collector. Dates and downloads are on the
 [releases page](https://github.com/EfeCaginYildirim/sensor_data_collector/releases).
 
+## 2.1.1
+
+### Changed
+
+- The window opens where it was left, in the same size. If that screen is gone, it moves to one that
+  is there.
+- The driver for SQL Server is version 13.6. What it stores stays the same.
+
+### Fixed
+
+- In the window, the keyboard undoes and redoes typing: Cmd+Z and Shift+Cmd+Z on macOS, Ctrl+Z and
+  Ctrl+Shift+Z on Linux.
+- The Data tab shows what a collection brought as soon as it ends. Before, it kept the old numbers
+  until a filter was changed or the tab was opened again.
+- When the app cannot load or save something, the page says so and why. Before, the old numbers stayed
+  there without a word.
+- If an export breaks off, the browser no longer gets the first part of the file as if that were all.
+
 ## 2.1.0
 
 ### Added

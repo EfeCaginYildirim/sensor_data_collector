@@ -7,6 +7,8 @@ import org.eclipse.swt.SWTException;
 import org.eclipse.swt.browser.Browser;
 import org.eclipse.swt.browser.LocationListener;
 import org.eclipse.swt.browser.ProgressListener;
+import org.eclipse.swt.events.KeyEvent;
+import org.eclipse.swt.events.KeyListener;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Image;
@@ -20,6 +22,7 @@ import org.eclipse.swt.widgets.FileDialog;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
 import org.eclipse.swt.widgets.MessageBox;
+import org.eclipse.swt.widgets.Monitor;
 import org.eclipse.swt.widgets.Shell;
 
 import java.io.IOException;
@@ -28,6 +31,7 @@ import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -56,6 +60,7 @@ final class SwtWindow implements AppWindow {
     private final Shell shell;
     private final Browser browser;
     private volatile URI page = URI.create("about:blank");
+    private WindowPlace place;
     private int openDialogs;
     private boolean loaded;
 
@@ -69,7 +74,20 @@ final class SwtWindow implements AppWindow {
         shell.setLayout(new FillLayout());
         shell.setBackground(new Color(0xee, 0xf1, 0xef)); // like the page, so that nothing flashes while it loads
         shell.setMinimumSize(640, 480);
-        shell.setBounds(initialBounds(display.getPrimaryMonitor().getClientArea()));
+        place = WindowPlace.load(host.placeFile())
+            .map(saved -> saved.on(Arrays.stream(display.getMonitors()).map(Monitor::getClientArea).toList()))
+            .orElseGet(() -> WindowPlace.initial(display.getPrimaryMonitor().getClientArea()));
+        shell.setBounds(place.bounds());
+        if (place.maximized()) {
+            shell.setMaximized(true);
+            if (LINUX) { // once more when it is open, because GNOME under X11 does not listen before
+                later(() -> shell.setMaximized(true));
+            }
+        }
+        // once it rests: some window managers tell the new place before they tell that the window is maximized
+        Runnable remember = this::rememberPlace;
+        shell.addListener(SWT.Move, e -> display.timerExec(200, remember));
+        shell.addListener(SWT.Resize, e -> display.timerExec(200, remember));
         if (!MACOS) { // there the icon comes from the app bundle
             setIcons();
         }
@@ -85,6 +103,9 @@ final class SwtWindow implements AppWindow {
         }
         browser.addLocationListener(LocationListener.changingAdapter(e -> e.doit = belongsToApp(page, e.location)));
         browser.addOpenWindowListener(e -> e.required = true); // and no browser to open it in: there are no pop-ups
+        if (MACOS || LINUX) { // WebView2 has these keys itself
+            browser.addKeyListener(KeyListener.keyPressedAdapter(this::undoOrRedo));
+        }
         browser.addProgressListener(ProgressListener.completedAdapter(e -> {
             loaded = true;
             translateMenus.run(); // a new language reloads the page
@@ -247,11 +268,36 @@ final class SwtWindow implements AppWindow {
         if (shell.isDisposed()) { // closed from outside while a dialog was open
             return;
         }
+        rememberPlace();
         shell.setVisible(false); // at once, even if the database takes a moment to close
+        savePlace();
         try {
             host.closing();
         } finally {
             shell.dispose();
+        }
+    }
+
+    // ─── Size and place ──────────────────────────────────────────────────────────
+
+    /** Follows the window, because one that fills the screen does not tell where it was before. */
+    private void rememberPlace() {
+        if (shell.isDisposed() || shell.getMinimized() || shell.getFullScreen()) {
+            return;
+        }
+        if (!MACOS && shell.getMaximized()) { // on the Mac that is just one more size, which the green button toggles
+            Rectangle screen = shell.getMonitor().getClientArea(); // not always the one it was on before
+            place = new WindowPlace(place.bounds(), true).on(List.of(screen));
+        } else {
+            place = new WindowPlace(shell.getBounds(), false);
+        }
+    }
+
+    private void savePlace() {
+        try {
+            place.save(host.placeFile());
+        } catch (IOException e) { // the window opens where it did the last time
+            LOG.log(System.Logger.Level.WARNING, "the place of the window could not be saved", e);
         }
     }
 
@@ -331,6 +377,15 @@ final class SwtWindow implements AppWindow {
         return translate;
     }
 
+    /** Cmd+Z and Shift+Cmd+Z, on Linux with Ctrl: WebKit leaves these keys to the app around it. */
+    private void undoOrRedo(KeyEvent event) {
+        if (event.keyCode == 'z' && (event.stateMask & ~SWT.SHIFT) == SWT.MOD1) {
+            String command = event.stateMask == SWT.MOD1 ? "undo" : "redo";
+            event.doit = false;
+            later(() -> browser.execute("document.execCommand('" + command + "')"));
+        }
+    }
+
     private static MenuItem menuItem(Menu menu, char key, Runnable action) {
         MenuItem item = new MenuItem(menu, SWT.PUSH);
         item.setAccelerator(SWT.MOD1 + key);
@@ -386,12 +441,5 @@ final class SwtWindow implements AppWindow {
         } catch (IllegalArgumentException e) {
             return false;
         }
-    }
-
-    /** @return a comfortable size in the middle of the screen, or all of a small one */
-    static Rectangle initialBounds(Rectangle screen) {
-        int width = Math.min(1180, screen.width);
-        int height = Math.min(820, screen.height);
-        return new Rectangle(screen.x + (screen.width - width) / 2, screen.y + (screen.height - height) / 2, width, height);
     }
 }
