@@ -2,6 +2,7 @@ package io.github.efecaginyildirim.collector.ui;
 
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
+import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.persistence.MotorDataReader.MonitorSummary;
 import io.github.efecaginyildirim.collector.ui.CollectorService.ConnectionCheck;
 import io.github.efecaginyildirim.collector.ui.CollectorService.StartResult;
@@ -139,6 +140,31 @@ class CollectorServiceTest {
         ProgressTracker.Progress p = service.progress();
         assertEquals("INVALID_SETTINGS", p.lastStatus().orElseThrow());
         assertTrue(p.lastSummary().orElseThrow().contains("api.base-url"), p.lastSummary().orElseThrow());
+    }
+
+    @Test
+    void theChangeOfAMonitorThatHasStoppedDoesNotDependOnTheTimeRangeShown() throws Exception {
+        Clock later = Clock.offset(CLOCK, Duration.ofDays(10));
+        SyntheticFleet fleet = SyntheticFleet.create(1, List.of(1001, 1002), SyntheticFleet.Options.defaults(1, NOW));
+        try (FakeMonitoringServer api = FakeMonitoringServer.start(fleet, later, "demo", "demo")) {
+            service = new CollectorService(dir, CLOCK);
+            assertEquals(List.of(), service.updateSettings(Map.of(
+                "ui.mode", "api", "api.base-url", api.baseUri().toString(), "api.username", "demo", "api.password", "demo",
+                "collection.plant-id", "1", "collection.monitor-ids", "1001,1002", "collection.initial-start-date", "2025-03-01")));
+            service.startRun();
+            awaitIdle(service);
+            service.close();
+
+            api.inject(r -> r.monitorId().orElse(0) == 1002, FakeMonitoringServer.Fault.status(404), -1);
+            service = new CollectorService(dir, later);
+            service.startRun();
+            assertEquals("PARTIAL", awaitIdle(service).lastStatus().orElseThrow());
+
+            List<Optional<Double>> changes = Stream.of(30, 90).map(days -> service.strips(List.of(1002), ComputedFeature.VRMSX,
+                later.instant().minus(Duration.ofDays(days)), 400).get(0).change()).toList();
+            assertTrue(changes.get(1).isPresent());
+            assertEquals(changes.get(1), changes.get(0));
+        }
     }
 
     @Test

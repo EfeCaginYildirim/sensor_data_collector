@@ -26,8 +26,10 @@ import java.util.stream.LongStream;
 public record Strip(int monitorId, List<Long> times, List<Double> values, Optional<Double> latest, int sourceRows,
                     Optional<Double> change) {
 
-    static final Duration WEEK = Duration.ofDays(7);
+    private static final Duration WEEK = Duration.ofDays(7);
     private static final Duration MONTH = Duration.ofDays(30);
+    /** How long before the start of the strips the change may need samples. */
+    static final Duration LEAD = MONTH.plus(WEEK);
     private static final long DAY = Duration.ofDays(1).toSeconds();
     /** Times to average over, in seconds. Each is a multiple of the one before, so that they suit the usual sampling intervals. */
     private static final long[] SPANS = {1, 60, 120, 600, 1800, 3600, 2 * 3600, 6 * 3600, 12 * 3600, DAY};
@@ -65,14 +67,12 @@ public record Strip(int monitorId, List<Long> times, List<Double> values, Option
                 values.add(present.isEmpty() ? null : mean(present));
             });
         Optional<Double> latest = shown.reversed().stream().map(Sample::value).filter(Objects::nonNull).findFirst();
-        return new Strip(monitorId, List.copyOf(times), Collections.unmodifiableList(values), latest, shown.size(), change(samples));
+        Optional<Double> change = shown.isEmpty() ? Optional.empty() : change(samples);
+        return new Strip(monitorId, List.copyOf(times), Collections.unmodifiableList(values), latest, shown.size(), change);
     }
 
     /** Compares the last week with the week that ended 30 days before. */
     private static Optional<Double> change(List<Sample> samples) {
-        if (samples.isEmpty()) {
-            return Optional.empty();
-        }
         Instant end = samples.get(samples.size() - 1).time();
         List<Double> now = weekUntil(end, samples);
         List<Double> before = weekUntil(end.minus(MONTH), samples);

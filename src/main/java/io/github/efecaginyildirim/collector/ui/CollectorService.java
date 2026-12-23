@@ -244,7 +244,7 @@ public final class CollectorService implements AutoCloseable {
         if (ids.isEmpty()) { // nothing has been collected yet
             return List.of();
         }
-        TimeWindow window = new TimeWindow(from.minus(Strip.WEEK), clock.instant().plus(Duration.ofDays(1)));
+        TimeWindow window = new TimeWindow(from.minus(Strip.LEAD), clock.instant().plus(Duration.ofDays(1)));
         Map<Integer, List<Strip.Sample>> samples = new HashMap<>();
         store.query(new DatasetQuery(ids, window, List.of(feature), OptionalInt.empty()), row -> addSample(samples, row, 0));
         return Strip.of(ids, samples, from, maxPoints);

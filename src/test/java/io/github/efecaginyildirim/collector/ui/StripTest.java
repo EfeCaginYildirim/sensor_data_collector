@@ -94,5 +94,6 @@ class StripTest {
         assertEquals(Optional.empty(), strip(samples(29, i -> i), Instant.EPOCH, 10).change());
         assertEquals(Optional.empty(), strip(List.of(), Instant.EPOCH, 10).change());
         assertEquals(Optional.empty(), strip(List.of(), Instant.EPOCH, 10).latest());
+        assertEquals(Optional.empty(), strip(samples(60, i -> i), T0.plus(Duration.ofDays(60)), 10).change(), "the strip is empty");
     }
 }
