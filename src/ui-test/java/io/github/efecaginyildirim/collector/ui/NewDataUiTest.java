@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** The Data tab stays open while collections come and go, which may take less time than the page's next look. */
@@ -140,8 +139,10 @@ class NewDataUiTest extends AbstractUiTest {
         expectFailedRequests();
     }
 
-    private void collectAndLetThePageLook() {
-        page.waitForResponse("**/api/runs?*", () -> assertDoesNotThrow(this::collect)); // it has noticed the end of the run
+    private void collectAndLetThePageLook() throws InterruptedException {
+        collect();
+        String run = service.status().runId().orElseThrow();
+        page.waitForResponse(answer -> answer.url().endsWith("/api/status") && answer.text().contains(run), () -> { });
         letThePageLook();
     }
 }

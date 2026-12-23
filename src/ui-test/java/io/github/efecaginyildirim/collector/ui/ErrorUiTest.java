@@ -85,6 +85,7 @@ class ErrorUiTest extends AbstractUiTest {
     void anExportThatFailsSaysWhy() throws Exception {
         collect();
         open("Data");
+        assertThat(page.locator("#funnel")).containsText("2,172"); // until then, the button still moves
         breakRequests("dataset/export");
 
         button("Download CSV").click();

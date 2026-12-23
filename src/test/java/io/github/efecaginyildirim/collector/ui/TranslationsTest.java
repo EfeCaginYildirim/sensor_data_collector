@@ -14,6 +14,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -21,14 +22,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class TranslationsTest {
 
     static final Pattern ENTRY = Pattern.compile("\\s*\"([^\"]+)\": \"((?:[^\"\\\\]|\\\\.)+)\",");
-    /** Texts that app.js looks up by a computed key, such as {@code t(`zone.${name}`)}. */
+    /** Texts that a script looks up by a computed key, such as {@code t(`zone.${name}`)}. */
     static final Pattern COMPUTED = Pattern.compile("(feature|zone|result)\\..+|funnel\\.(hourly|daily)");
     /** Texts that really are the same in both languages. */
     static final Set<String> SAME = Set.of("nav.sections", "time.utc", "status.line", "zone.normal", "col.actions",
         "runs.seconds", "export.title", "export.format", "field.time", "feature.KURTACCL");
 
     final String html = read("index.html");
-    final String script = read("app.js");
+    final String script = Stream.of("app", "page", "monitors", "collect", "data", "settings")
+        .map(module -> read(module + ".js")).collect(Collectors.joining());
     final Map<String, String> english = texts("en");
     final Map<String, String> french = texts("fr");
 
@@ -73,8 +75,8 @@ class TranslationsTest {
     /** One language's table. Every line must be understood, so that nothing escapes the checks above. */
     private static Map<String, String> texts(String language) {
         List<String> lines = read("i18n.js").lines()
-            .dropWhile(line -> !line.equals("    " + language + ": {")).skip(1)
-            .takeWhile(line -> !line.equals("    },"))
+            .dropWhile(line -> !line.equals("  " + language + ": {")).skip(1)
+            .takeWhile(line -> !line.equals("  },"))
             .filter(line -> !line.isBlank()).toList();
         assertFalse(lines.isEmpty(), "no table for " + language);
         Map<String, String> texts = new LinkedHashMap<>();
