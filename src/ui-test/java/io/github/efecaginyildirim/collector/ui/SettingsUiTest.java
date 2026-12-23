@@ -87,7 +87,7 @@ class SettingsUiTest extends AbstractUiTest {
             assertThat(page.locator("#monitors-sheet")).isHidden();
 
             button("Collect now").click();
-            assertThat(page.locator("#run-headline")).hasText("Last run: Success");
+            assertThat(page.locator("#collect-title")).containsText("Collected until ");
             tab("Data").click();
             Locator monitors = page.locator("#filter-monitors label");
             assertThat(monitors).hasCount(2);

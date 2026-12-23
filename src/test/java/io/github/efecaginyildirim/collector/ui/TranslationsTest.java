@@ -56,6 +56,7 @@ class TranslationsTest {
     void thePageOnlyAsksForTextsThatExist() {
         Set<String> used = find("data-i18n[a-z-]*=\"([^\"]+)\"", html);
         used.addAll(find("\\bt\\(\"([^\"]+)\"", script));
+        find("\\bplural\\(\"([^\"]+)\"", script).forEach(key -> used.addAll(List.of(key + ".one", key + ".other")));
         assertTrue(used.size() > 100, "found only " + used);
         assertEquals(Set.of(), without(used, english.keySet()));
     }
@@ -63,6 +64,7 @@ class TranslationsTest {
     @Test
     void noTextIsLeftOverFromAnEarlierPage() {
         Set<String> used = find("\"([^\"\\s]+)\"", html + script);
+        find("\\bplural\\(\"([^\"]+)\"", script).forEach(key -> used.addAll(List.of(key + ".one", key + ".other")));
         english.keySet().stream().filter(key -> COMPUTED.matcher(key).matches()).forEach(used::add);
         assertEquals(Set.of(), without(english.keySet(), used));
     }

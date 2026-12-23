@@ -13,7 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ErrorUiTest extends AbstractUiTest {
 
     @ParameterizedTest
-    @CsvSource({"Monitors, monitors", "Monitors, strips?*", "Collect, runs?*", "Data, monitors", "Data, presets",
+    @CsvSource({"Monitors, monitors", "Monitors, strips?*", "Collect, runs?*", "Collect, progress",
+        "Collect, strips?*", "Data, monitors", "Data, presets",
         "Data, dataset/preview", "Data, dataset/series", "Settings, settings"})
     void aTabThatCannotBeLoadedSaysSoUntilItIsOpenedAgain(String tab, String request) throws Exception {
         collect();

@@ -10,6 +10,7 @@ import * as settings from "./settings.js";
 
 /** Each tab has open(), for when the user comes to it, and maybe look(), called every second while it is open. */
 const TABS = { monitors, collect, data, settings };
+let looking = false;
 
 function show(name) {
   const view = Object.keys(TABS).includes(name) ? name : "monitors";
@@ -55,11 +56,15 @@ function limitContextMenu(event) {
 
 /** Shows what has changed since the last look, such as a run that has come and gone. */
 async function look() {
+  if (looking) return; // the answers of the last time are still on their way
+  looking = true;
   try {
     await loadStatus();
     if (TABS[state.view].look) await TABS[state.view].look();
   } catch (e) {
     reportError(e);
+  } finally {
+    looking = false;
   }
 }
 
@@ -69,7 +74,7 @@ async function start() {
   window.addEventListener("hashchange", () => show(location.hash.slice(1)));
   window.addEventListener("beforeunload", () => {
     state.leaving = true;
-    setTimeout(() => { state.leaving = false; }, 1000); // still here: the user stayed after all
+    setTimeout(() => { state.leaving = looking = false; }, 1000); // still here: the user stayed after all
   });
   let resizeTimer;
   window.addEventListener("resize", () => {

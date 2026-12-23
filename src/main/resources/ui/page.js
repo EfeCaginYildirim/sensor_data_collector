@@ -63,6 +63,13 @@ export function monitorLabel(id) {
   return [m.machineName, m.monitorName].filter(Boolean).join(" ") || t("monitor.name", { id });
 }
 
+/** The same on two lines, for the left side of a strip. */
+export function monitorName(id) {
+  const m = state.monitors.find((x) => x.monitorId === id);
+  return [...(m ? [el("span", { className: "machine", textContent: m.machineName || t("monitors.unassigned") })] : []),
+    el("span", { className: "monitor", textContent: (m && m.monitorName) || t("monitor.name", { id }) })];
+}
+
 /** When the app will collect by itself, as a sentence. */
 export function nextCollection() {
   const { nextRun } = state.status;
@@ -75,6 +82,7 @@ export function nextCollection() {
   return t("next.later", { time: formatMoment(next) });
 }
 
+export const seconds = (iso) => Date.parse(iso) / 1000;
 export const formatTime = (iso) => formatDateTime(new Date(iso));
 export const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
 

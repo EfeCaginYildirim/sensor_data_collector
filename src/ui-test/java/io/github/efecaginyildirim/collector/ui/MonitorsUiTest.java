@@ -26,7 +26,7 @@ class MonitorsUiTest extends AbstractUiTest {
         button("Collect now").click();
 
         assertThat(tab("Collect")).hasAttribute("aria-selected", "true");
-        assertThat(page.locator("#run-headline")).hasText("Last run: Success");
+        assertThat(page.locator("#collect-title")).hasText(Pattern.compile("Collected until Jun.1,.2025.+7:00.PM"));
         assertThat(page.locator("#runs tbody td")).hasText(new Pattern[] {Pattern.compile("Jun.1,.2025.+7:00.PM"),
             Pattern.compile("Success"), Pattern.compile("\\d+\\.\\d s"), Pattern.compile("2,718"), Pattern.compile("none")});
         tab("Monitors").click();
@@ -82,10 +82,10 @@ class MonitorsUiTest extends AbstractUiTest {
     void theStripsFollowTheChosenMeasurements() throws Exception {
         collect();
         open("Monitors");
-        assertThat(page.locator(".dates .scale")).hasText("0 to 8");
+        assertThat(page.locator("#monitors-sheet .dates .scale")).hasText("0 to 8");
 
         choose("Measurement", "Temperature");
-        assertThat(page.locator(".dates .scale")).hasText("0 to 100");
+        assertThat(page.locator("#monitors-sheet .dates .scale")).hasText("0 to 100");
         assertThat(open().locator(".limit")).hasText(new String[] {"Warning 80", "Caution 70", "Elevated 60"});
         assertThat(open().locator(".about")).containsText("RMS velocity X: 5.05"); // the reason for "Caution"
 
@@ -141,18 +141,18 @@ class MonitorsUiTest extends AbstractUiTest {
         open("Monitors");
         time().focus();
         page.keyboard().press("Home"); // which stays where the time range starts
-        assertThat(page.locator(".when")).hasText(Pattern.compile("Mar.3,.2025.+"));
+        assertThat(page.locator("#monitors-sheet .when")).hasText(Pattern.compile("Mar.3,.2025.+"));
 
         field("30 days").check();
         time().focus();
         page.keyboard().press("Home");
-        assertThat(page.locator(".when")).hasText(Pattern.compile("May.2,.2025.+"));
+        assertThat(page.locator("#monitors-sheet .when")).hasText(Pattern.compile("May.2,.2025.+"));
 
         field("All").check();
         assertThat(open().locator(".facts")).containsText("1,602 samples, averaged here");
         time().focus();
         page.keyboard().press("Home");
-        assertThat(page.locator(".when")).hasText(Pattern.compile("Apr.2\\d,.2024.+"));
+        assertThat(page.locator("#monitors-sheet .when")).hasText(Pattern.compile("Apr.2\\d,.2024.+"));
     }
 
     @Test
@@ -164,13 +164,13 @@ class MonitorsUiTest extends AbstractUiTest {
         BoundingBox track = open().locator(".track").boundingBox();
 
         page.mouse().move(track.x + 1, track.y + 50);
-        assertThat(page.locator(".when")).hasText(Pattern.compile("Mar.3,.2025.+PM"));
+        assertThat(page.locator("#monitors-sheet .when")).hasText(Pattern.compile("Mar.3,.2025.+PM"));
         assertThat(now).isHidden();
         assertThat(open().locator(".then")).hasText(Pattern.compile("1\\.\\d\\d")); // it was fine then
         assertThat(page.locator(".more .then").first()).hasText(Pattern.compile("\\d\\.\\d\\d"));
 
         page.mouse().move(track.x - 50, track.y + 50); // over the name
-        assertThat(page.locator(".when")).isHidden();
+        assertThat(page.locator("#monitors-sheet .when")).isHidden();
         assertThat(now).isVisible();
     }
 
@@ -187,7 +187,7 @@ class MonitorsUiTest extends AbstractUiTest {
         assertThat(time()).hasAttribute("aria-valuetext", Pattern.compile("Mar.4,.2025.+AM\\. .+"));
 
         page.keyboard().press("Escape");
-        assertThat(page.locator(".when")).isHidden();
+        assertThat(page.locator("#monitors-sheet .when")).isHidden();
         assertThat(open().locator(".num")).isVisible();
     }
 

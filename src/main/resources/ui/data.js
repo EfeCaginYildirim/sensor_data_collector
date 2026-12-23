@@ -443,7 +443,6 @@ function renderExclusions() {
     cells.forEach((text, i) => {
       const td = document.createElement("td");
       td.textContent = text;
-      if (i === 3) td.className = "note";
       tr.appendChild(td);
     });
     const td = document.createElement("td");
@@ -463,7 +462,6 @@ function renderExclusions() {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
     td.colSpan = 5;
-    td.className = "note";
     td.textContent = t("exclusions.empty");
     tr.appendChild(td);
     rows.push(tr);

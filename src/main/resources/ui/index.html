@@ -17,6 +17,8 @@
     <symbol id="symbol-elevated" viewBox="0 0 16 16"><path class="shape elevated" d="M8 .9 15.1 8 8 15.1.9 8Z"></path><path class="sign elevated" d="M5.2 9.2 8 6.4l2.8 2.8"></path></symbol>
     <symbol id="symbol-caution" viewBox="0 0 16 16"><path class="shape caution" d="M8 1.2 15.3 14.4H.7Z"></path><path class="sign caution" d="M8 5.8v4M8 12.1h.01"></path></symbol>
     <symbol id="symbol-warning" viewBox="0 0 16 16"><path class="shape warning" d="M5 .9h6L15.1 5v6L11 15.1H5L.9 11V5Z"></path><path class="sign warning" d="M8 4.2v4.4M8 11.6h.01"></path></symbol>
+    <symbol id="symbol-okay" viewBox="0 0 18 18"><circle class="outline" cx="9" cy="9" r="7.2"></circle><path class="outline" d="M5.8 9.3 8.1 11.6 12.4 6.6"></path></symbol>
+    <symbol id="symbol-busy" viewBox="0 0 18 18"><circle class="ring" cx="9" cy="9" r="7"></circle><path class="ring arc" d="M9 2a7 7 0 1 1-6.06 10.5"></path></symbol>
     <symbol id="symbol-chevron" viewBox="0 0 12 12"><path class="outline" d="M4.5 2.5 8 6l-3.5 3.5"></path></symbol>
   </svg>
 
@@ -69,37 +71,28 @@
 
     <!-- Collect -->
     <section class="view" id="view-collect" role="tabpanel" aria-labelledby="tab-collect" hidden>
-      <div class="view-head">
-        <h2 data-i18n="tab.collect">Collect</h2>
-        <p class="lede" data-i18n="collect.lede">Each run fetches everything since the last collected sample, plus a few days of overlap for late data.</p>
-      </div>
-
-      <div class="run-panel">
-        <button class="primary big" type="button" id="collect-button" data-action="collect" data-i18n="action.collect">Collect now</button>
-        <div class="run-state">
-          <p id="run-headline" data-i18n="collect.idle">Idle</p>
-          <div class="meter" id="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Collection progress" data-i18n-aria-label="collect.meter">
-            <div class="meter-fill" id="meter-fill"></div>
-          </div>
+      <div class="head">
+        <div>
+          <h2 class="title" id="collect-title"></h2>
+          <p class="meta" id="collect-meta"></p>
         </div>
+        <button class="btn primary" type="button" id="collect-button" data-action="collect" data-i18n="action.collect">Collect now</button>
       </div>
+      <p class="visually-hidden" role="status" id="collect-result"></p>
+      <div class="meter" id="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Collection progress" data-i18n-aria-label="collect.meter"><div></div></div>
+      <div class="sheet low" id="collect-sheet" hidden></div>
 
-      <table class="grid" id="run-monitors">
-        <caption data-i18n="collect.current">Current run</caption>
-        <thead><tr><th scope="col" data-i18n="col.monitor">Monitor</th><th scope="col" data-i18n="col.state">State</th><th scope="col" class="num" data-i18n="col.timeRanges">Time ranges</th><th scope="col" data-i18n="col.note">Note</th></tr></thead>
-        <tbody></tbody>
-      </table>
-
-      <details class="summary-box" id="summary-box" hidden>
+      <div class="below" id="runs" hidden>
+        <table class="grid">
+          <caption data-i18n="collect.earlier">Earlier runs</caption>
+          <thead><tr><th scope="col" data-i18n="col.started">Started</th><th scope="col" data-i18n="col.result">Result</th><th scope="col" class="num" data-i18n="col.duration">Duration</th><th scope="col" class="num" data-i18n="col.newRows">New rows</th><th scope="col" class="num" data-i18n="col.problems">Problems</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <details class="report" id="report" hidden>
         <summary data-i18n="collect.report">Report of the last run</summary>
-        <pre id="last-summary"></pre>
+        <pre></pre>
       </details>
-
-      <table class="grid" id="runs">
-        <caption data-i18n="collect.history">History</caption>
-        <thead><tr><th scope="col" data-i18n="col.started">Started</th><th scope="col" data-i18n="col.result">Result</th><th scope="col" class="num" data-i18n="col.duration">Duration</th><th scope="col" class="num" data-i18n="col.newRows">New rows</th><th scope="col" class="num" data-i18n="col.problems">Problems</th></tr></thead>
-        <tbody></tbody>
-      </table>
     </section>
 
     <!-- Data -->

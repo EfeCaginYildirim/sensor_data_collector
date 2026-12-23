@@ -1,7 +1,7 @@
 // The Monitors tab: how every monitor is doing, as a strip of one measurement, with two more below the open one.
 
-import { formatCount, formatMoment, formatNumber, formatShort, t } from "./i18n.js";
-import { $, $$, api, el, featureName, monitorLabel, nextCollection, setContent, setText, state, symbol } from "./page.js";
+import { formatCount, formatMoment, formatNumber, formatShort, plural, t } from "./i18n.js";
+import { $, $$, api, el, featureName, monitorLabel, monitorName, nextCollection, seconds, setContent, setText, state, symbol } from "./page.js";
 import { Sheet, Strip, valueScale } from "./strips.js";
 
 const DAY = 86400;
@@ -72,14 +72,13 @@ export async function look() {
 
 function showHead() {
   const count = monitors.filter(level).length;
-  const title = count === 0 ? "monitors.calm" : count === 1 ? "monitors.attentionOne" : "monitors.attention";
-  setText($("#monitors-title"), t(title, { count, total: monitors.length }));
+  setText($("#monitors-title"), count ? plural("monitors.attention", count, { total: formatCount(monitors.length) }) : t("monitors.calm"));
   const until = latest() ? t("monitors.until", { time: formatMoment(new Date(1000 * latest())) }) : `${t("monitor.notYet")}.`;
   setText($("#monitors-meta"), `${until} ${nextCollection()}`);
 }
 
 /** The time of the newest sample, or 0. */
-const latest = () => Math.max(...monitors.map((m) => Date.parse(m.collectedUntil) / 1000 || 0));
+const latest = () => Math.max(...monitors.map((m) => seconds(m.collectedUntil) || 0));
 
 function strips(feature, id) {
   const days = Number($("[name='monitors-range']:checked").value);
@@ -188,9 +187,7 @@ function describe(monitor, feature, line, scale, isOpen) {
 
   name.setAttribute("aria-expanded", isOpen);
   const place = [monitor.areaName, monitor.machineGroupName].filter(Boolean).join(", ");
-  setContent(name, el("span", {},
-    text("machine", monitor.machineName || t("monitors.unassigned")),
-    text("monitor", monitor.monitorName || t("monitor.name", { id: monitor.monitorId })),
+  setContent(name, el("span", {}, ...monitorName(monitor.monitorId),
     ...(isOpen ? [text("detail", place), text("detail", t("monitor.name", { id: monitor.monitorId }))] : [])), symbol("chevron"));
 
   const about = [text("state", worst ? t(`zone.${ZONES[worst.level]}`) : t("zone.unknown"))];
@@ -206,15 +203,16 @@ function describe(monitor, feature, line, scale, isOpen) {
   }
   const facts = [];
   if (isOpen && status && isNumber(status.healthScore)) {
-    const alarms = status.alarms === 1 ? "monitor.healthAlarm" : status.alarms ? "monitor.healthAlarms" : "monitor.health";
-    facts.push(text("detail", t(alarms, { score: status.healthScore, alarms: status.alarms })));
+    const score = { score: status.healthScore };
+    facts.push(text("detail", status.alarms ? plural("monitor.healthAlarms", status.alarms, score) : t("monitor.health", score)));
   }
   if (isOpen && feature !== "TA" && isNumber(readingOf(monitor, "TA").value)) {
     facts.push(text("detail", t("monitor.reading", { name: featureName("TA"), value: formatNumber(readingOf(monitor, "TA").value, 1) })));
   }
   if (isOpen && monitor.collectedUntil) {
     const averaged = line.sourceRows > line.times.length;
-    facts.push(text("detail", t(averaged ? "monitor.averaged" : "monitor.samples", { count: formatCount(monitor.computedSamples) })),
+    facts.push(text("detail", averaged ? t("monitor.averaged", { count: formatCount(monitor.computedSamples) })
+      : plural("monitor.samples", monitor.computedSamples)),
       text("detail", t("monitors.until", { time: formatMoment(new Date(monitor.collectedUntil)) })));
   } else if (isOpen) {
     facts.push(text("detail", t("monitor.notYet")));

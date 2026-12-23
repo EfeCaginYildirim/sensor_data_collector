@@ -266,9 +266,9 @@ export class Strip {
     this.selection = el("span", { className: "selection", hidden: true });
     this.dot = el("span", { className: "dot", hidden: true });
     this.pen = el("span", { className: "pen", hidden: true });
-    this.track = el("div", { className: "track" },
+    this.track = el("div", { className: "track" }, this.boxes,
       svg("svg", { viewBox: "0 0 1000 100", preserveAspectRatio: "none", "aria-hidden": "true" }, this.zones, this.area, this.limitLines, this.line),
-      this.limitNames, this.severity, this.boxes, this.selection, this.dot, this.pen);
+      this.limitNames, this.severity, this.selection, this.dot, this.pen);
     this.element = el("li", { className: "strip" }, name, this.track, reading);
     this.notes = [];
     this.set({});
