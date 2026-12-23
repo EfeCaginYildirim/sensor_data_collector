@@ -245,7 +245,7 @@ public final class CollectorService implements AutoCloseable {
      * @param monitorIds monitors, or empty for all
      * @param feature    measurement
      * @param from       start of the strips
-     * @param maxPoints  upper bound on points per strip
+     * @param maxPoints  about how many points a strip may have at most
      * @return one strip per monitor
      */
     public List<Strip> strips(List<Integer> monitorIds, ComputedFeature feature, Instant from, int maxPoints) {
@@ -257,15 +257,11 @@ public final class CollectorService implements AutoCloseable {
         TimeWindow window = new TimeWindow(from.minus(Strip.WEEK), clock.instant().plus(Duration.ofDays(1)));
         Map<Integer, List<Strip.Sample>> samples = new HashMap<>();
         store.query(new DatasetQuery(ids, window, List.of(feature), OptionalInt.empty()), row -> addSample(samples, row, 0));
-        return strips(ids, samples, from, maxPoints);
+        return Strip.of(ids, samples, from, maxPoints);
     }
 
     private static void addSample(Map<Integer, List<Strip.Sample>> samples, DatasetRow row, int column) {
         samples.computeIfAbsent(row.monitorId(), id -> new ArrayList<>()).add(new Strip.Sample(row.time(), row.values().get(column)));
-    }
-
-    private static List<Strip> strips(List<Integer> monitorIds, Map<Integer, List<Strip.Sample>> samples, Instant from, int maxPoints) {
-        return monitorIds.stream().map(id -> Strip.of(id, samples.getOrDefault(id, List.of()), from, maxPoints)).toList();
     }
 
     // ─── Datasets ────────────────────────────────────────────────────────────────
@@ -368,7 +364,7 @@ public final class CollectorService implements AutoCloseable {
      *
      * @param spec      the selection
      * @param feature   one of the selected columns
-     * @param maxPoints upper bound on points per strip
+     * @param maxPoints about how many points a strip may have at most
      * @return one strip per selected monitor
      */
     public List<Strip> datasetStrips(DatasetSpec spec, ComputedFeature feature, int maxPoints) {
@@ -379,7 +375,7 @@ public final class CollectorService implements AutoCloseable {
         MotorDataReaderAndExclusions store = store();
         Map<Integer, List<Strip.Sample>> samples = new HashMap<>();
         DatasetPipeline.run(store.reader(), spec, store.exclusions(spec), row -> addSample(samples, row, column));
-        return strips(spec.monitorIds(), samples, Instant.EPOCH, maxPoints);
+        return Strip.of(spec.monitorIds(), samples, Instant.EPOCH, maxPoints);
     }
 
     /**

@@ -5,8 +5,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.LongSummaryStatistics;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
+import java.util.stream.LongStream;
 
 /**
  * One monitor's line on the strip chart, for one measurement.
@@ -23,6 +28,9 @@ public record Strip(int monitorId, List<Long> times, List<Double> values, Option
 
     static final Duration WEEK = Duration.ofDays(7);
     private static final Duration MONTH = Duration.ofDays(30);
+    private static final long DAY = Duration.ofDays(1).toSeconds();
+    /** Times to average over, in seconds. Each is a multiple of the one before, so that they suit the usual sampling intervals. */
+    private static final long[] SPANS = {1, 60, 120, 600, 1800, 3600, 2 * 3600, 6 * 3600, 12 * 3600, DAY};
 
     /**
      * @param time  when it was measured
@@ -31,23 +39,31 @@ public record Strip(int monitorId, List<Long> times, List<Double> values, Option
     record Sample(Instant time, Double value) { }
 
     /**
-     * @param monitorId monitor id
-     * @param samples   samples in time order
-     * @param from      start of the strip; earlier samples only count for the change
-     * @param maxPoints upper bound on points; more samples are averaged in groups of neighbours
-     * @return the strip
+     * @param monitorIds the monitors, one strip each
+     * @param samples    their samples in time order, by monitor id
+     * @param from       start of the strips; earlier samples only count for the change
+     * @param maxPoints  about how many points a line may have at most
+     * @return the strips, all averaged over the same time, so that none looks smoother than the others
      */
-    static Strip of(int monitorId, List<Sample> samples, Instant from, int maxPoints) {
+    static List<Strip> of(List<Integer> monitorIds, Map<Integer, List<Sample>> samples, Instant from, int maxPoints) {
+        LongSummaryStatistics times = samples.values().stream().flatMap(List::stream).filter(s -> !s.time().isBefore(from))
+            .mapToLong(s -> s.time().getEpochSecond()).summaryStatistics();
+        long least = times.getCount() == 0 ? 1 : (times.getMax() - times.getMin()) / maxPoints;
+        long span = LongStream.concat(LongStream.of(SPANS), LongStream.iterate(2 * DAY, s -> 2 * s))
+            .filter(s -> s >= least).findFirst().orElseThrow();
+        return monitorIds.stream().map(id -> of(id, samples.getOrDefault(id, List.of()), from, span)).toList();
+    }
+
+    private static Strip of(int monitorId, List<Sample> samples, Instant from, long span) {
         List<Sample> shown = samples.stream().filter(s -> !s.time().isBefore(from)).toList();
-        int group = Math.max(1, (shown.size() + maxPoints - 1) / maxPoints);
         List<Long> times = new ArrayList<>();
         List<Double> values = new ArrayList<>();
-        for (int start = 0; start < shown.size(); start += group) {
-            List<Sample> part = shown.subList(start, Math.min(shown.size(), start + group));
-            times.add(Math.round(part.stream().mapToLong(s -> s.time().getEpochSecond()).average().orElseThrow()));
-            List<Double> present = part.stream().map(Sample::value).filter(Objects::nonNull).toList();
-            values.add(present.isEmpty() ? null : mean(present));
-        }
+        shown.stream().collect(Collectors.groupingBy(s -> Math.floorDiv(s.time().getEpochSecond(), span), TreeMap::new, Collectors.toList()))
+            .values().forEach(group -> {
+                times.add(Math.round(group.stream().mapToLong(s -> s.time().getEpochSecond()).average().orElseThrow()));
+                List<Double> present = group.stream().map(Sample::value).filter(Objects::nonNull).toList();
+                values.add(present.isEmpty() ? null : mean(present));
+            });
         Optional<Double> latest = shown.reversed().stream().map(Sample::value).filter(Objects::nonNull).findFirst();
         return new Strip(monitorId, List.copyOf(times), Collections.unmodifiableList(values), latest, shown.size(), change(samples));
     }
