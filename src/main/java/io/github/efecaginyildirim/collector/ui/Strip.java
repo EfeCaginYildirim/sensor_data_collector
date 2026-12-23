@@ -79,9 +79,10 @@ public record Strip(int monitorId, List<Long> times, List<Double> values, Option
         if (now.isEmpty() || before.isEmpty()) {
             return Optional.empty();
         }
-        double change = mean(now) - mean(before);
-        double scatter = Math.sqrt(mean(before.stream().map(v -> Math.pow(v - mean(before), 2)).toList()));
-        boolean noticeable = Math.abs(change) >= Math.abs(mean(before)) / 10 && Math.abs(change) > scatter;
+        double usual = mean(before);
+        double change = mean(now) - usual;
+        double scatter = Math.sqrt(mean(before.stream().map(v -> Math.pow(v - usual, 2)).toList()));
+        boolean noticeable = Math.abs(change) >= Math.abs(usual) / 10 && Math.abs(change) > scatter;
         return Optional.of(noticeable ? change : 0.0);
     }
 
