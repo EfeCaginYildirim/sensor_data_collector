@@ -109,6 +109,12 @@ public final class CollectorService implements AutoCloseable {
     public record Status(Mode mode, Path dataDirectory, boolean running, Optional<String> runId,
                          Optional<ZonedDateTime> nextRun) { }
 
+    /** Gets an export once it is complete. */
+    @FunctionalInterface
+    public interface ExportReceiver {
+        void accept(Path csv) throws IOException;
+    }
+
     private final Path dataDirectory;
     private final SettingsStore settings;
     private final PresetStore presets;
@@ -252,35 +258,23 @@ public final class CollectorService implements AutoCloseable {
     }
 
     /**
-     * Streams a dataset as CSV.
+     * Exports a dataset as CSV. Rows go to a draft in the data folder first, so that a failing export
+     * neither touches the file it was going to replace nor passes for a complete one.
      *
-     * @param spec   the selection
-     * @param out    destination
-     * @param format separator and decimal mark
-     * @return counts
+     * @param spec     the selection
+     * @param format   separator and decimal mark
+     * @param receiver gets the complete draft, which is private to the user and deleted afterwards
+     * @throws IOException if a file cannot be written
      */
-    public DatasetPipeline.Stats export(DatasetSpec spec, Writer out, CsvWriter.Format format) {
-        MotorDataReaderAndExclusions store = store();
-        CsvWriter csv = new CsvWriter(out, format, spec.features());
-        return DatasetPipeline.run(store.reader(), spec, store.exclusions(spec), csv::write);
-    }
-
-    /**
-     * Writes a dataset to a CSV file. Rows go to a draft in the data folder first, so that a failing
-     * export does not touch the file it was going to replace.
-     *
-     * @param spec   the selection
-     * @param target the file to create or replace
-     * @param format separator and decimal mark
-     * @throws IOException if the file cannot be written
-     */
-    public void exportTo(DatasetSpec spec, Path target, CsvWriter.Format format) throws IOException {
+    public void export(DatasetSpec spec, CsvWriter.Format format, ExportReceiver receiver) throws IOException {
         Path draft = Files.createTempFile(dataDirectory, ".export-", ".csv");
         try {
             try (Writer out = Files.newBufferedWriter(draft, StandardCharsets.UTF_8)) {
-                export(spec, out, format);
+                MotorDataReaderAndExclusions store = store();
+                CsvWriter csv = new CsvWriter(out, format, spec.features());
+                DatasetPipeline.run(store.reader(), spec, store.exclusions(spec), csv::write);
             }
-            copyAll(draft, target);
+            receiver.accept(draft);
         } finally {
             Files.deleteIfExists(draft);
         }

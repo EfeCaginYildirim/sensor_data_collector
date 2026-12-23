@@ -17,8 +17,9 @@ What changes for the people who use the app or the collector. Dates and download
   Ctrl+Shift+Z on Linux.
 - The Data tab shows what a collection brought as soon as it ends. Before, it kept the old numbers
   until a filter was changed or the tab was opened again.
-- The Data tab shows the error when the app cannot read the data. Before, the old numbers stayed there
-  without a word.
+- When the app cannot load or save something, the page says so and why. Before, the old numbers stayed
+  there without a word.
+- If an export breaks off, the browser no longer gets the first part of the file as if that were all.
 
 ## 2.1.0
 

@@ -11,13 +11,18 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -80,7 +85,7 @@ class DatasetApiTest {
     }
 
     @Test
-    void exportStreamsCsvInTheChosenFormatMatchingThePreview() throws Exception {
+    void exportIsCsvInTheChosenFormatMatchingThePreview() throws Exception {
         long written = JSON.readTree(post("/api/dataset/preview", "{\"spec\":" + DAILY + "}").body()).at("/stats/written").asLong();
 
         HttpResponse<String> csv = post("/api/dataset/export",
@@ -97,6 +102,23 @@ class DatasetApiTest {
         HttpResponse<String> standard = post("/api/dataset/export", "{\"spec\":" + DAILY + "}");
         assertTrue(standard.body().lines().skip(1).findFirst().orElseThrow().matches("2025-03-03 00:00:00,1001,\\d+\\.\\d+,\\d+\\.\\d+"));
         assertEquals(400, post("/api/dataset/export", "{\"spec\":" + DAILY + ",\"format\":{\"separator\":\",\",\"decimal\":\",\"}}").statusCode());
+    }
+
+    @Test
+    void anExportThatBreaksOffIsAnErrorInsteadOfAShortFile() throws Exception {
+        try (Connection c = DriverManager.getConnection("jdbc:h2:file:" + dir.resolve("data/demo").toAbsolutePath()
+            + ";MODE=MSSQLServer;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1", "sa", ""); Statement s = c.createStatement()) {
+            s.execute("ALTER TABLE dbo.computed_feature ALTER COLUMN bpfo VARCHAR(20)");
+            s.execute("UPDATE dbo.computed_feature SET bpfo = 'damaged' WHERE monitor_id = 1004"); // the second one
+        }
+
+        HttpResponse<String> r = post("/api/dataset/export", "{\"spec\":" + DAILY + "}");
+
+        assertEquals(500, r.statusCode(), r.body());
+        assertEquals("PersistenceException: dataset query failed", JSON.readTree(r.body()).get("error").asText());
+        try (Stream<Path> files = Files.walk(dir)) {
+            assertEquals(List.of(), files.filter(f -> f.toString().endsWith(".csv")).toList(), "no draft is left behind");
+        }
     }
 
     @Test

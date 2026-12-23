@@ -54,6 +54,9 @@ abstract class AbstractUiTest {
         }
     }
 
+    static final String DISK_FULL = "Something went wrong, and this page may not be up to date: "
+        + "IllegalStateException: the disk is full. Details are in the log files.";
+
     @TempDir
     Path dir;
     CollectorService service;
@@ -130,7 +133,7 @@ abstract class AbstractUiTest {
         CollectorServiceTest.awaitIdle(service);
     }
 
-    /** From now on, the server has an unexpected error whenever the page asks for this. */
+    /** From now on, the server has an unexpected error whenever the page asks for this; it says {@link #DISK_FULL}. */
     void breakRequests(String path) {
         page.route("**/api/" + path, route -> route.fulfill(new Route.FulfillOptions()
             .setStatus(500).setBody("{\"error\":\"IllegalStateException: the disk is full\"}")));
@@ -153,6 +156,11 @@ abstract class AbstractUiTest {
     void chooseVendorApi() {
         assertThat(page.locator("[name='ui.mode']:checked")).hasValue("demo");
         page.locator("[name='ui.mode'][value=api]").check();
+    }
+
+    /** The page looks for news every second: when it does so again, it has shown those of the last time. */
+    void letThePageLook() {
+        page.waitForResponse("**/api/status", () -> { });
     }
 
     /** Lets a request that the test held back continue, and returns when the page has dealt with the answer. */

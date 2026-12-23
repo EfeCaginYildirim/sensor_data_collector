@@ -20,6 +20,7 @@ const I18N = (() => {
       "time.utc": "{time} UTC",
       "notice.notRunning": "The app is not running. Start it again to continue.",
       "notice.signedOut": "This window is not signed in. Close it and start the app again; it opens a signed-in window.",
+      "notice.failed": "Something went wrong, and this page may not be up to date: {error} Details are in the log files.",
 
       "status.demo": "Demo data",
       "status.api": "Vendor API",
@@ -237,6 +238,7 @@ const I18N = (() => {
       "time.utc": "{time} UTC",
       "notice.notRunning": "L'application ne fonctionne plus. Relancez-la pour continuer.",
       "notice.signedOut": "Cette fenêtre n'est pas connectée. Fermez-la et relancez l'application ; elle ouvrira une fenêtre connectée.",
+      "notice.failed": "Un problème est survenu, et cette page n'est peut-être pas à jour : {error} Les détails se trouvent dans les journaux.",
 
       "status.demo": "Données de démo",
       "status.api": "API fournisseur",

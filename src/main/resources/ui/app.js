@@ -29,6 +29,7 @@ const state = {
   runId: null, // the last run whose data is shown
   settings: null,
   window: false, // whether the page is shown in the app's own window instead of a browser
+  failed: null, // the request that the notice is about
   requests: new AbortController(),
   leaving: false, // quitting or reloading, which cuts open requests off (WebKit reports that as a failure)
 };
@@ -36,10 +37,11 @@ const state = {
 // ── HTTP ─────────────────────────────────────────────────────────────────
 
 class ApiError extends Error {
-  constructor(status, body) {
+  constructor(status, body, path) {
     super(body && body.error ? body.error : `HTTP ${status}`);
     this.status = status;
     this.body = body;
+    this.path = path;
   }
 }
 
@@ -56,20 +58,29 @@ async function api(path, { method = "GET", body } = {}) {
     data = response.status === 204 ? null : await response.json();
   } catch (e) {
     if (state.leaving) return new Promise(() => {}); // nobody needs this answer any more
-    showNotice(t("notice.notRunning"));
+    showNotice(t("notice.notRunning"), path);
     throw e;
   }
   if (response.status === 401) {
-    showNotice(t("notice.signedOut"));
+    showNotice(t("notice.signedOut"), path);
   }
-  if (!response.ok) throw new ApiError(response.status, data);
+  if (!response.ok) throw new ApiError(response.status, data, path);
+  if (path === state.failed) $("#notice").hidden = true; // it works again
   return data;
 }
 
-function showNotice(text) {
+/** Stays above every tab until one is opened, or until the failed request works again. */
+function showNotice(text, failed = null) {
   const notice = $("#notice");
-  notice.textContent = text;
+  if (notice.textContent !== text) notice.textContent = text; // screen readers read it out each time it is set
   notice.hidden = false;
+  state.failed = failed;
+}
+
+/** Shows an error that no part of the page deals with, so that old numbers do not pass for new ones. */
+function reportError(e) {
+  if (!(e instanceof ApiError) || e.status === 401) return; // it has its notice already
+  showNotice(t("notice.failed", { error: sentence(I18N.server(e.message)) }), e.path);
 }
 
 // ── Navigation ───────────────────────────────────────────────────────────
@@ -82,6 +93,7 @@ function show(name) {
   $$(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
   $$(".view").forEach((v) => { v.hidden = v.id !== `view-${view}`; });
   if (location.hash !== `#${view}`) history.replaceState(null, "", `#${view}`);
+  $("#notice").hidden = true;
   if (view === "monitors") loadMonitors();
   if (view === "collect") { loadProgress(); loadRuns(); }
   if (view === "data") loadData();
@@ -284,9 +296,8 @@ async function collectNow() {
     await api("/api/runs", { method: "POST" });
     if (state.view !== "collect") show("collect"); else loadProgress();
   } catch (e) {
-    if (e.status === 409) { show("collect"); return; }
-    $("#run-headline").textContent = I18N.server(e.message);
-    show("collect");
+    show("collect"); // which also says it if the settings are incomplete
+    if (e.status >= 500) reportError(e);
   }
 }
 
@@ -425,7 +436,7 @@ async function saveSettings(event) {
     result.textContent = t("settings.saved");
     loadStatus();
   } catch (e) {
-    if (e.body && e.body.problems) showProblems(e.body.problems);
+    if (e.body && e.body.problems) showProblems(e.body.problems); else reportError(e);
     result.textContent = t("settings.notSaved");
     result.className = "result bad";
   }
@@ -639,8 +650,7 @@ async function loadData() {
  */
 async function updateData({ background = false } = {}) {
   state.data.runId = state.runId;
-  const monitors = await api("/api/monitors").catch(showDataError);
-  if (!monitors) return;
+  const monitors = await api("/api/monitors");
   state.monitors = monitors;
   const empty = monitors.length === 0;
   $("#data-empty").hidden = !empty;
@@ -670,12 +680,6 @@ function showDataProblem(text) {
   box.hidden = !text;
 }
 
-/** What the server says about a failed request. Without it, the numbers on the page would pass for the newest ones. */
-function showDataError(e) {
-  if (!(e instanceof ApiError)) throw e;
-  showDataProblem(e.message);
-}
-
 async function refreshData({ force = false, background = false } = {}) {
   $("#change-options").hidden = !$("#filters").elements.namedItem("changeOnly").checked;
   const spec = currentSpec();
@@ -701,8 +705,9 @@ async function refreshData({ force = false, background = false } = {}) {
   } catch (e) {
     if (token !== state.data.token) return;
     state.data.lastSpec = null;
-    showDataError(e);
-    $("#export-button").disabled = true;
+    $("#export-button").disabled = true; // it would save something else than the tab shows
+    if (!(e instanceof ApiError) || e.status !== 400) throw e;
+    showDataProblem(e.message);
   }
 }
 
@@ -900,7 +905,7 @@ async function saveExclusion(event) {
     cancelExclusion();
     await refreshData({ force: true });
   } catch (e) {
-    showDataError(e);
+    if (e instanceof ApiError) showDataProblem(e.message); else throw e;
   }
 }
 
@@ -1010,7 +1015,7 @@ async function savePreset(event) {
     $("#preset-name").value = "";
     await loadPresets(name);
   } catch (e) {
-    showDataError(e);
+    if (e instanceof ApiError) showDataProblem(e.message); else throw e;
   }
 }
 
@@ -1081,6 +1086,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
   let resizeTimer;
   window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state.view === "data") loadDataChart(); else loadChart(); }, 200); });
+  window.addEventListener("unhandledrejection", (event) => {
+    if (event.reason instanceof ApiError) event.preventDefault(); // the console is for mistakes in this file
+    reportError(event.reason);
+  });
   fillZones();
 
   try {
@@ -1097,6 +1106,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     state.features = await api("/api/features");
     await loadStatus();
   } catch (e) {
+    reportError(e);
     return;
   } finally {
     document.documentElement.removeAttribute("data-i18n-pending");
@@ -1110,7 +1120,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (status.running || status.runId !== state.runId || state.view === "collect") await loadProgress();
       const busy = markingRange() || $$("#filters input").some(halfTyped);
       if (state.view === "data" && state.data.runId !== state.runId && !busy) await updateData({ background: true });
-    } catch (e) { /* notice already shown */ }
+    } catch (e) {
+      reportError(e);
+    }
   }, 1000);
   setInterval(() => loadStatus().catch(() => {}), 15000);
 });
