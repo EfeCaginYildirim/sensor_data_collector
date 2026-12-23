@@ -30,6 +30,7 @@ What changes for the people who use the app or the collector. Dates and download
 
 ### Fixed
 
+- After a change of the data source, the Collect tab no longer shows the last run of the other one.
 - In the demo, both bearings of a motor turn at the same speed. In demo data collected before, the
   speed of some bearings changes from the next collection on.
 

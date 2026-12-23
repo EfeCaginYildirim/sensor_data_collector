@@ -56,7 +56,7 @@ const monitorOf = (id) => state.monitors.find((m) => m.monitorId === id) || {};
 const highest = (times) => times.reduce((a, b) => (b > a ? b : a), 0);
 const latest = () => highest(state.monitors.map((m) => seconds(m.collectedUntil) || 0));
 
-/** This run, if its results are in the data that the app shows now: the source may be another one since. */
+/** This run, if it has been saved. */
 const runOf = (p) => runs.find((r) => r.runId === p.runId);
 
 /** How the last run ended, which may have been before the app was started. */
@@ -95,6 +95,7 @@ async function loadNews(p) {
   const run = state.runId;
   if (!runs || shownRun !== run) {
     [state.monitors, runs] = await Promise.all([api("/api/monitors"), api("/api/runs?limit=20")]);
+    if (!runOf(p)) rows.clear(); // the lines may be from the source that was chosen before
     shownRun = run;
     drawn = "";
     drawRuns();
@@ -122,7 +123,7 @@ function draw(p) {
   const progress = JSON.stringify(p);
   if (progress === drawn) return;
   drawn = progress;
-  const { failure } = lastRun(p);
+  const { failure } = p.running ? {} : lastRun(p);
   const monitors = monitorsOf(p);
   const { from, to } = span(p);
   const scale = valueScale(monitors.flatMap((m) => (rowOf(m.monitorId).line || { values: [] }).values));

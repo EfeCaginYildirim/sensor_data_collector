@@ -125,6 +125,7 @@ public final class CollectorService implements AutoCloseable {
     final Object lock = new Object(); // not private, because a test has to hold it
 
     private boolean busy;
+    private Mode runMode; // where the current or last run collects from
     private CollectionJob job;
     private JdbcMotorDataRepository repository;
     private Mode repositoryMode;
@@ -160,8 +161,9 @@ public final class CollectorService implements AutoCloseable {
                 return StartResult.ALREADY_RUNNING;
             }
             Map<String, String> s = settings.load();
+            runMode = SettingsStore.mode(s);
             try {
-                JdbcMotorDataRepository repo = repositoryFor(SettingsStore.mode(s));
+                JdbcMotorDataRepository repo = repositoryFor(runMode);
                 CollectionJob next = buildJob(s, repo);
                 busy = true;
                 job = next;
@@ -187,9 +189,12 @@ public final class CollectorService implements AutoCloseable {
         }
     }
 
-    /** @return current progress */
+    /** @return progress of the current run, or of the last one if its data source is still the chosen one */
     public ProgressTracker.Progress progress() {
-        return progress.snapshot();
+        synchronized (lock) {
+            boolean chosen = busy || runMode == SettingsStore.mode(settings.load());
+            return (chosen ? progress : new ProgressTracker()).snapshot();
+        }
     }
 
     /** @return mode, data directory, current or last run and next scheduled run */

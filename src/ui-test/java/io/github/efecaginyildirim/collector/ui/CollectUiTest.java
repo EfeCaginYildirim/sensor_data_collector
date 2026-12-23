@@ -2,13 +2,17 @@ package io.github.efecaginyildirim.collector.ui;
 
 import com.microsoft.playwright.Locator;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
+import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CollectUiTest extends AbstractUiTest {
 
@@ -77,6 +81,68 @@ class CollectUiTest extends AbstractUiTest {
             assertThat(monitors().locator(".about")).hasText(new String[] {"Failed", "Failed"});
             assertThat(monitors().locator(".trouble").first()).isHidden();
             assertThat(page.locator("#runs tbody td").nth(1)).containsText("HTTP 403");
+        }
+    }
+
+    @Test
+    void whyAMonitorFailedIsSaidAtOnceEvenIfTheRunBeforeFailedAsAWhole() throws Exception {
+        try (FakeMonitoringServer vendor = vendor(11, 12)) {
+            vendor.inject("/plants/1", FakeMonitoringServer.Fault.status(403), 1);
+            vendor.inject(r -> r.monitorId().orElse(0) == 11, FakeMonitoringServer.Fault.status(404), -1);
+            vendor.inject(r -> r.monitorId().orElse(0) == 12, FakeMonitoringServer.Fault.delay(Duration.ofSeconds(60)), -1);
+            useVendor(vendor);
+            open("Collect");
+            button("Collect now").click();
+            assertThat(title()).hasText("The last collection failed");
+
+            button("Collect now").click();
+
+            assertThat(monitors().last()).containsText("Fetching");
+            assertThat(monitors().first().locator(".trouble")).containsText("HTTP 404");
+        }
+    }
+
+    @Test
+    void theLastRunIsOneOfTheChosenDataSource() throws Exception {
+        collect(); // the demo
+        try (FakeMonitoringServer vendor = vendor(11, 12)) {
+            vendor.inject("/plants/1", FakeMonitoringServer.Fault.status(403), -1);
+            useVendor(vendor);
+            open("Collect");
+            assertThat(title()).hasText("Nothing collected yet");
+            assertThat(page.locator("#report")).isHidden();
+            button("Collect now").click();
+            assertThat(title()).hasText("The last collection failed");
+
+            assertEquals(List.of(), service.updateSettings(Map.of("ui.mode", "demo")));
+            open("Collect");
+
+            assertThat(title()).hasText(Pattern.compile("Collected until Jun.1,.2025.+"));
+            assertThat(page.locator("#report pre")).containsText("SUCCESS");
+        }
+    }
+
+    @Test
+    void theStripsBelongToTheDataSourceThatIsChosenDuringARun() throws Exception {
+        collect(); // the demo
+        SyntheticFleet others = SyntheticFleet.create(1, List.of(1001, 1002), SyntheticFleet.Options.defaults(7, CollectorServiceTest.NOW));
+        try (FakeMonitoringServer vendor = FakeMonitoringServer.start(others, CollectorServiceTest.CLOCK, "efe", "secret")) {
+            vendor.inject(r -> r.monitorId().orElse(0) == 1002, FakeMonitoringServer.Fault.delay(Duration.ofSeconds(4)), 1);
+            useVendor(vendor);
+            open("Collect");
+            button("Collect now").click();
+            Locator line = monitors().first().locator(".line");
+            assertThat(line).hasAttribute("d", Pattern.compile("M.+"));
+
+            assertEquals(List.of(), service.updateSettings(Map.of("ui.mode", "demo")));
+            assertThat(monitors()).hasCount(6); // the run has ended
+
+            String shown = line.getAttribute("d");
+            tab("Settings").click();
+            tab("Collect").click();
+            assertThat(monitors()).hasCount(6);
+            letThePageLook();
+            assertEquals(line.getAttribute("d"), shown);
         }
     }
 

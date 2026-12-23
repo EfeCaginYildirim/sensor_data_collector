@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -121,9 +122,11 @@ class CollectorServiceTest {
         assertEquals("true", shown.get("api.password-set"));
         assertTrue(Files.readString(dir.resolve("settings.properties"), StandardCharsets.UTF_8).contains("api.password=pw"));
         assertTrue(service.monitors().isEmpty(), "API mode has its own database");
+        assertEquals(Optional.empty(), service.progress().lastStatus(), "the run was one of the demo");
 
         service.updateSettings(Map.of("ui.mode", "demo"));
         assertEquals(6, service.monitors().size(), "demo data is still there");
+        assertEquals(Optional.of("SUCCESS"), service.progress().lastStatus());
     }
 
     @Test
