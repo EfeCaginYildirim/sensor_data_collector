@@ -80,6 +80,9 @@ final class SwtWindow implements AppWindow {
         shell.setBounds(place.bounds());
         if (place.maximized()) {
             shell.setMaximized(true);
+            if (LINUX) { // once more when it is open, because GNOME under X11 does not listen before
+                later(() -> shell.setMaximized(true));
+            }
         }
         // once it rests: some window managers tell the new place before they tell that the window is maximized
         Runnable remember = this::rememberPlace;
