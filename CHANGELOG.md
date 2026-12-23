@@ -7,6 +7,8 @@ What changes for the people who use the app or the collector. Dates and download
 
 ### Changed
 
+- The window opens where it was left, in the same size. If that screen is gone, it moves to one that
+  is there.
 - The driver for SQL Server is version 13.6. What it stores stays the same.
 
 ### Fixed

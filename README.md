@@ -87,8 +87,8 @@ to download, up to 60 MB unpacked). The [changelog](CHANGELOG.md) says what is n
 - **Intel Macs**: there is no package, but the jar runs there too, as shown at the top.
 
 Closing the window quits the app, and with it the daily schedule; if a collection is running, the
-app asks first. Double-clicking the app again while it runs brings its window back. Logs are in the
-`logs` folder of the data folder shown in Settings.
+app asks first. Double-clicking the app again while it runs brings its window back. The window opens
+where you left it. Logs are in the `logs` folder of the data folder shown in Settings.
 
 Started from the jar (`java -jar … ui`), the app opens in your browser instead: one jar runs on
 every system, but the window needs a library made for each of them. Stop it with
@@ -320,7 +320,7 @@ Invalid configuration is reported all at once, with every problem listed, includ
 ```
 src/main/java/io/github/efecaginyildirim/collector/
 ├── app/          CLI, DesktopApp (life cycle), logging
-├── window/       AppWindow, SwtWindow, WindowText
+├── window/       AppWindow, SwtWindow, WindowPlace, WindowText
 ├── ui/           UiServer, UiApi, CollectorService, SettingsStore, PresetStore, ProgressTracker, SingleInstance
 ├── dataset/      DatasetSpec, DatasetPipeline, ExcludeRule, ChangeFilter, Sampling, CsvWriter
 ├── collect/      CollectionJob, RunListener, DailyScheduler, WindowPlanner, RunReport

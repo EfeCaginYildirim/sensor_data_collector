@@ -1,6 +1,5 @@
 package io.github.efecaginyildirim.collector.window;
 
-import org.eclipse.swt.graphics.Rectangle;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -36,14 +35,6 @@ class SwtWindowTest {
     }
 
     @Test
-    void theWindowIsCenteredAndFitsSmallScreens() {
-        assertEquals(new Rectangle(370, 165, 1180, 820), SwtWindow.initialBounds(new Rectangle(0, 25, 1920, 1100)));
-        assertEquals(new Rectangle(0, 25, 1024, 700), SwtWindow.initialBounds(new Rectangle(0, 25, 1024, 700)));
-        assertEquals(new Rectangle(-1550, 40, 1180, 820), SwtWindow.initialBounds(new Rectangle(-1920, 0, 1920, 900)),
-            "a screen to the left of the main one");
-    }
-
-    @Test
     void onlyAnAppThatBringsItsWindowLibraryHasAWindow() throws Exception {
         assertNotSame(WindowToolkit.NONE, WindowToolkit.find(getClass().getClassLoader()));
         try (URLClassLoader plainJar = new URLClassLoader(new URL[0], null)) {
@@ -65,6 +56,11 @@ class SwtWindowTest {
             @Override
             public Path webViewFolder() {
                 return Path.of("webview");
+            }
+
+            @Override
+            public Path placeFile() {
+                return Path.of("window.properties");
             }
 
             @Override

@@ -11,7 +11,6 @@ import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.ImageLoader;
-import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.program.Program;
 import org.eclipse.swt.widgets.Display;
@@ -20,6 +19,7 @@ import org.eclipse.swt.widgets.FileDialog;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
 import org.eclipse.swt.widgets.MessageBox;
+import org.eclipse.swt.widgets.Monitor;
 import org.eclipse.swt.widgets.Shell;
 
 import java.io.IOException;
@@ -56,6 +56,7 @@ final class SwtWindow implements AppWindow {
     private final Shell shell;
     private final Browser browser;
     private volatile URI page = URI.create("about:blank");
+    private WindowPlace place;
     private int openDialogs;
     private boolean loaded;
 
@@ -69,7 +70,17 @@ final class SwtWindow implements AppWindow {
         shell.setLayout(new FillLayout());
         shell.setBackground(new Color(0xee, 0xf1, 0xef)); // like the page, so that nothing flashes while it loads
         shell.setMinimumSize(640, 480);
-        shell.setBounds(initialBounds(display.getPrimaryMonitor().getClientArea()));
+        place = WindowPlace.load(host.placeFile())
+            .map(saved -> saved.on(Arrays.stream(display.getMonitors()).map(Monitor::getClientArea).toList()))
+            .orElseGet(() -> WindowPlace.initial(display.getPrimaryMonitor().getClientArea()));
+        shell.setBounds(place.bounds());
+        if (place.maximized()) {
+            shell.setMaximized(true);
+        }
+        // once it rests: some window managers tell the new place before they tell that the window is maximized
+        Runnable remember = this::rememberPlace;
+        shell.addListener(SWT.Move, e -> display.timerExec(200, remember));
+        shell.addListener(SWT.Resize, e -> display.timerExec(200, remember));
         if (!MACOS) { // there the icon comes from the app bundle
             setIcons();
         }
@@ -247,11 +258,31 @@ final class SwtWindow implements AppWindow {
         if (shell.isDisposed()) { // closed from outside while a dialog was open
             return;
         }
+        rememberPlace();
         shell.setVisible(false); // at once, even if the database takes a moment to close
+        savePlace();
         try {
             host.closing();
         } finally {
             shell.dispose();
+        }
+    }
+
+    // ─── Size and place ──────────────────────────────────────────────────────────
+
+    /** Follows the window, because one that fills the screen does not tell where it was before. */
+    private void rememberPlace() {
+        if (!shell.isDisposed() && !shell.getMinimized() && !shell.getFullScreen()) {
+            boolean maximized = !MACOS && shell.getMaximized(); // there it is one more size, which the green button toggles
+            place = new WindowPlace(maximized ? place.bounds() : shell.getBounds(), maximized);
+        }
+    }
+
+    private void savePlace() {
+        try {
+            place.save(host.placeFile());
+        } catch (IOException e) { // the window opens where it did the last time
+            LOG.log(System.Logger.Level.WARNING, "the place of the window could not be saved", e);
         }
     }
 
@@ -386,12 +417,5 @@ final class SwtWindow implements AppWindow {
         } catch (IllegalArgumentException e) {
             return false;
         }
-    }
-
-    /** @return a comfortable size in the middle of the screen, or all of a small one */
-    static Rectangle initialBounds(Rectangle screen) {
-        int width = Math.min(1180, screen.width);
-        int height = Math.min(820, screen.height);
-        return new Rectangle(screen.x + (screen.width - width) / 2, screen.y + (screen.height - height) / 2, width, height);
     }
 }
