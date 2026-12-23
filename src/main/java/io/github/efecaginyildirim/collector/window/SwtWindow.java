@@ -7,6 +7,8 @@ import org.eclipse.swt.SWTException;
 import org.eclipse.swt.browser.Browser;
 import org.eclipse.swt.browser.LocationListener;
 import org.eclipse.swt.browser.ProgressListener;
+import org.eclipse.swt.events.KeyEvent;
+import org.eclipse.swt.events.KeyListener;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Image;
@@ -96,6 +98,9 @@ final class SwtWindow implements AppWindow {
         }
         browser.addLocationListener(LocationListener.changingAdapter(e -> e.doit = belongsToApp(page, e.location)));
         browser.addOpenWindowListener(e -> e.required = true); // and no browser to open it in: there are no pop-ups
+        if (MACOS || LINUX) { // WebView2 has these keys itself
+            browser.addKeyListener(KeyListener.keyPressedAdapter(this::undoOrRedo));
+        }
         browser.addProgressListener(ProgressListener.completedAdapter(e -> {
             loaded = true;
             translateMenus.run(); // a new language reloads the page
@@ -360,6 +365,15 @@ final class SwtWindow implements AppWindow {
             }
         }
         return translate;
+    }
+
+    /** Cmd+Z and Shift+Cmd+Z, on Linux with Ctrl: WebKit leaves these keys to the app around it. */
+    private void undoOrRedo(KeyEvent event) {
+        if (event.keyCode == 'z' && (event.stateMask & ~SWT.SHIFT) == SWT.MOD1) {
+            String command = event.stateMask == SWT.MOD1 ? "undo" : "redo";
+            event.doit = false;
+            later(() -> browser.execute("document.execCommand('" + command + "')"));
+        }
     }
 
     private static MenuItem menuItem(Menu menu, char key, Runnable action) {

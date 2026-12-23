@@ -13,6 +13,8 @@ What changes for the people who use the app or the collector. Dates and download
 
 ### Fixed
 
+- In the window, the keyboard undoes and redoes typing: Cmd+Z and Shift+Cmd+Z on macOS, Ctrl+Z and
+  Ctrl+Shift+Z on Linux.
 - The Data tab shows what a collection brought as soon as it ends. Before, it kept the old numbers
   until a filter was changed or the tab was opened again.
 
