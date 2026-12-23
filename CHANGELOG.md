@@ -9,6 +9,11 @@ What changes for the people who use the app or the collector. Dates and download
 
 - The driver for SQL Server is version 13.6. What it stores stays the same.
 
+### Fixed
+
+- The Data tab shows what a collection brought as soon as it ends. Before, it kept the old numbers
+  until a filter was changed or the tab was opened again.
+
 ## 2.1.0
 
 ### Added

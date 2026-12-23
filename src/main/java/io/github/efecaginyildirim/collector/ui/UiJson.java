@@ -31,6 +31,7 @@ final class UiJson {
         n.put("mode", s.mode().name().toLowerCase(Locale.ROOT));
         n.put("dataDirectory", s.dataDirectory().toAbsolutePath().toString());
         n.put("running", s.running());
+        putOptional(n, "runId", s.runId());
         n.put("language", language);
         n.put("window", window);
         putOptional(n, "nextRun", s.nextRun().map(z -> z.toOffsetDateTime().toString()));

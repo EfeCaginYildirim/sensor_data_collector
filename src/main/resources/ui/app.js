@@ -26,7 +26,7 @@ const state = {
   selected: null,
   chart: null,
   chartToken: 0,
-  wasRunning: false,
+  runId: null, // the last run whose data is shown
   settings: null,
   window: false, // whether the page is shown in the app's own window instead of a browser
   requests: new AbortController(),
@@ -282,7 +282,6 @@ const statusWord = (status) => (t(`result.${status}`) === `result.${status}` ? s
 async function collectNow() {
   try {
     await api("/api/runs", { method: "POST" });
-    state.wasRunning = true;
     if (state.view !== "collect") show("collect"); else loadProgress();
   } catch (e) {
     if (e.status === 409) { show("collect"); return; }
@@ -319,12 +318,11 @@ async function loadProgress() {
   $("#summary-box").hidden = !p.lastSummary;
   $("#last-summary").textContent = p.lastSummary || "";
 
-  if (state.wasRunning && !p.running) {
+  if (!p.running && p.runId !== state.runId) {
+    state.runId = p.runId;
     loadRuns();
     loadMonitors();
   }
-  state.wasRunning = p.running;
-  return p;
 }
 
 async function loadRuns() {
@@ -471,7 +469,7 @@ const EXPORT_FORMATS = {
 const formatUtc = (date) => t("time.utc", { time: I18N.dateTime(date, true) });
 const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
 
-state.data = { built: false, token: 0, exclusions: [], chart: null, chartToken: 0, pending: null, refreshTimer: null };
+state.data = { built: false, runId: null, token: 0, exclusions: [], chart: null, chartToken: 0, pending: null, refreshTimer: null };
 
 function familyName(family) {
   return t(`feature.${family}`);
@@ -632,6 +630,12 @@ function applySpec(spec) {
 
 async function loadData() {
   buildFilters();
+  await Promise.all([loadPresets(), updateData()]);
+}
+
+/** Shows what has been collected by now, and leaves everything that the user chose as it is. */
+async function updateData() {
+  state.data.runId = state.runId;
   const monitors = await api("/api/monitors");
   state.monitors = monitors;
   const empty = monitors.length === 0;
@@ -642,11 +646,12 @@ async function loadData() {
   const box = $("#filter-monitors");
   const chosen = new Map($$("input", box).map((i) => [Number(i.value), i.checked]));
   const fresh = !monitors.some((m) => chosen.has(m.monitorId)); // the first visit, or another data source
+  const all = fresh || [...chosen.values()].every(Boolean);
   box.replaceChildren(...monitors.map((m) => {
     const name = `${m.machineName || ""} ${m.monitorName || ""}`.trim() || t("monitor.name", { id: m.monitorId });
-    return checkbox("monitor", m.monitorId, `${name} (${m.monitorId})`, fresh || Boolean(chosen.get(m.monitorId)));
+    return checkbox("monitor", m.monitorId, `${name} (${m.monitorId})`, chosen.get(m.monitorId) ?? all);
   }));
-  await Promise.all([loadPresets(), refreshData({ force: true })]);
+  await refreshData({ force: true });
 }
 
 function scheduleRefresh() {
@@ -1066,6 +1071,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   try {
     const status = await api("/api/status");
     state.window = status.window;
+    if (!status.running) state.runId = status.runId;
     if (state.window) {
       $("#export-button").dataset.i18n = "export.save";
       document.addEventListener("contextmenu", limitContextMenu);
@@ -1085,7 +1091,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   setInterval(async () => {
     try {
       const status = await api("/api/status");
-      if (status.running || state.wasRunning || state.view === "collect") await loadProgress();
+      // a short run may have come and gone since the last look
+      if (status.running || status.runId !== state.runId || state.view === "collect") await loadProgress();
+      // a range that is being marked on the chart would be lost, so that goes first
+      if (state.view === "data" && state.data.runId !== state.runId && !state.data.pending) await updateData();
     } catch (e) { /* notice already shown */ }
   }, 1000);
   setInterval(() => loadStatus().catch(() => {}), 15000);

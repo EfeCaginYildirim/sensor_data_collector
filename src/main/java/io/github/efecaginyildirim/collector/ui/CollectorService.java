@@ -103,9 +103,11 @@ public final class CollectorService implements AutoCloseable {
      * @param mode          current mode
      * @param dataDirectory where settings and databases live
      * @param running       whether a run is in progress
+     * @param runId         id of the current or last run since the app was started
      * @param nextRun       next scheduled run, if the schedule is enabled
      */
-    public record Status(Mode mode, Path dataDirectory, boolean running, Optional<ZonedDateTime> nextRun) { }
+    public record Status(Mode mode, Path dataDirectory, boolean running, Optional<String> runId,
+                         Optional<ZonedDateTime> nextRun) { }
 
     private final Path dataDirectory;
     private final SettingsStore settings;
@@ -183,10 +185,10 @@ public final class CollectorService implements AutoCloseable {
         return progress.snapshot();
     }
 
-    /** @return mode, data directory, running flag and next scheduled run */
+    /** @return mode, data directory, current or last run and next scheduled run */
     public Status status() {
         synchronized (lock) {
-            return new Status(SettingsStore.mode(settings.load()), dataDirectory, busy,
+            return new Status(SettingsStore.mode(settings.load()), dataDirectory, busy, progress.snapshot().runId(),
                 scheduler == null ? Optional.empty() : scheduler.nextRunTime());
         }
     }

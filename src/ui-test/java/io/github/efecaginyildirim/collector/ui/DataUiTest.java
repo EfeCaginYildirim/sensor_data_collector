@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
@@ -81,6 +82,24 @@ class DataUiTest extends AbstractUiTest {
 
         assertThat(rows()).hasText("2,172");
         assertThat(page.locator("#exclusions tbody tr")).containsText("None for the selected monitors.");
+    }
+
+    @Test
+    void aCollectionThatEndsLeavesARangeThatIsBeingMarked() throws Exception {
+        BoundingBox chart = page.locator("#data-chart .u-over").boundingBox();
+        page.mouse().move(chart.x + chart.width / 4, chart.y + chart.height / 2);
+        page.mouse().down();
+        page.mouse().move(chart.x + chart.width / 2, chart.y + chart.height / 2);
+        page.mouse().up();
+        field("Reason").fill("Sensor remounted");
+        assertEquals(List.of(), service.updateSettings(Map.of("demo.monitors", "8")));
+
+        page.waitForResponse("**/api/runs?*", () -> assertDoesNotThrow(this::collect));
+
+        assertThat(field("Reason")).hasValue("Sensor remounted");
+        assertThat(rows()).hasText("2,172");
+        button("Cancel").click();
+        assertThat(rows()).hasText("2,896");
     }
 
     @Test
