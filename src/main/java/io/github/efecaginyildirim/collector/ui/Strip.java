@@ -14,10 +14,12 @@ import java.util.Optional;
  * @param monitorId  monitor id
  * @param times      times in epoch seconds
  * @param values     one value per time; {@code null} where it is missing
+ * @param latest     the last value that was measured
  * @param sourceRows samples the line was made from (before averaging)
  * @param change     how much the values changed in 30 days: 0 if not noticeably, empty without enough history
  */
-public record Strip(int monitorId, List<Long> times, List<Double> values, int sourceRows, Optional<Double> change) {
+public record Strip(int monitorId, List<Long> times, List<Double> values, Optional<Double> latest, int sourceRows,
+                    Optional<Double> change) {
 
     static final Duration WEEK = Duration.ofDays(7);
     private static final Duration MONTH = Duration.ofDays(30);
@@ -46,7 +48,8 @@ public record Strip(int monitorId, List<Long> times, List<Double> values, int so
             List<Double> present = part.stream().map(Sample::value).filter(Objects::nonNull).toList();
             values.add(present.isEmpty() ? null : mean(present));
         }
-        return new Strip(monitorId, List.copyOf(times), Collections.unmodifiableList(values), shown.size(), change(samples));
+        Optional<Double> latest = shown.reversed().stream().map(Sample::value).filter(Objects::nonNull).findFirst();
+        return new Strip(monitorId, List.copyOf(times), Collections.unmodifiableList(values), latest, shown.size(), change(samples));
     }
 
     /** Compares the last week with the week that ended 30 days before. */

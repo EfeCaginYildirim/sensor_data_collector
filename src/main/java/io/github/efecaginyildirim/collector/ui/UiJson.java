@@ -113,6 +113,7 @@ final class UiJson {
             n.put("monitorId", s.monitorId());
             s.times().forEach(n.putArray("times")::add);
             s.values().forEach(n.putArray("values")::add); // a missing value becomes null
+            n.put("latest", s.latest().orElse(null));
             n.put("sourceRows", s.sourceRows());
             n.put("change", s.change().orElse(null));
         }

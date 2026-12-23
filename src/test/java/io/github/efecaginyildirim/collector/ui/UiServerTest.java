@@ -208,6 +208,7 @@ class UiServerTest {
         JsonNode one = json(get("/api/strips?feature=TA&monitors=1004&from=2025-05-31T00:00:00Z", cookie));
         assertEquals(1, one.size());
         assertEquals(6, one.at("/0/times").size(), "four samples a day until 10:00");
+        assertEquals(one.at("/0/values/5").asDouble(), one.at("/0/latest").asDouble());
         assertEquals(400, get("/api/strips?feature=NOPE", cookie).statusCode());
         assertEquals(400, get("/api/strips?points=1", cookie).statusCode());
         assertEquals(400, get("/api/strips?from=yesterday", cookie).statusCode());

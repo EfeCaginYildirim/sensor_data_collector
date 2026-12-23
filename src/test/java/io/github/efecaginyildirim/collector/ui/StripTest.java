@@ -28,6 +28,7 @@ class StripTest {
         assertEquals(7, s.monitorId());
         assertEquals(List.of(T0.getEpochSecond(), T0.getEpochSecond() + 60), s.times());
         assertEquals(Arrays.asList(1.5, null), s.values(), "a missing value stays missing");
+        assertEquals(Optional.of(1.5), s.latest(), "the last one that is there");
         assertEquals(2, s.sourceRows());
     }
 
@@ -41,6 +42,7 @@ class StripTest {
         assertEquals(T0.getEpochSecond() + 270, s.times().get(0), "mean time of the group");
         assertNull(s.values().get(0), "nothing was measured");
         assertEquals(15.0, s.values().get(1), 1e-9, "mean of 11, 13, 15, 17, 19: missing values do not count as zero");
+        assertEquals(Optional.of(999.0), s.latest(), "not a mean");
         assertEquals(1000, s.sourceRows());
     }
 
@@ -67,5 +69,6 @@ class StripTest {
     void withoutAMonthOfHistoryNoChangeIsKnown() {
         assertEquals(Optional.empty(), Strip.of(1, samples(29, i -> i), Instant.EPOCH, 10).change());
         assertEquals(Optional.empty(), Strip.of(1, List.of(), Instant.EPOCH, 10).change());
+        assertEquals(Optional.empty(), Strip.of(1, List.of(), Instant.EPOCH, 10).latest());
     }
 }
