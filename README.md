@@ -80,7 +80,7 @@ to download, up to 60 MB unpacked). The [changelog](CHANGELOG.md) says what is n
   *damaged*, it was quarantined on download; run
   `xattr -dr com.apple.quarantine /Applications/SensorDataCollector.app` once.
 - **Linux** (x64): on Ubuntu 22.04, Debian 12 or newer, install the `.deb` with
-  `sudo apt install ./SensorDataCollector-2.1.0-linux-x64.deb` and open *Sensor Data Collector* from
+  `sudo apt install ./SensorDataCollector-*-linux-x64.deb` and open *Sensor Data Collector* from
   the menu. On other systems, unpack the `.tar.gz` and start `SensorDataCollector/bin/SensorDataCollector`.
   Its window needs glibc 2.34, GTK 3 and WebKitGTK (`webkit2gtk4.1` on Fedora); without them, the app
   opens in your browser.
@@ -222,7 +222,7 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 380 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+The suite has 384 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
 94 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
 tries it out in the finished package.
 Another 31 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,

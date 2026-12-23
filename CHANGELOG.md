@@ -3,6 +3,12 @@
 What changes for the people who use the app or the collector. Dates and downloads are on the
 [releases page](https://github.com/EfeCaginYildirim/sensor_data_collector/releases).
 
+## 2.1.1
+
+### Changed
+
+- The driver for SQL Server is version 13.6. What it stores stays the same.
+
 ## 2.1.0
 
 ### Added
