@@ -102,10 +102,10 @@ through the system's dialog, and closing the window has to end the app
 
 ### Inside the app
 
-It is deliberately light: no framework, no build step for the front end, one 50 KB chart library
-(uPlot). Data and settings live in the platform's app-data folder (`%APPDATA%\SensorDataCollector`
-on Windows, `~/Library/Application Support/SensorDataCollector` on macOS,
-`~/.local/share/sensor-data-collector` on Linux), in one embedded H2 file per mode.
+It is deliberately light: no framework, no library and no build step for the front end. Data and
+settings live in the platform's app-data folder (`%APPDATA%\SensorDataCollector` on Windows,
+`~/Library/Application Support/SensorDataCollector` on macOS, `~/.local/share/sensor-data-collector`
+on Linux), in one embedded H2 file per mode.
 
 The page comes from a small web server inside the app that only listens on `127.0.0.1`. The link
 the app opens works only once: its random 256-bit token is exchanged for an `HttpOnly`,
