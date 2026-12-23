@@ -122,6 +122,9 @@ public final class SyntheticFleet {
             SplittableRandom r = new SplittableRandom(mix(options.seed(), id, 0, 0));
             double baseline = 0.8 + r.nextDouble() * 1.7;
             double rpm = r.nextBoolean() ? 1485.0 : 2970.0;
+            if (i % 2 == 1) { // the other bearing of the same motor, on the same shaft
+                rpm = profiles.get(monitorIds.get(i - 1)).nominalRpm();
+            }
             Instant onset = null;
             double rate = 0.0;
             if (i % 3 == 0) {

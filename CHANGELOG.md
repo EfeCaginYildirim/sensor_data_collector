@@ -3,6 +3,13 @@
 What changes for the people who use the app or the collector. Dates and downloads are on the
 [releases page](https://github.com/EfeCaginYildirim/sensor_data_collector/releases).
 
+## 2.2.0
+
+### Fixed
+
+- In the demo, both bearings of a motor turn at the same speed. In demo data collected before, the
+  speed of some bearings changes from the next collection on.
+
 ## 2.1.1
 
 ### Changed
