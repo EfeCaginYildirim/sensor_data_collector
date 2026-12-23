@@ -5,6 +5,11 @@ What changes for the people who use the app or the collector. Dates and download
 
 ## 2.2.0
 
+### Added
+
+- Dark colours. The app is light or dark like the system, or always as chosen in the settings under
+  “Appearance”.
+
 ### Changed
 
 - The Monitors tab shows all monitors as strips on one time axis, like the paper of a chart recorder.

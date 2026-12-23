@@ -22,6 +22,9 @@ public interface AppWindow {
     /** Handles input and repaints until the window is closed. */
     void runUntilClosed();
 
+    /** Tells the window to look again which colours the user wants; the page changes its own. */
+    void colorsChanged();
+
     /** Brings the window in front of the other apps, restoring it if it is minimized. */
     void toFront();
 

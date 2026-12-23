@@ -52,6 +52,7 @@ final class SwtWindow implements AppWindow {
     private static final String NAME = "Sensor Data Collector";
     private static final String WEBVIEW2_DOWNLOAD = "https://developer.microsoft.com/microsoft-edge/webview2/";
     private static final boolean MACOS = SWT.getPlatform().equals("cocoa");
+    private static final boolean WINDOWS = SWT.getPlatform().equals("win32");
     private static final boolean LINUX = SWT.getPlatform().equals("gtk");
     private static final System.Logger LOG = System.getLogger(SwtWindow.class.getName());
 
@@ -69,11 +70,14 @@ final class SwtWindow implements AppWindow {
         this.host = host;
         display.setRuntimeExceptionHandler(e -> LOG.log(System.Logger.Level.ERROR, "the window could not handle an event", e));
 
+        if (WINDOWS) { // where a web view does not ask the system, and can only be told before there is one
+            display.setDarkThemePreferred(Display.isSystemDarkTheme());
+        }
         shell = new Shell(display, SWT.SHELL_TRIM);
         shell.setText(NAME);
         shell.setLayout(new FillLayout());
-        shell.setBackground(new Color(0xfc, 0xfd, 0xfb)); // like the page, so that nothing flashes while it loads
         shell.setMinimumSize(640, 480);
+        useColors(false);
         place = WindowPlace.load(host.placeFile())
             .map(saved -> saved.on(Arrays.stream(display.getMonitors()).map(Monitor::getClientArea).toList()))
             .orElseGet(() -> WindowPlace.initial(display.getPrimaryMonitor().getClientArea()));
@@ -101,13 +105,18 @@ final class SwtWindow implements AppWindow {
             shell.open();
             browser = createBrowser();
         }
+        browser.setVisible(false); // it is white until it has a page
         browser.addLocationListener(LocationListener.changingAdapter(e -> e.doit = belongsToApp(page, e.location)));
         browser.addOpenWindowListener(e -> e.required = true); // and no browser to open it in: there are no pop-ups
         if (MACOS || LINUX) { // WebView2 has these keys itself
             browser.addKeyListener(KeyListener.keyPressedAdapter(this::undoOrRedo));
         }
         browser.addProgressListener(ProgressListener.completedAdapter(e -> {
-            loaded = true;
+            if (!loaded) {
+                loaded = true;
+                browser.setVisible(true);
+                browser.setFocus();
+            }
             translateMenus.run(); // a new language reloads the page
         }));
         shell.layout();
@@ -181,6 +190,11 @@ final class SwtWindow implements AppWindow {
     }
 
     @Override
+    public void colorsChanged() {
+        later(() -> useColors(true));
+    }
+
+    @Override
     public void toFront() {
         later(() -> {
             shell.setMinimized(false);
@@ -237,6 +251,21 @@ final class SwtWindow implements AppWindow {
             return true;
         } catch (SWTException e) { // the display is gone, and the window with it
             return false;
+        }
+    }
+
+    /**
+     * Gives the frame the user's colours. A Mac app that has never asked for colours follows the system, even
+     * when that turns dark in the evening, so this only asks for them if the user has.
+     */
+    private void useColors(boolean changed) {
+        String colors = host.colors();
+        boolean dark = colors.equals("system") ? Display.isSystemDarkTheme() : colors.equals("dark");
+        shell.setBackground(dark ? new Color(0x13, 0x1a, 0x16) : new Color(0xfc, 0xfd, 0xfb)); // the page's paper
+        if (WINDOWS) {
+            shell.setDarkThemePreferred(dark);
+        } else if (changed || !colors.equals("system")) {
+            display.setDarkThemePreferred(dark);
         }
     }
 

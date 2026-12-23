@@ -6,6 +6,7 @@
   <title>Sensor Data Collector</title>
   <link rel="icon" href="/icon.ico">
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/dark.css" id="dark">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -272,6 +273,14 @@
               <div class="sixths">
                 <label><span data-i18n="settings.time">Time</span> <input name="schedule.daily-time" type="time" placeholder="HH:MM" data-i18n-placeholder="field.time" required></label>
                 <label class="wide"><span data-i18n="settings.zone">Time zone</span> <select name="schedule.zone" required></select></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend data-i18n="settings.appearance">Appearance</legend>
+              <div class="segments">
+                <label><input type="radio" name="ui.colors" value="system"><span data-i18n="settings.system">Like the system</span></label>
+                <label><input type="radio" name="ui.colors" value="light"><span data-i18n="settings.light">Light</span></label>
+                <label><input type="radio" name="ui.colors" value="dark"><span data-i18n="settings.dark">Dark</span></label>
               </div>
             </fieldset>
             <h3 data-i18n="settings.folder">Data folder</h3>

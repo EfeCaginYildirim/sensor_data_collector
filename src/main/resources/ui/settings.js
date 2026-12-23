@@ -82,7 +82,9 @@ function readableProblem(problem, key, field) {
 async function saveSettings(event) {
   event.preventDefault();
   try {
-    await api("/api/settings", { method: "PUT", body: formValues() });
+    const values = formValues();
+    await api("/api/settings", { method: "PUT", body: values });
+    $("#dark").href = `/dark.css?${values["ui.colors"]}`; // has other styles now
     await open();
     say(t("settings.saved"));
     await loadStatus();

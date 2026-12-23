@@ -142,6 +142,7 @@ final class UiApi {
     private void saveSettings(HttpExchange ex) throws IOException {
         List<String> problems = service.updateSettings(Http.readStringMap(ex));
         if (problems.isEmpty()) {
+            window.ifPresent(AppWindow::colorsChanged);
             ObjectNode n = UiJson.settings(service.settingsForDisplay());
             n.put("saved", true);
             Http.sendJson(ex, 200, n);

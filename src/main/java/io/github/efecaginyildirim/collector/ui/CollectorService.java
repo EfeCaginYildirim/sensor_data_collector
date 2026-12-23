@@ -419,6 +419,11 @@ public final class CollectorService implements AutoCloseable {
         return settings.load().get("ui.language");
     }
 
+    /** @return the saved colours of the UI, one of {@link SettingsStore#COLORS} */
+    public String colors() {
+        return settings.load().get("ui.colors");
+    }
+
     /**
      * Saves the UI language without touching or re-validating the other settings.
      *

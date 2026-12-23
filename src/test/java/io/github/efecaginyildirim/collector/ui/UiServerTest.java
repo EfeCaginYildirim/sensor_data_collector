@@ -150,6 +150,19 @@ class UiServerTest {
         assertEquals(404, rawStatus("GET /vendor/../../../etc/passwd HTTP/1.1", "127.0.0.1:" + server.baseUri().getPort()));
     }
 
+    @Test
+    void theDarkStylesAreForDarkSystemsUntilTheUserChooses() throws Exception {
+        String forDarkSystems = get("/dark.css", null).body();
+        assertTrue(forDarkSystems.startsWith("@media (prefers-color-scheme: dark) {"), forDarkSystems);
+
+        assertEquals(200, put("/api/settings", "{\"ui.colors\":\"dark\"}").statusCode());
+        String always = get("/dark.css", null).body();
+        assertTrue(always.contains("color-scheme: dark;") && !always.contains("@media"), always);
+
+        assertEquals(200, put("/api/settings", "{\"ui.colors\":\"light\"}").statusCode());
+        assertEquals("", get("/dark.css", null).body());
+    }
+
     // ─── API ─────────────────────────────────────────────────────────────────────
 
     @Test

@@ -1,6 +1,8 @@
 package io.github.efecaginyildirim.collector.ui;
 
 import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.options.ColorScheme;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,6 +14,9 @@ import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertTha
 import static org.junit.jupiter.api.Assertions.*;
 
 class SettingsUiTest extends AbstractUiTest {
+
+    static final String LIGHT = "rgb(252, 253, 251)";
+    static final String DARK = "rgb(19, 26, 22)";
 
     @ParameterizedTest(name = "problemsAreNamedLikeTheFieldsOnThePage, {0}")
     @CsvSource({"Save settings, Not saved.", "Test connection, ''"})
@@ -95,6 +100,41 @@ class SettingsUiTest extends AbstractUiTest {
             assertThat(monitors.first()).containsText("(11)");
             assertThat(page.locator("#filter-monitors input:checked")).hasCount(2);
         }
+    }
+
+    @Test
+    void theColoursAreThoseOfTheSystemUntilTheUserChooses() {
+        open("Settings");
+        assertPaperIs(LIGHT);
+        theSystemTurns(ColorScheme.DARK);
+        assertPaperIs(DARK);
+
+        chooseColours("Light");
+        assertPaperIs(LIGHT);
+
+        theSystemTurns(ColorScheme.LIGHT);
+        chooseColours("Dark");
+        assertPaperIs(DARK);
+        page.reload();
+        assertPaperIs(DARK);
+        assertThat(field("Dark")).isChecked();
+
+        chooseColours("Like the system");
+        assertPaperIs(LIGHT);
+    }
+
+    private void theSystemTurns(ColorScheme colours) {
+        page.emulateMedia(new Page.EmulateMediaOptions().setColorScheme(colours));
+    }
+
+    private void chooseColours(String name) {
+        field(name).check();
+        button("Save settings").click();
+        assertThat(page.locator("#settings-result")).hasText("Settings saved.");
+    }
+
+    private void assertPaperIs(String colour) {
+        assertThat(page.locator("html")).hasCSS("background-color", colour);
     }
 
     private void fillIn(FakeMonitoringServer vendor) {
