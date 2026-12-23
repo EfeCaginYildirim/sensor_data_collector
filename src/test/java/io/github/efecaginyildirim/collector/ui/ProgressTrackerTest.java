@@ -3,8 +3,6 @@ package io.github.efecaginyildirim.collector.ui;
 import io.github.efecaginyildirim.collector.collect.RunReport;
 import io.github.efecaginyildirim.collector.collect.RunReport.MonitorOutcome;
 import io.github.efecaginyildirim.collector.collect.RunReport.Outcome;
-import io.github.efecaginyildirim.collector.model.ComputedFeature;
-import io.github.efecaginyildirim.collector.persistence.DatasetRow;
 import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.ui.ProgressTracker.ChunkProgress;
 import io.github.efecaginyildirim.collector.ui.ProgressTracker.MonitorProgress;
@@ -12,54 +10,14 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class SeriesAndProgressTest {
+class ProgressTrackerTest {
 
     static final Instant T0 = Instant.parse("2025-01-01T00:00:00Z");
-    static final List<ComputedFeature> TWO = List.of(ComputedFeature.RPM, ComputedFeature.TA);
-
-    static DatasetRow row(int i, Double rpm, Double ta) {
-        return new DatasetRow(1, T0.plusSeconds(60L * i), Arrays.asList(rpm, ta));
-    }
-
-    @Test
-    void smallSeriesAreKeptAsIs() {
-        List<DatasetRow> rows = List.of(row(0, 1.0, null), row(1, 2.0, 5.0));
-        Series s = Series.downsample(TWO, rows, 10);
-        assertEquals(List.of(T0.getEpochSecond(), T0.getEpochSecond() + 60), s.times());
-        assertEquals(Arrays.asList(1.0, 2.0), s.values().get(0));
-        assertEquals(Arrays.asList(null, 5.0), s.values().get(1), "gaps stay gaps");
-        assertEquals(2, s.sourceRows());
-    }
-
-    @Test
-    void largeSeriesAreAveragedIntoAtMostMaxPoints() {
-        List<DatasetRow> rows = new ArrayList<>();
-        for (int i = 0; i < 1000; i++) {
-            rows.add(row(i, (double) i, i % 2 == 0 ? null : 10.0));
-        }
-        Series s = Series.downsample(TWO, rows, 100);
-
-        assertEquals(100, s.times().size());
-        assertEquals(4.5, s.values().get(0).get(0), 1e-9, "mean of 0..9");
-        assertEquals(10.0, s.values().get(1).get(0), 1e-9, "nulls are ignored, not counted as zero");
-        assertEquals(T0.getEpochSecond() + 270, s.times().get(0), "mean time of the group");
-        assertEquals(1000, s.sourceRows());
-    }
-
-    @Test
-    void emptyInputGivesAnEmptySeries() {
-        Series s = Series.downsample(TWO, List.of(), 10);
-        assertTrue(s.times().isEmpty());
-        assertEquals(2, s.values().size());
-        assertThrows(IllegalArgumentException.class, () -> Series.downsample(TWO, List.of(), 0));
-    }
 
     @Test
     void progressFollowsTheRunLifecycle() {

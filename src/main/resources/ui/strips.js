@@ -83,6 +83,7 @@ export class Sheet {
    */
   constructor(root, { utc = false, timeLabel = null, onSelect = null } = {}) {
     Object.assign(this, { root, utc, from: 0, to: 1, strips: [], past: null, dragging: false });
+    root.classList.toggle("selectable", onSelect !== null);
     this.scale = el("span", { className: "scale" });
     this.when = el("span", { className: "when", hidden: true });
     this.axis = el("div", { className: "axis" }, this.when);
@@ -121,6 +122,11 @@ export class Sheet {
     return ((time - this.from) / (this.to - this.from)) * 100;
   }
 
+  /** The same, but never beyond the ends of the paper. */
+  xWithin(time) {
+    return Math.min(100, Math.max(0, this.x(time)));
+  }
+
   timeAt(event) {
     const box = this.axis.getBoundingClientRect();
     return this.from + ((event.clientX - box.left) / box.width) * (this.to - this.from);
@@ -150,13 +156,15 @@ export class Sheet {
 
   /** Puts each note into its box, or beside it, or leaves it out where there is no room. */
   placeNotes() {
-    const notes = this.strips.flatMap((s) => s.notes);
+    const notes = this.strips.flatMap((strip) => strip.notes.map((entry) => ({ strip, ...entry })));
     const sizes = notes.map(({ note }) => note.offsetWidth + 8);
-    notes.forEach(({ note, from, to, beside }, i) => {
-      const [left, right] = [from, to].map((time) => (this.x(time) / 100) * this.width);
+    notes.forEach(({ strip, note, from, to, beside }, i) => {
+      const [left, right] = [from, to].map((time) => (this.xWithin(time) / 100) * this.width);
       const inside = right - left >= sizes[i] + 8;
       const start = inside ? left + 8 : right + sizes[i] <= this.width ? right + 8 : left - sizes[i];
+      const times = [start, start + sizes[i]].map((x) => this.from + (x / this.width) * (this.to - this.from));
       note.style.left = `${start}px`;
+      note.style.top = `${strip.freeHeight(...times)}%`;
       note.style.visibility = inside || (beside && start >= 0) ? "" : "hidden";
     });
   }
@@ -190,7 +198,8 @@ export class Sheet {
     this.axis.tabIndex = 0;
     const point = (event) => {
       const time = this.timeAt(event);
-      this.lookAt(time >= this.from && time <= this.to ? time : null);
+      const over = this.axis.contains(event.target) || this.strips.some((s) => s.track.contains(event.target));
+      this.lookAt(over && time >= this.from && time <= this.to ? time : null);
     };
     [this.axis, this.list].forEach((area) => {
       area.addEventListener("pointermove", point);
@@ -307,8 +316,7 @@ export class Strip {
     this.notes = [];
     this.boxes.replaceChildren(...this.marks.flatMap(({ from, to, className, text, beside = false }) => {
       const box = el("span", { className: `box ${className}`, title: text || "" });
-      const [left, right] = [from, to].map((time) => Math.min(100, Math.max(0, sheet.x(time))));
-      Object.assign(box.style, { left: `${left}%`, width: `${right - left}%` });
+      this.lay(box, from, to);
       if (!text) return [box];
       const note = el("span", { className: "note", textContent: text });
       this.notes.push({ note, from, to, beside });
@@ -360,6 +368,19 @@ export class Strip {
     this.severity.style.background = `linear-gradient(${zones.map(({ zone, end }) => `var(--${zone}) 0 ${end}%`).concat("var(--normal) 0").join(", ")})`;
   }
 
+  /** Lays a box over a time range. */
+  lay(box, from, to) {
+    const [left, right] = [from, to].map((time) => this.sheet.xWithin(time));
+    Object.assign(box.style, { left: `${left}%`, width: `${right - left}%` });
+  }
+
+  /** Where a text does not cover the line during this time, in percent of the height. */
+  freeHeight(from, to) {
+    const values = this.values.filter((v, i) => v !== null && this.times[i] >= from && this.times[i] <= to);
+    if (!values.length) return 50;
+    return this.y(values.reduce((sum, v) => sum + v) / values.length) < 50 ? 75 : 25;
+  }
+
   /** Shows the value of this time instead of the current one, or that again. */
   lookAt(time) {
     let nearest = -1;
@@ -378,9 +399,9 @@ export class Strip {
     return `${this.text}: ${this.then.textContent || this.num.textContent}`;
   }
 
-  /** Marks a time range that the user is choosing. */
+  /** Marks a time range that the user is choosing, or none if from is null. */
   select(from, to) {
     this.selection.hidden = from === null;
-    if (from !== null) Object.assign(this.selection.style, { left: `${this.sheet.x(from)}%`, width: `${this.sheet.x(to) - this.sheet.x(from)}%` });
+    if (from !== null) this.lay(this.selection, from, to);
   }
 }

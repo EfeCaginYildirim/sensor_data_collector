@@ -1,11 +1,15 @@
 package io.github.efecaginyildirim.collector.ui;
 
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.options.BoundingBox;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 
+import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LayoutUiTest extends AbstractUiTest {
 
@@ -32,9 +36,36 @@ class LayoutUiTest extends AbstractUiTest {
             // wide fonts, so that it does not depend on the system: the first for macOS and Windows, the second for Linux
             page.evaluate("() => document.documentElement.style.setProperty('--font', 'Verdana, \"DejaVu Sans\"')");
             onEveryTab(tab -> {
-                assertEquals(width, page.evaluate("document.documentElement.scrollWidth"), tab + " at " + width);
-                assertEquals(List.of(), page.evaluate(CUT_OFF), tab + " at " + width);
+                assertFits(tab, width);
+                if (tab.equals("data")) {
+                    for (Locator opener : page.locator("#selection summary, #data-sheet .name").all()) {
+                        opener.click();
+                        assertFits(opener.innerText(), width);
+                        page.keyboard().press("Escape"); // the menu can cover the next one's opener
+                    }
+                }
             });
         }
+    }
+
+    @ParameterizedTest(name = "allColumnsAreInSightInTheSmallestWindow, {0}")
+    @ValueSource(strings = {"en", "fr"})
+    void allColumnsAreInSightInTheSmallestWindow(String language) throws Exception {
+        assertEquals(List.of(), service.setLanguage(language));
+        collect();
+        page.setViewportSize(640, 452); // without the title bar
+        page.navigate(server.newLink().toString());
+        page.locator("#tab-data").click();
+        assertThat(page.locator("#data-sheet .pen").first()).isVisible();
+
+        page.locator("#selection summary").nth(2).click();
+
+        BoundingBox menu = page.locator(".menu >> visible=true").boundingBox();
+        assertTrue(menu.y + menu.height <= 452, "the menu ends at " + (menu.y + menu.height));
+    }
+
+    private void assertFits(String what, int width) {
+        assertEquals(width, page.evaluate("document.documentElement.scrollWidth"), what + " at " + width);
+        assertEquals(List.of(), page.evaluate(CUT_OFF), what + " at " + width);
     }
 }

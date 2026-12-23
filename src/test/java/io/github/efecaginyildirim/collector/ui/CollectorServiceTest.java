@@ -2,7 +2,6 @@ package io.github.efecaginyildirim.collector.ui;
 
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
-import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.persistence.MotorDataReader.MonitorSummary;
 import io.github.efecaginyildirim.collector.ui.CollectorService.ConnectionCheck;
 import io.github.efecaginyildirim.collector.ui.CollectorService.StartResult;
@@ -86,18 +85,6 @@ class CollectorServiceTest {
         assertThrows(IOException.class, () -> CollectorService.copyAll(unreadable, target));
 
         assertFalse(Files.exists(target));
-    }
-
-    @Test
-    void seriesAreDownsampledForCharts() throws Exception {
-        service = new CollectorService(dir, CLOCK);
-        service.startRun();
-        awaitIdle(service);
-
-        Series s = service.series(1001, List.of(ComputedFeature.KURTACCLX, ComputedFeature.BPFO), 50);
-        assertTrue(s.times().size() <= 50 && s.times().size() > 40, "at most 50 points: " + s.times().size());
-        assertEquals(90 * 4 + 2, s.sourceRows(), "2025-03-03 .. 2025-06-01 06:00, every 6 hours");
-        assertTrue(s.values().get(0).stream().allMatch(v -> v != null && v > 1));
     }
 
     @Test

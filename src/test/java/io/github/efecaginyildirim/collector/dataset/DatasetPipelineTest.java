@@ -133,6 +133,22 @@ class DatasetPipelineTest {
     }
 
     @Test
+    void theTimesCoverTheSamplesOfAllMonitorsAndThoseLeftOut() {
+        FixedReader r = new FixedReader();
+        r.add(1, Duration.ofHours(6), 1.0, 1.0, 0.0);
+        r.add(1, Duration.ofHours(12), 1.0, 1.0, 0.0);
+        r.add(2, Duration.ZERO, 1.0, 1.0, 0.0);
+        SampleExclusion all = new SampleExclusion(7, 1, new TimeWindow(T0, T0.plus(Duration.ofDays(1))), "maintenance", T0);
+
+        Stats stats = run(r, spec(List.of(RPM)), List.of(all));
+
+        assertEquals(1, stats.written());
+        assertEquals(Optional.of(T0), stats.first());
+        assertEquals(Optional.of(T0.plus(Duration.ofHours(12))), stats.last());
+        assertEquals(Optional.empty(), run(new FixedReader(), spec(List.of(RPM)), List.of()).first());
+    }
+
+    @Test
     void samplingAveragesPerMonitorAndBucketIgnoringMissingValues() {
         FixedReader r = new FixedReader();
         r.add(1, Duration.ofHours(1), 10.0, null, 0.0);

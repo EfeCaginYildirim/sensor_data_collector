@@ -33,6 +33,12 @@ export function setContent(node, ...children) {
   if (!same) node.replaceChildren(...children);
 }
 
+/** Says what is wrong in a line made for that, or hides it if the message is empty. */
+export function showProblem(line, message) {
+  setText(line, message ? sentence(serverText(message)) : "");
+  line.hidden = !message;
+}
+
 export const state = {
   view: "monitors",
   monitors: [],

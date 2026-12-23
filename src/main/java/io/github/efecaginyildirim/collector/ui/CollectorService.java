@@ -225,21 +225,6 @@ public final class CollectorService implements AutoCloseable {
     }
 
     /**
-     * Chart data for one monitor over all collected time.
-     *
-     * @param monitorId monitor id
-     * @param features  features to plot
-     * @param maxPoints upper bound on points
-     * @return the downsampled series
-     */
-    public Series series(int monitorId, List<ComputedFeature> features, int maxPoints) {
-        List<DatasetRow> rows = new ArrayList<>();
-        TimeWindow all = new TimeWindow(Instant.EPOCH, clock.instant().plus(Duration.ofDays(1)));
-        reader().query(new DatasetQuery(List.of(monitorId), all, features, OptionalInt.empty()), rows::add);
-        return Series.downsample(features, rows, maxPoints);
-    }
-
-    /**
      * The strips of one measurement.
      *
      * @param monitorIds monitors, or empty for all
@@ -318,45 +303,6 @@ public final class CollectorService implements AutoCloseable {
             Files.deleteIfExists(target);
             throw e;
         }
-    }
-
-    /**
-     * Chart data of a dataset for one of its monitors. The pipeline runs with every selected column,
-     * so rules, the change filter and incomplete-row dropping keep exactly the rows the export
-     * would; only the plotted columns are then kept and downsampled.
-     *
-     * @param spec      the selection
-     * @param monitorId one of the selected monitors
-     * @param plot      one or two of the selected columns to plot
-     * @param maxPoints upper bound on points
-     * @return the series of the plotted columns
-     */
-    public Series datasetSeries(DatasetSpec spec, int monitorId, List<ComputedFeature> plot, int maxPoints) {
-        if (!spec.monitorIds().contains(monitorId)) {
-            throw new IllegalArgumentException("monitor " + monitorId + " is not part of the selection");
-        }
-        if (plot.isEmpty() || plot.size() > 2) {
-            throw new IllegalArgumentException("plot one or two columns");
-        }
-        int[] index = new int[plot.size()];
-        for (int i = 0; i < index.length; i++) {
-            index[i] = spec.features().indexOf(plot.get(i));
-            if (index[i] < 0) {
-                throw new IllegalArgumentException("column " + plot.get(i).apiName() + " is not selected");
-            }
-        }
-        DatasetSpec one = new DatasetSpec(List.of(monitorId), spec.from(), spec.to(), spec.features(), spec.rules(),
-            spec.dropIncomplete(), spec.sampling(), spec.changeFilter(), spec.applyManualExclusions());
-        List<DatasetRow> rows = new ArrayList<>();
-        MotorDataReaderAndExclusions store = store();
-        DatasetPipeline.run(store.reader(), one, store.exclusions(one), r -> {
-            List<Double> values = new ArrayList<>(index.length);
-            for (int i : index) {
-                values.add(r.values().get(i));
-            }
-            rows.add(new DatasetRow(r.monitorId(), r.time(), values));
-        });
-        return Series.downsample(plot, rows, maxPoints);
     }
 
     /**

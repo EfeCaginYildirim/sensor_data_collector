@@ -14,6 +14,12 @@ What changes for the people who use the app or the collector. Dates and download
   row of dates, show the values of that time.
 - The state of a monitor takes the velocity in all three directions and the temperature into account.
   Before, it was only the velocity in one direction.
+- The Collect tab shows on the same strips which time ranges are waiting, being fetched or missing,
+  and below a strip why something is missing. After a restart, the result of the last run is still
+  there.
+- The Data tab says in one bar what will be exported, and each part of the bar opens to change it.
+  Every selected monitor has a strip with exactly the rows of the file. To leave out a time range,
+  drag across a strip, or click on the monitor's name to write the times.
 
 ### Fixed
 

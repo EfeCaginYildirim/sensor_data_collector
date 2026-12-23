@@ -101,6 +101,7 @@ async function start() {
     state.features = await api("/api/features");
     await loadStatus();
     monitors.start();
+    data.start();
   } catch (e) {
     reportError(e);
     return;

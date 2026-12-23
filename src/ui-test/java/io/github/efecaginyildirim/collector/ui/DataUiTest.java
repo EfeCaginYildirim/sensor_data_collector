@@ -2,7 +2,6 @@ package io.github.efecaginyildirim.collector.ui;
 
 import com.microsoft.playwright.Download;
 import com.microsoft.playwright.Locator;
-import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Route;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.SelectOption;
@@ -23,92 +22,138 @@ class DataUiTest extends AbstractUiTest {
     void openWithData() throws Exception {
         collect();
         open("Data");
-        assertThat(rows()).hasText("2,172");
+        assertThat(total()).hasText("2,172 rows, 9 columns");
     }
 
     @Test
     void theFileHasTheRowsThatThePageAnnounced() throws Exception {
+        openMenu("Rows");
         choose("Sampling", "Daily means");
-        button("Add an exclusion rule").click();
+        button("Add a rule").click();
         Locator rule = page.locator(".rule");
         rule.getByLabel("Column").selectOption(new SelectOption().setLabel("Kurtosis X"));
         rule.getByLabel("Value").fill("8");
-        assertThat(step("Matching the rule")).hasText("− 180");
+        assertThat(page.locator("#funnel")).hasText(
+            Pattern.compile("2,172 samples, minus 180 left out by rules, averaged into \\d+ daily rows\\."));
+        assertThat(chosen("rows")).hasText("Daily means, 1 rule");
+        button("Done").click();
         choose("Format", "Semicolon separated, decimal comma (Excel in Turkish, French, German)");
 
         Download download = page.waitForDownload(() -> button("Download CSV").click());
 
         List<String> lines = Files.readAllLines(download.path());
         assertEquals("time_utc;monitor_id;KURTACCLX;RPM;BPFO;LOAD;VRMSX;VRMSY;VRMSZ", lines.get(0));
-        assertEquals(number(rows()), lines.size() - 1);
+        assertEquals(rows(), lines.size() - 1);
         assertThat(page.locator("#export-result")).hasText(Pattern.compile("Downloaded dataset-\\d{8}-\\d{4}\\.csv \\(\\d+ KB\\)\\."));
     }
 
     @Test
     void aMistakeIsExplainedAndNothingCanBeExportedUntilItIsFixed() {
+        Locator problem = page.getByRole(AriaRole.ALERT);
+        openMenu("Time range");
         field("From").fill("2025-05-10");
         field("To").fill("2025-05-01");
-        assertThat(page.getByRole(AriaRole.ALERT)).hasText("The first day is after the last day.");
+        assertThat(page.locator(".menu").getByRole(AriaRole.ALERT)).hasText("The first day is after the last day."); // not behind the menu
         assertThat(button("Download CSV")).isDisabled();
+        button("Done").click();
+        assertThat(problem).isVisible();
 
+        openMenu("Time range");
         field("To").fill("2025-05-10");
 
-        assertThat(rows()).hasText("24"); // four samples of six monitors
-        assertThat(page.getByRole(AriaRole.ALERT)).isHidden();
+        assertThat(total()).hasText("24 rows, 9 columns"); // four samples of six monitors
+        assertThat(chosen("range")).hasText(Pattern.compile("May.10,.2025 to May.10,.2025"));
+        assertThat(problem).isHidden();
         assertThat(button("Download CSV")).isEnabled();
     }
 
     @Test
-    void aRangeMarkedOnTheChartIsLeftOutUntilItIsIncludedAgain() {
-        dragOverTheChart();
+    void aRangeMarkedOnAStripIsLeftOutUntilItIsIncludedAgain() {
+        Locator reasons = page.locator("#data-sheet .note");
+        dragAcrossTheFirstStrip();
         page.mouse().up();
-        assertThat(page.locator("#exclude-range")).containsText("(1001) from ");
+        assertThat(field("Reason")).isFocused();
 
-        button("Exclude these samples").click();
-        assertThat(field("Reason")).hasClass("invalid"); // a reason is needed
+        button("Leave out").click();
+        assertThat(page.getByRole(AriaRole.ALERT)).hasText("Enter a reason.");
         field("Reason").fill("Sensor remounted");
-        button("Exclude these samples").click();
+        button("Leave out").click();
 
-        assertThat(page.locator("#exclusions tbody tr")).containsText("Sensor remounted");
-        assertThat(rows()).not().hasText("2,172");
-        assertEquals("− " + (2172 - number(rows())), step("In manually excluded ranges").innerText());
+        assertThat(reasons).hasText("Sensor remounted");
+        assertThat(field("Reason")).isHidden();
+        assertThat(total()).not().hasText("2,172 rows, 9 columns");
+        assertThat(page.locator("#funnel")).hasText("2,172 samples, minus " + (2172 - rows()) + " left out by hand.");
 
         button("Include again").click();
 
-        assertThat(rows()).hasText("2,172");
-        assertThat(page.locator("#exclusions tbody tr")).containsText("None for the selected monitors.");
+        assertThat(total()).hasText("2,172 rows, 9 columns");
+        assertThat(reasons).hasCount(0);
     }
 
     @Test
-    void theChartShowsTheColumnChosenLast() {
+    void aRangeCanBeLeftOutWithoutAMouse() {
+        Locator name = page.locator("#data-sheet .name").nth(2);
+        name.press("Enter");
+        assertThat(name).hasAttribute("aria-expanded", "true");
+        field("Leave out from (UTC)").fill("2025-05-10 00:00");
+        field("Until (UTC)").fill("2025-05-32 00:00");
+        field("Reason").fill("Cable replaced");
+        field("Reason").press("Enter");
+        assertThat(page.getByRole(AriaRole.ALERT)).hasText("Enter both times like 2025-03-03 00:00.");
+        assertThat(field("Until (UTC)")).isFocused();
+        field("Until (UTC)").fill("2025-05-09 00:00");
+        field("Until (UTC)").press("Enter");
+        assertThat(page.getByRole(AriaRole.ALERT)).hasText("The range must end after it starts.");
+
+        field("Until (UTC)").fill("2025-05-12 00:00");
+        assertThat(page.locator("#data-sheet .strip").nth(2).locator(".selection")).isVisible();
+        field("Until (UTC)").press("Enter");
+
+        assertThat(total()).hasText("2,164 rows, 9 columns"); // four samples a day
+        assertThat(name).isFocused();
+        assertThat(page.locator("#data-sheet .rows").nth(2)).containsText("354 rows");
+        name.press("Enter");
+        assertThat(page.locator("#ranges")).containsText("Cable replaced");
+        field("Reason").press("Escape");
+        assertThat(field("Reason")).isHidden();
+    }
+
+    @Test
+    void theStripsShowTheColumnChosenLast() {
         List<Route> held = new ArrayList<>();
-        page.route("**/api/dataset/series", route -> {
-            if (route.request().postData().contains("\"plot\":[\"RPM\"]")) {
+        page.route("**/api/dataset/strips", route -> {
+            if (route.request().postData().contains("\"feature\":\"RPM\"")) {
                 held.add(route);
             } else {
                 route.resume();
             }
         });
-        Locator column = page.locator("#chart-feature");
+        Locator column = page.locator("#data-feature");
         column.selectOption("RPM");
         page.waitForCondition(() -> !held.isEmpty());
         column.selectOption("LOAD");
-        Locator legend = page.locator("#data-chart .u-label").last();
-        assertThat(legend).hasText("Load, %");
+        Locator axis = page.locator("#data-sheet .axis");
+        Pattern load = Pattern.compile(".*Motor M-01 Bearing DE, Load: \\d+\\.\\d");
+        assertThat(axis).hasAttribute("aria-valuetext", load);
 
         answerLate(held.get(0));
 
-        assertThat(legend).hasText("Load, %");
+        assertThat(axis).hasAttribute("aria-valuetext", load);
     }
 
     @Test
     void aSavedSelectionBringsBackEveryChoice() {
+        openMenu("Monitors");
         field("Motor M-01 Bearing DE (1001)").uncheck();
+        openMenu("Time range");
         field("From").fill("2025-04-01");
         field("To").fill("2025-04-30");
+        openMenu("Columns");
         button("Clear").click();
         field("Speed, rpm").check();
-        button("Add an exclusion rule").click();
+        openMenu("Rows");
+        field("Leave out the time ranges marked by hand").uncheck();
+        button("Add a rule").click();
         page.locator(".rule").getByLabel("Comparison").selectOption(new SelectOption().setLabel("is at least"));
         page.locator(".rule").getByLabel("Value").fill("0.5");
         choose("Sampling", "Hourly means");
@@ -116,34 +161,69 @@ class DataUiTest extends AbstractUiTest {
         field("Only keep rows that changed").check();
         field("by more than").fill("5");
         choose("Unit", "in absolute value");
-        field("Leave out manually excluded ranges").uncheck();
         String chosen = choices();
+        openMenu("Saved selections");
+        button("Save").click();
+        assertThat(page.getByRole(AriaRole.ALERT)).hasText("A preset name needs 1 to 60 printable characters.");
         field("Save current as").fill("Pump 2 for MATLAB");
         button("Save").click();
-        Locator saved = page.locator("#preset-select");
-        assertThat(saved).hasValue("Pump 2 for MATLAB");
+        assertThat(chosen("preset")).hasText("Pump 2 for MATLAB");
 
         page.reload();
-        assertThat(rows()).hasText("2,172");
-        assertThat(saved).hasValue("Pump 2 for MATLAB");
+        assertThat(total()).hasText("2,172 rows, 9 columns");
+        assertThat(chosen("preset")).hasText("1 saved");
         assertNotEquals(chosen, choices());
-        button("Load").click();
+        openMenu("Saved selections");
+        button("Load Pump 2 for MATLAB").click();
 
         assertEquals(chosen, choices());
-        button("Delete").click();
-        assertThat(button("Load")).isDisabled();
+        assertThat(chosen("preset")).hasText("Pump 2 for MATLAB");
+        assertThat(chosen("monitors")).hasText("5 of 6");
+        assertThat(chosen("columns")).hasText("1 of 29");
+        assertThat(chosen("rows")).hasText("Hourly means, 3 rules");
+        openMenu("Saved selections");
+        button("Delete Pump 2 for MATLAB").click();
+        assertThat(chosen("preset")).hasText("None");
     }
 
-    private Locator step(String label) {
-        return page.locator(".step", new Page.LocatorOptions().setHasText(label)).locator(".step-value");
+    @Test
+    void aMeasurementOrAnAxisIsSelectedAtOnce() {
+        openMenu("Columns");
+        button("Kurtosis").click(); // X was selected already
+        assertThat(chosen("columns")).hasText("9 of 29");
+        button("Kurtosis").click();
+        assertThat(chosen("columns")).hasText("6 of 29");
+        button("Z").click(); // of all seven measurements; that of the velocity was selected already
+        assertThat(chosen("columns")).hasText("12 of 29");
+        assertThat(total()).hasText("2,172 rows, 14 columns");
     }
 
-    private Locator rows() {
-        return step("Rows to export");
+    @Test
+    void aMenuClosesWhenTheUserGoesOnElsewhere() {
+        Locator open = page.locator("#selection details[open]");
+        openMenu("Columns");
+        button("Clear").click();
+        page.keyboard().press("Escape");
+        assertThat(open).hasCount(0);
+        assertThat(page.locator("#selection summary").nth(2)).isFocused();
+
+        openMenu("Rows");
+        openMenu("Saved selections");
+        assertThat(open).hasCount(1);
+        page.keyboard().press("Shift+Tab"); // to the menu before
+        assertThat(open).hasCount(0);
+
+        openMenu("Monitors");
+        page.locator("#preview-title").click();
+        assertThat(open).hasCount(0);
     }
 
-    private static int number(Locator shown) {
-        return Integer.parseInt(shown.innerText().replace(",", ""));
+    private Locator chosen(String name) {
+        return page.locator("#chosen-" + name);
+    }
+
+    private int rows() {
+        return Integer.parseInt(total().innerText().replaceAll(" row.*|,", ""));
     }
 
     private String choices() {

@@ -15,7 +15,7 @@ class ErrorUiTest extends AbstractUiTest {
     @ParameterizedTest
     @CsvSource({"Monitors, monitors", "Monitors, strips?*", "Collect, runs?*", "Collect, progress",
         "Collect, strips?*", "Data, monitors", "Data, presets",
-        "Data, dataset/preview", "Data, dataset/series", "Settings, settings"})
+        "Data, dataset/preview", "Data, dataset/strips", "Settings, settings"})
     void aTabThatCannotBeLoadedSaysSoUntilItIsOpenedAgain(String tab, String request) throws Exception {
         collect();
         open(tab);
@@ -86,7 +86,7 @@ class ErrorUiTest extends AbstractUiTest {
     void anExportThatFailsSaysWhy() throws Exception {
         collect();
         open("Data");
-        assertThat(page.locator("#funnel")).containsText("2,172"); // until then, the button still moves
+        assertThat(total()).containsText("2,172"); // until then, there is nothing to download
         breakRequests("dataset/export");
 
         button("Download CSV").click();

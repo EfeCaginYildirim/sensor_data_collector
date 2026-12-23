@@ -7,7 +7,6 @@ import com.sun.net.httpserver.HttpExchange;
 import io.github.efecaginyildirim.collector.dataset.CsvWriter;
 import io.github.efecaginyildirim.collector.dataset.DatasetPipeline;
 import io.github.efecaginyildirim.collector.dataset.DatasetSpec;
-import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.persistence.DatasetRow;
 import io.github.efecaginyildirim.collector.persistence.SampleExclusion;
 import io.github.efecaginyildirim.collector.time.TimeWindow;
@@ -25,7 +24,6 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -42,7 +40,7 @@ final class UiApi {
     private static final System.Logger LOG = System.getLogger(UiApi.class.getName());
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String VERSION = Optional.ofNullable(UiApi.class.getPackage().getImplementationVersion()).orElse("dev");
-    private static final Pattern MONITOR_PATH = Pattern.compile("^/api/monitors/(\\d{1,9})/(history|series)$");
+    private static final Pattern MONITOR_PATH = Pattern.compile("^/api/monitors/(\\d{1,9})/history$");
     private static final Pattern EXCLUSION_PATH = Pattern.compile("^/api/exclusions/(\\d{1,18})$");
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm").withZone(ZoneOffset.UTC);
 
@@ -63,7 +61,7 @@ final class UiApi {
         String method = ex.getRequestMethod();
         Matcher monitor = MONITOR_PATH.matcher(path);
         Matcher exclusion = EXCLUSION_PATH.matcher(path);
-        String route = method + " " + (monitor.matches() ? "/api/monitors/{id}/" + monitor.group(2)
+        String route = method + " " + (monitor.matches() ? "/api/monitors/{id}/history"
             : exclusion.matches() ? "/api/exclusions/{id}" : path);
         switch (route) {
             case "GET /api/status" -> {
@@ -74,9 +72,6 @@ final class UiApi {
             case "GET /api/monitors" -> Http.sendJson(ex, 200, UiJson.monitors(service.monitors()));
             case "GET /api/monitors/{id}/history" -> Http.sendJson(ex, 200,
                 UiJson.history(service.statusHistory(Integer.parseInt(monitor.group(1)), Http.intParam(ex, "limit", 100, 1, 1000))));
-            case "GET /api/monitors/{id}/series" -> Http.sendJson(ex, 200,
-                series(Integer.parseInt(monitor.group(1)), Http.queryParam(ex, "features").orElse("KURTACCLX,BPFO"),
-                    Http.intParam(ex, "points", 400, 10, 5000)));
             case "GET /api/strips" -> Http.sendJson(ex, 200, UiJson.strips(service.strips(monitorIds(ex),
                 DatasetJson.feature(Http.queryParam(ex, "feature").orElse("VRMSX")),
                 Http.queryParam(ex, "from").map(from -> timestamp(from, "from")).orElse(Instant.EPOCH),
@@ -89,7 +84,6 @@ final class UiApi {
             case "PUT /api/language" -> saveLanguage(ex);
             case "POST /api/settings/test" -> Http.sendJson(ex, 200, UiJson.connectionCheck(service.testConnection(Http.readStringMap(ex))));
             case "POST /api/dataset/preview" -> datasetPreview(ex);
-            case "POST /api/dataset/series" -> datasetSeries(ex);
             case "POST /api/dataset/strips" -> datasetStrips(ex);
             case "POST /api/dataset/export" -> datasetExport(ex);
             case "POST /api/dataset/save" -> datasetSave(ex);
@@ -122,22 +116,6 @@ final class UiApi {
     }
 
     // ─── Endpoints ───────────────────────────────────────────────────────────────
-
-    private ObjectNode series(int monitorId, String featureList, int points) {
-        List<ComputedFeature> features = new ArrayList<>();
-        for (String name : featureList.split(",")) {
-            String trimmed = name.strip().toUpperCase(Locale.ROOT);
-            ComputedFeature f = ComputedFeature.fromApiName(trimmed)
-                .orElseThrow(() -> new IllegalArgumentException("unknown feature " + trimmed));
-            if (!features.contains(f)) {
-                features.add(f);
-            }
-        }
-        if (features.isEmpty() || features.size() > 8) {
-            throw new IllegalArgumentException("request between 1 and 8 features");
-        }
-        return UiJson.series(service.series(monitorId, features, points));
-    }
 
     private void startRun(HttpExchange ex) throws IOException {
         StartResult result = service.startRun();
@@ -187,17 +165,6 @@ final class UiApi {
         List<DatasetRow> rows = new ArrayList<>();
         DatasetPipeline.Stats stats = service.preview(spec, limit, rows);
         Http.sendJson(ex, 200, DatasetJson.preview(spec, rows, stats));
-    }
-
-    private void datasetSeries(HttpExchange ex) throws IOException {
-        JsonNode body = Http.readJson(ex);
-        DatasetSpec spec = DatasetJson.spec(body.get("spec"));
-        int monitorId = monitorId(body);
-        int points = Math.max(10, Math.min(5000, body.path("points").asInt(600)));
-        List<ComputedFeature> plot = body.has("plot")
-            ? DatasetJson.features(body.get("plot"), "plot")
-            : spec.features().subList(0, Math.min(2, spec.features().size()));
-        Http.sendJson(ex, 200, UiJson.series(service.datasetSeries(spec, monitorId, plot, points)));
     }
 
     private void datasetStrips(HttpExchange ex) throws IOException {

@@ -92,20 +92,6 @@ final class UiJson {
         return a;
     }
 
-    static ObjectNode series(Series s) {
-        ObjectNode n = JSON.createObjectNode();
-        ArrayNode names = n.putArray("features");
-        s.features().forEach(f -> names.add(f.apiName()));
-        ArrayNode times = n.putArray("times");
-        s.times().forEach(times::add);
-        ArrayNode values = n.putArray("values");
-        for (List<Double> column : s.values()) {
-            column.forEach(values.addArray()::add); // a missing value becomes null
-        }
-        n.put("sourceRows", s.sourceRows());
-        return n;
-    }
-
     static ArrayNode strips(List<Strip> strips) {
         ArrayNode a = JSON.createArrayNode();
         for (Strip s : strips) {

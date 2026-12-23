@@ -43,6 +43,10 @@ class LanguageUiTest extends AbstractUiTest {
             .filter(e -> e.getValue().replaceAll("\\{\\w+}", "").matches(".*\\p{L}.*")) // more than "{name}: {value}"
             .map(e -> Pattern.compile(Pattern.quote(e.getValue()).replaceAll("\\{\\w+}", "\\\\E.+\\\\Q"))).toList();
         onEveryTab(tab -> {
+            if (tab.equals("data")) { // the form for leaving out a time range, and all menus
+                page.locator("#data-sheet .name").first().click();
+                page.evaluate("() => document.querySelectorAll('#selection details').forEach(menu => { menu.open = true; })");
+            }
             List<?> shown = (List<?>) page.evaluate(SHOWN);
             assertEquals(List.of(), shown.stream().filter(text -> english.stream().anyMatch(p -> p.matcher((String) text).matches())).toList(), tab);
         });

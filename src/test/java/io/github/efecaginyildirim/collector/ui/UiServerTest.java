@@ -190,13 +190,6 @@ class UiServerTest {
         assertTrue(first.at("/status/healthScore").isInt());
         assertEquals(2.8, first.at("/status/velocityX/operational").asDouble());
 
-        JsonNode series = json(get("/api/monitors/1001/series?features=kurtacclx,BPFO&points=20", cookie));
-        assertEquals("KURTACCLX", series.at("/features/0").asText());
-        assertTrue(series.get("times").size() <= 20);
-        assertEquals(series.get("times").size(), series.at("/values/1").size());
-        assertEquals(400, get("/api/monitors/1001/series?features=NOPE", cookie).statusCode());
-        assertEquals(400, get("/api/monitors/1001/series?points=1", cookie).statusCode());
-
         JsonNode strips = json(get("/api/strips?feature=vrmsx&points=20", cookie));
         assertEquals(6, strips.size(), "one per monitor");
         assertEquals(1001, strips.at("/0/monitorId").asInt());

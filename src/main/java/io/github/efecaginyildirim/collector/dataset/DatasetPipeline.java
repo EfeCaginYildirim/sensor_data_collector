@@ -9,6 +9,7 @@ import io.github.efecaginyildirim.collector.persistence.SampleExclusion;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.function.Consumer;
 
@@ -25,6 +26,8 @@ public final class DatasetPipeline {
      * How many rows each step let through or removed.
      *
      * @param read                rows read from the database
+     * @param first               time of the earliest of them, if there is one
+     * @param last                time of the latest of them, if there is one
      * @param excludedManually    removed by manual exclusions
      * @param excludedByRules     removed by exclusion rules
      * @param afterSampling       rows after hourly / daily averaging
@@ -32,8 +35,9 @@ public final class DatasetPipeline {
      * @param droppedUnchanged    removed by the change filter
      * @param written             rows in the dataset
      */
-    public record Stats(long read, long excludedManually, long excludedByRules, long afterSampling,
-                        long droppedIncomplete, long droppedUnchanged, long written) { }
+    public record Stats(long read, Optional<Instant> first, Optional<Instant> last, long excludedManually,
+                        long excludedByRules, long afterSampling, long droppedIncomplete, long droppedUnchanged,
+                        long written) { }
 
     private DatasetPipeline() { }
 
@@ -63,6 +67,8 @@ public final class DatasetPipeline {
         private final int[] ruleColumns;
 
         private long read;
+        private Instant first;
+        private Instant last;
         private long excludedManually;
         private long excludedByRules;
         private long afterSampling;
@@ -92,6 +98,8 @@ public final class DatasetPipeline {
 
         void accept(DatasetRow row) {
             read++;
+            first = first == null || row.time().isBefore(first) ? row.time() : first;
+            last = last == null || row.time().isAfter(last) ? row.time() : last;
             for (SampleExclusion e : exclusions) {
                 if (e.covers(row.monitorId(), row.time())) {
                     excludedManually++;
@@ -200,7 +208,8 @@ public final class DatasetPipeline {
         }
 
         Stats stats() {
-            return new Stats(read, excludedManually, excludedByRules, afterSampling, droppedIncomplete, droppedUnchanged, written);
+            return new Stats(read, Optional.ofNullable(first), Optional.ofNullable(last), excludedManually, excludedByRules,
+                afterSampling, droppedIncomplete, droppedUnchanged, written);
         }
     }
 }
