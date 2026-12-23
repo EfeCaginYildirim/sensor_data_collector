@@ -13,6 +13,7 @@ import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.ImageLoader;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.program.Program;
 import org.eclipse.swt.widgets.Display;
@@ -30,6 +31,7 @@ import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -277,9 +279,14 @@ final class SwtWindow implements AppWindow {
 
     /** Follows the window, because one that fills the screen does not tell where it was before. */
     private void rememberPlace() {
-        if (!shell.isDisposed() && !shell.getMinimized() && !shell.getFullScreen()) {
-            boolean maximized = !MACOS && shell.getMaximized(); // there it is one more size, which the green button toggles
-            place = new WindowPlace(maximized ? place.bounds() : shell.getBounds(), maximized);
+        if (shell.isDisposed() || shell.getMinimized() || shell.getFullScreen()) {
+            return;
+        }
+        if (!MACOS && shell.getMaximized()) { // on the Mac that is just one more size, which the green button toggles
+            Rectangle screen = shell.getMonitor().getClientArea(); // not always the one it was on before
+            place = new WindowPlace(place.bounds(), true).on(List.of(screen));
+        } else {
+            place = new WindowPlace(shell.getBounds(), false);
         }
     }
 
