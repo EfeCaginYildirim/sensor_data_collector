@@ -248,14 +248,14 @@
             <legend data-i18n="settings.source">Data source</legend>
             <label class="mode"><input type="radio" name="ui.mode" value="demo">
               <span><strong data-i18n="settings.demo">Demo</strong> <span data-i18n="settings.demoText">Synthetic motors served by a built-in fake vendor API. Nothing to configure.</span></span></label>
-            <div class="sixths" data-mode="demo">
+            <div class="sixths" data-mode="demo" hidden>
               <label><span data-i18n="settings.monitors">Monitors</span> <input name="demo.monitors" type="number" min="1" max="100" required></label>
               <label><span data-i18n="settings.days">Days of history</span> <input name="demo.history-days" type="number" min="1" max="3650" required></label>
               <label><span data-i18n="settings.seed">Random seed</span> <input name="demo.seed" type="number" required></label>
             </div>
             <label class="mode"><input type="radio" name="ui.mode" value="api">
               <span><strong data-i18n="settings.api">Vendor API</strong> <span data-i18n="settings.apiText">Collect from your condition-monitoring account.</span></span></label>
-            <div class="sixths" data-mode="api">
+            <div class="sixths" data-mode="api" hidden>
               <label class="full"><span data-i18n="settings.baseUrl">Base URL</span> <input name="api.base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="url"></label>
               <label class="half"><span data-i18n="settings.username">Username</span> <input name="api.username" autocomplete="username"></label>
               <label class="half"><span data-i18n="settings.password">Password</span> <input name="api.password" type="password" autocomplete="current-password"></label>
