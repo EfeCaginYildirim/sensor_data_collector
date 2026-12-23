@@ -82,10 +82,14 @@ button, input, select { font: inherit; color: inherit; }
 html[data-i18n-pending] body { visibility: hidden; }
 
 .notice {
+  position: sticky; /* in sight wherever the tab is scrolled to, and above the charts */
+  top: 0;
+  z-index: 200;
   background: #fbe9e5;
   color: #7a2416;
   border-bottom: 1px solid #e6b8ae;
   padding: 0.75rem 1.5rem;
+  overflow-wrap: anywhere;
 }
 
 /* ── Views ───────────────────────────────────────────────────────────── */

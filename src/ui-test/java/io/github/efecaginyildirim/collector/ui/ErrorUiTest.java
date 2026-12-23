@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Unexpected errors in the app: the page says so instead of doing nothing or passing off old numbers as new ones. */
 class ErrorUiTest extends AbstractUiTest {
@@ -85,6 +86,22 @@ class ErrorUiTest extends AbstractUiTest {
         breakRequests("features");
         page.navigate(server.newLink().toString());
         assertThat(message()).hasText(DISK_FULL);
+        expectFailedRequests();
+    }
+
+    @Test
+    void theMessageStaysInSightAboveTheChart() throws Exception {
+        collect();
+        page.setViewportSize(1000, 350); // the chart is about as high
+        open("Monitors");
+        assertThat(page.locator("#chart canvas")).isVisible();
+        breakRequests("monitors/1001/series?*");
+
+        choose("Left axis", "Speed (rpm)");
+        assertThat(message()).hasText(DISK_FULL);
+        page.locator("#chart").evaluate("chart => chart.scrollIntoView()");
+
+        assertEquals("notice", page.evaluate("() => document.elementFromPoint(500, 10).id"));
         expectFailedRequests();
     }
 
