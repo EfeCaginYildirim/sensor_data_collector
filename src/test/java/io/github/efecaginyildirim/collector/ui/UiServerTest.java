@@ -158,6 +158,7 @@ class UiServerTest {
         assertEquals("demo", s.get("mode").asText());
         assertEquals("dev", s.get("version").asText());
         assertFalse(s.get("running").asBoolean());
+        assertTrue(s.get("runId").isNull());
         assertTrue(s.get("nextRun").isNull());
         assertEquals("en", s.get("language").asText());
         assertEquals(29, json(get("/api/features", cookie)).size());
@@ -173,6 +174,7 @@ class UiServerTest {
         assertEquals("SUCCESS", progress.get("lastStatus").asText(), progress.toString());
         assertEquals(progress.get("chunksTotal").asInt(), progress.get("chunksDone").asInt());
         assertEquals(6, progress.get("monitors").size());
+        assertEquals(progress.get("runId"), json(get("/api/status", cookie)).get("runId"));
 
         JsonNode monitors = json(get("/api/monitors", cookie));
         assertEquals(6, monitors.size());

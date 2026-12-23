@@ -268,6 +268,11 @@ final class DesktopApp {
         }
 
         @Override
+        public Path placeFile() {
+            return dataDirectory.resolve("window.properties");
+        }
+
+        @Override
         public boolean collecting() {
             CollectorService running = service;
             return running != null && running.status().running();

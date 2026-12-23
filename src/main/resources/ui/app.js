@@ -26,7 +26,7 @@ const state = {
   selected: null,
   chart: null,
   chartToken: 0,
-  wasRunning: false,
+  runId: null, // the last run whose data is shown
   settings: null,
   window: false, // whether the page is shown in the app's own window instead of a browser
   requests: new AbortController(),
@@ -282,7 +282,6 @@ const statusWord = (status) => (t(`result.${status}`) === `result.${status}` ? s
 async function collectNow() {
   try {
     await api("/api/runs", { method: "POST" });
-    state.wasRunning = true;
     if (state.view !== "collect") show("collect"); else loadProgress();
   } catch (e) {
     if (e.status === 409) { show("collect"); return; }
@@ -319,12 +318,11 @@ async function loadProgress() {
   $("#summary-box").hidden = !p.lastSummary;
   $("#last-summary").textContent = p.lastSummary || "";
 
-  if (state.wasRunning && !p.running) {
+  if (!p.running && p.runId !== state.runId) {
+    state.runId = p.runId;
     loadRuns();
     loadMonitors();
   }
-  state.wasRunning = p.running;
-  return p;
 }
 
 async function loadRuns() {
@@ -471,7 +469,7 @@ const EXPORT_FORMATS = {
 const formatUtc = (date) => t("time.utc", { time: I18N.dateTime(date, true) });
 const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
 
-state.data = { built: false, token: 0, exclusions: [], chart: null, chartToken: 0, pending: null, refreshTimer: null };
+state.data = { built: false, runId: null, token: 0, exclusions: [], chart: null, chartToken: 0, pending: null, refreshTimer: null };
 
 function familyName(family) {
   return t(`feature.${family}`);
@@ -632,7 +630,17 @@ function applySpec(spec) {
 
 async function loadData() {
   buildFilters();
-  const monitors = await api("/api/monitors");
+  await Promise.all([loadPresets(), updateData()]);
+}
+
+/**
+ * Shows what has been collected by now, and leaves everything that the user chose as it is.
+ * In the background, a range that is being marked on the chart comes first.
+ */
+async function updateData({ background = false } = {}) {
+  state.data.runId = state.runId;
+  const monitors = await api("/api/monitors").catch(showDataError);
+  if (!monitors) return;
   state.monitors = monitors;
   const empty = monitors.length === 0;
   $("#data-empty").hidden = !empty;
@@ -642,11 +650,12 @@ async function loadData() {
   const box = $("#filter-monitors");
   const chosen = new Map($$("input", box).map((i) => [Number(i.value), i.checked]));
   const fresh = !monitors.some((m) => chosen.has(m.monitorId)); // the first visit, or another data source
+  const all = fresh || [...chosen.values()].every(Boolean);
   box.replaceChildren(...monitors.map((m) => {
     const name = `${m.machineName || ""} ${m.monitorName || ""}`.trim() || t("monitor.name", { id: m.monitorId });
-    return checkbox("monitor", m.monitorId, `${name} (${m.monitorId})`, fresh || Boolean(chosen.get(m.monitorId)));
+    return checkbox("monitor", m.monitorId, `${name} (${m.monitorId})`, chosen.get(m.monitorId) ?? all);
   }));
-  await Promise.all([loadPresets(), refreshData({ force: true })]);
+  await refreshData({ force: true, background });
 }
 
 function scheduleRefresh() {
@@ -661,7 +670,13 @@ function showDataProblem(text) {
   box.hidden = !text;
 }
 
-async function refreshData({ force = false } = {}) {
+/** What the server says about a failed request. Without it, the numbers on the page would pass for the newest ones. */
+function showDataError(e) {
+  if (!(e instanceof ApiError)) throw e;
+  showDataProblem(e.message);
+}
+
+async function refreshData({ force = false, background = false } = {}) {
   $("#change-options").hidden = !$("#filters").elements.namedItem("changeOnly").checked;
   const spec = currentSpec();
   const key = JSON.stringify(spec);
@@ -682,16 +697,12 @@ async function refreshData({ force = false } = {}) {
     renderPreview(preview);
     renderExclusions();
     $("#export-button").disabled = preview.stats.written === 0;
-    await loadDataChart(spec);
+    await loadDataChart(spec, background);
   } catch (e) {
     if (token !== state.data.token) return;
     state.data.lastSpec = null;
-    if (e instanceof ApiError && e.status === 400) {
-      showDataProblem(e.message);
-      $("#export-button").disabled = true;
-    } else {
-      throw e;
-    }
+    showDataError(e);
+    $("#export-button").disabled = true;
   }
 }
 
@@ -779,11 +790,16 @@ function hatchPattern(ctx) {
   return ctx.createPattern(tile, "repeat");
 }
 
-async function loadDataChart(spec = currentSpec()) {
+/** Whether a range is being marked, from pressing the mouse button until it is excluded or cancelled. */
+function markingRange() {
+  return Boolean(state.data.pending || $("#data-chart:active"));
+}
+
+async function loadDataChart(spec = currentSpec(), background = false) {
   const token = ++state.data.chartToken;
   const monitorId = Number($("#chart-monitor").value);
   const feature = $("#chart-feature").value;
-  cancelExclusion();
+  if (!background) cancelExclusion();
   if (!monitorId || !feature) {
     if (state.data.chart) { state.data.chart.destroy(); state.data.chart = null; }
     $("#data-chart-note").textContent = t("dataChart.pick");
@@ -794,6 +810,10 @@ async function loadDataChart(spec = currentSpec()) {
     method: "POST", body: { spec, monitorId, plot: [feature], points: Math.min(1500, Math.round(width)) },
   });
   if (token !== state.data.chartToken) return; // something else was chosen in the meantime
+  if (background && markingRange()) {
+    state.data.runId = null; // the next look tries again
+    return;
+  }
   const ranges = state.data.exclusions.filter((e) => e.monitorId === monitorId)
     .map((e) => [Date.parse(e.from) / 1000, Date.parse(e.to) / 1000]);
   $("#data-chart-note").textContent = (series.sourceRows === 0 ? t("dataChart.noRows")
@@ -880,7 +900,7 @@ async function saveExclusion(event) {
     cancelExclusion();
     await refreshData({ force: true });
   } catch (e) {
-    if (e instanceof ApiError) showDataProblem(e.message); else throw e;
+    showDataError(e);
   }
 }
 
@@ -990,7 +1010,7 @@ async function savePreset(event) {
     $("#preset-name").value = "";
     await loadPresets(name);
   } catch (e) {
-    if (e instanceof ApiError) showDataProblem(e.message); else throw e;
+    showDataError(e);
   }
 }
 
@@ -1066,6 +1086,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   try {
     const status = await api("/api/status");
     state.window = status.window;
+    if (!status.running) state.runId = status.runId;
     if (state.window) {
       $("#export-button").dataset.i18n = "export.save";
       document.addEventListener("contextmenu", limitContextMenu);
@@ -1085,7 +1106,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   setInterval(async () => {
     try {
       const status = await api("/api/status");
-      if (status.running || state.wasRunning || state.view === "collect") await loadProgress();
+      // a short run may have come and gone since the last look
+      if (status.running || status.runId !== state.runId || state.view === "collect") await loadProgress();
+      const busy = markingRange() || $$("#filters input").some(halfTyped);
+      if (state.view === "data" && state.data.runId !== state.runId && !busy) await updateData({ background: true });
     } catch (e) { /* notice already shown */ }
   }, 1000);
   setInterval(() => loadStatus().catch(() => {}), 15000);

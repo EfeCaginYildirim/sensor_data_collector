@@ -7,6 +7,7 @@ import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.Route;
 import com.microsoft.playwright.assertions.PlaywrightAssertions;
 import com.microsoft.playwright.options.AriaRole;
+import com.microsoft.playwright.options.BoundingBox;
 import com.microsoft.playwright.options.SelectOption;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
@@ -129,6 +130,12 @@ abstract class AbstractUiTest {
         CollectorServiceTest.awaitIdle(service);
     }
 
+    /** From now on, the server has an unexpected error whenever the page asks for this. */
+    void breakRequests(String path) {
+        page.route("**/api/" + path, route -> route.fulfill(new Route.FulfillOptions()
+            .setStatus(500).setBody("{\"error\":\"IllegalStateException: the disk is full\"}")));
+    }
+
     /** @return a vendor API with these monitors in plant 1, for the user "efe" with the password "secret" */
     static FakeMonitoringServer vendor(Integer... monitorIds) throws IOException {
         return FakeMonitoringServer.start(SyntheticFleet.create(1, List.of(monitorIds),
@@ -152,6 +159,14 @@ abstract class AbstractUiTest {
     void answerLate(Route held) {
         assertNull(page.waitForResponse(held.request().url(), held::resume).finished());
         page.evaluate("() => fetch('/api/status').then(next => next.text())");
+    }
+
+    /** Marks a range on the chart of the Data tab, but does not let go of the mouse button yet. */
+    void dragOverTheChart() {
+        BoundingBox chart = page.locator("#data-chart .u-over").boundingBox();
+        page.mouse().move(chart.x + chart.width / 4, chart.y + chart.height / 2);
+        page.mouse().down();
+        page.mouse().move(chart.x + chart.width / 2, chart.y + chart.height / 2);
     }
 
     Locator tab(String name) {
