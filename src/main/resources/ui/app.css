@@ -51,7 +51,7 @@
 
 [hidden] { display: none !important; }
 
-html { background: var(--sheet); }
+html { background: var(--sheet); scroll-padding-top: 2rem; /* the row of dates stays in sight */ }
 
 body {
   display: flex;
@@ -75,7 +75,7 @@ button, input, select { margin: 0; color: inherit; font: inherit; } /* the web v
 input, select { color: var(--ink); }
 button { cursor: pointer; }
 button:disabled { cursor: default; }
-:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; }
+:focus-visible, [type="date"]:focus-within, [type="time"]:focus-within { outline: 2px solid var(--pen); outline-offset: 2px; } /* in WebKit, only a part of a date has the focus */
 
 .btn {
   min-height: 2.125rem;
@@ -443,7 +443,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 
 /* What a tab leads to stays in sight where there is enough room for it. */
 @media (min-width: 35rem) and (min-height: 35rem) {
-  html { scroll-padding: 2rem 0 5rem; }
+  html { scroll-padding-bottom: 5rem; }
   .dock { position: sticky; bottom: 0; z-index: 10; }
 }
 

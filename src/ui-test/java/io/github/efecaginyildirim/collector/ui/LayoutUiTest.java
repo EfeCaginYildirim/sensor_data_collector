@@ -2,6 +2,7 @@ package io.github.efecaginyildirim.collector.ui;
 
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.options.BoundingBox;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -23,6 +24,12 @@ class LayoutUiTest extends AbstractUiTest {
             input.value = "";
             return cutOff;
           }).map((input) => input.placeholder);
+        }""";
+
+    private static final String UPPER_EDGE_IN_SIGHT = """
+        (element) => {
+          const { left, top } = element.getBoundingClientRect();
+          return element.contains(document.elementFromPoint(left + 9, top + 2));
         }""";
 
     @ParameterizedTest(name = "everyTabFitsIntoTheWidthOfThePage, {0}")
@@ -62,6 +69,33 @@ class LayoutUiTest extends AbstractUiTest {
 
         BoundingBox menu = page.locator(".menu >> visible=true").boundingBox();
         assertTrue(menu.y + menu.height <= 452, "the menu ends at " + (menu.y + menu.height));
+    }
+
+    @Test
+    void whatTheKeyboardIsOnIsNeverBehindTheRowOfDates() throws Exception {
+        collect();
+        page.setViewportSize(640, 452);
+        for (String tab : List.of("Monitors", "Data")) {
+            open(tab);
+            Locator names = page.locator("button.name >> visible=true");
+            assertThat(names).hasCount(6);
+            for (Locator name : names.all().reversed()) { // on the way up, where that row stays at the top
+                name.focus();
+                page.waitForCondition(() -> (Boolean) name.evaluate(UPPER_EDGE_IN_SIGHT)); // WebKit scrolls a moment later
+            }
+        }
+    }
+
+    @Test
+    void theFocusIsMarkedButNotAfterAClick() {
+        open("Settings");
+
+        field("Time").focus(); // in WebKit, only a part of it has the focus then
+        assertThat(field("Time")).hasCSS("outline-style", "solid");
+
+        Locator daily = field("Collect every day while the app is open");
+        daily.click();
+        assertThat(daily).hasCSS("outline-style", "none");
     }
 
     private void assertFits(String what, int width) {
