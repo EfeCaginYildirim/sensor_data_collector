@@ -102,6 +102,22 @@ class ErrorUiTest extends AbstractUiTest {
     }
 
     @Test
+    void aProblemThatLastsIsReadOutOnce() {
+        open("Settings");
+        breakRequests("status");
+        assertThat(message()).hasText(DISK_FULL);
+
+        // screen readers read an alert again whenever its text is set
+        page.evaluate("() => { window.changes = 0; new MutationObserver(list => { window.changes += list.length; })"
+            + ".observe(document.getElementById('notice'), {childList: true, characterData: true, subtree: true}); }");
+        letThePageLook();
+        letThePageLook();
+
+        assertEquals(0, page.evaluate("() => window.changes"));
+        expectFailedRequests();
+    }
+
+    @Test
     void theMessageStaysInSightAboveTheChart() throws Exception {
         collect();
         page.setViewportSize(1000, 350); // the chart is about as high

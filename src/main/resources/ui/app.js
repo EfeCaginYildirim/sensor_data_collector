@@ -72,7 +72,7 @@ async function api(path, { method = "GET", body } = {}) {
 /** Stays above every tab until one is opened, or until the failed request works again. */
 function showNotice(text, failed = null) {
   const notice = $("#notice");
-  notice.textContent = text;
+  if (notice.textContent !== text) notice.textContent = text; // screen readers read it out each time it is set
   notice.hidden = false;
   state.failed = failed;
 }
