@@ -19,6 +19,7 @@ What changes for the people who use the app or the collector. Dates and download
   until a filter was changed or the tab was opened again.
 - When the app cannot load or save something, the page says so and why. Before, the old numbers stayed
   there without a word.
+- If an export breaks off, the browser no longer gets the first part of the file as if that were all.
 
 ## 2.1.0
 

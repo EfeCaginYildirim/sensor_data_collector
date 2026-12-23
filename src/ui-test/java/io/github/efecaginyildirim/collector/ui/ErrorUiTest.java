@@ -82,6 +82,18 @@ class ErrorUiTest extends AbstractUiTest {
     }
 
     @Test
+    void anExportThatFailsSaysWhy() throws Exception {
+        collect();
+        open("Data");
+        breakRequests("dataset/export");
+
+        button("Download CSV").click();
+
+        assertThat(page.locator("#export-result")).hasText("IllegalStateException: the disk is full.");
+        expectFailedRequests();
+    }
+
+    @Test
     void aPageThatCannotStartIsNotJustEmpty() {
         breakRequests("features");
         page.navigate(server.newLink().toString());

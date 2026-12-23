@@ -16,12 +16,8 @@ import io.github.efecaginyildirim.collector.time.Timestamps;
 import io.github.efecaginyildirim.collector.ui.CollectorService.StartResult;
 import io.github.efecaginyildirim.collector.window.AppWindow;
 
-import java.io.BufferedWriter;
 import java.io.IOException;
-import java.io.OutputStreamWriter;
 import java.io.UncheckedIOException;
-import java.io.Writer;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -204,15 +200,12 @@ final class UiApi {
         JsonNode body = Http.readJson(ex);
         DatasetSpec spec = DatasetJson.spec(body.get("spec"));
         CsvWriter.Format format = DatasetJson.format(body.get("format"));
-        ex.getResponseHeaders().set("Content-Type", "text/csv; charset=utf-8");
-        ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + exportFileName() + "\"");
-        ex.sendResponseHeaders(200, 0); // chunked: rows are streamed as they are produced
-        try (Writer out = new BufferedWriter(new OutputStreamWriter(ex.getResponseBody(), StandardCharsets.UTF_8), 64 * 1024)) {
-            service.export(spec, out, format);
-        } catch (RuntimeException e) {
-            // headers are already sent; the truncated download is the only possible signal
-            LOG.log(System.Logger.Level.ERROR, "export failed after the response started", e);
-        }
+        export(spec, format, csv -> {
+            ex.getResponseHeaders().set("Content-Type", "text/csv; charset=utf-8");
+            ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + exportFileName() + "\"");
+            ex.sendResponseHeaders(200, Files.size(csv));
+            Files.copy(csv, ex.getResponseBody());
+        });
     }
 
     /** Exports through the window's save dialog; web views have no downloads of their own. */
@@ -226,14 +219,18 @@ final class UiApi {
             Http.sendJson(ex, 200, JSON.createObjectNode().put("saved", false));
             return;
         }
-        try {
-            service.exportTo(spec, target.get(), format);
-        } catch (IOException | UncheckedIOException e) {
-            LOG.log(System.Logger.Level.ERROR, "export to " + target.get() + " failed", e);
-            throw new HttpError(500, saveProblem(e));
-        }
+        export(spec, format, csv -> CollectorService.copyAll(csv, target.get()));
         Http.sendJson(ex, 200, JSON.createObjectNode().put("saved", true)
             .put("name", target.get().getFileName().toString()).put("bytes", Files.size(target.get())));
+    }
+
+    private void export(DatasetSpec spec, CsvWriter.Format format, CollectorService.ExportReceiver receiver) {
+        try {
+            service.export(spec, format, receiver);
+        } catch (IOException | UncheckedIOException e) {
+            LOG.log(System.Logger.Level.ERROR, "export failed", e);
+            throw new HttpError(500, saveProblem(e));
+        }
     }
 
     /** @return why a file could not be saved, in words for the user */
