@@ -11,6 +11,15 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
+  <!-- Symbols. Each state has its own shape, so that nobody has to tell the colours apart. -->
+  <svg hidden>
+    <symbol id="symbol-normal" viewBox="0 0 16 16"><circle class="outline" cx="8" cy="8" r="3.4"></circle></symbol>
+    <symbol id="symbol-elevated" viewBox="0 0 16 16"><path class="shape elevated" d="M8 .9 15.1 8 8 15.1.9 8Z"></path><path class="sign elevated" d="M5.2 9.2 8 6.4l2.8 2.8"></path></symbol>
+    <symbol id="symbol-caution" viewBox="0 0 16 16"><path class="shape caution" d="M8 1.2 15.3 14.4H.7Z"></path><path class="sign caution" d="M8 5.8v4M8 12.1h.01"></path></symbol>
+    <symbol id="symbol-warning" viewBox="0 0 16 16"><path class="shape warning" d="M5 .9h6L15.1 5v6L11 15.1H5L.9 11V5Z"></path><path class="sign warning" d="M8 4.2v4.4M8 11.6h.01"></path></symbol>
+    <symbol id="symbol-chevron" viewBox="0 0 12 12"><path class="outline" d="M4.5 2.5 8 6l-3.5 3.5"></path></symbol>
+  </svg>
+
   <header class="bar">
     <h1 class="brand">Sensor Data Collector</h1>
     <nav class="tabs" role="tablist" aria-label="Sections" data-i18n-aria-label="nav.sections">
@@ -19,12 +28,11 @@
       <button role="tab" id="tab-data" aria-controls="view-data" data-view="data" data-i18n="tab.data">Data</button>
       <button role="tab" id="tab-settings" aria-controls="view-settings" data-view="settings" data-i18n="tab.settings">Settings</button>
     </nav>
-    <p class="status" id="status" aria-live="polite"></p>
-    <label class="language"><span data-i18n="lang.label">Language</span>
-      <select id="language">
-        <option value="en" lang="en">English</option>
-        <option value="fr" lang="fr">Français</option>
-      </select></label>
+    <p class="source" id="status"></p>
+    <select class="language" id="language" aria-label="Language" data-i18n-aria-label="lang.label">
+      <option value="en" lang="en">English</option>
+      <option value="fr" lang="fr">Français</option>
+    </select>
   </header>
 
   <div class="notice" id="notice" role="alert" hidden></div>
@@ -32,37 +40,31 @@
   <main>
     <!-- Monitors -->
     <section class="view" id="view-monitors" role="tabpanel" aria-labelledby="tab-monitors" hidden>
-      <div class="view-head">
-        <h2 data-i18n="tab.monitors">Monitors</h2>
-        <p class="lede" id="monitors-lede"></p>
-      </div>
-
       <div class="empty" id="monitors-empty" hidden>
-        <p data-i18n="monitors.empty">No data yet. Collect once to fetch the history of every configured monitor.</p>
-        <button class="primary" type="button" data-action="collect" data-i18n="action.collect">Collect now</button>
+        <h2 class="title" data-i18n="monitors.emptyTitle">No data yet</h2>
+        <p data-i18n="monitors.empty">Collect once to fetch the history of every configured monitor.</p>
+        <button class="btn primary" type="button" data-action="collect" data-i18n="action.collect">Collect now</button>
       </div>
 
-      <div class="legend" id="legend" hidden>
-        <span class="legend-label" data-i18n="legend.label">Velocity against the monitor's thresholds:</span>
-        <span class="swatch zone-normal" data-i18n="zone.normal">Normal</span>
-        <span class="swatch zone-elevated" data-i18n="zone.elevated">Elevated</span>
-        <span class="swatch zone-caution" data-i18n="zone.caution">Caution</span>
-        <span class="swatch zone-warning" data-i18n="zone.warning">Warning</span>
-      </div>
-
-      <div id="machines"></div>
-
-      <section class="detail" id="detail" hidden aria-labelledby="detail-title">
-        <div class="detail-head">
-          <h3 id="detail-title"></h3>
-          <div class="pickers">
-            <label><span data-i18n="detail.left">Left axis</span> <select id="feature-a"></select></label>
-            <label><span data-i18n="detail.right">Right axis</span> <select id="feature-b"></select></label>
+      <div id="monitors-content" hidden>
+        <div class="head">
+          <div>
+            <h2 class="title" id="monitors-title"></h2>
+            <p class="meta" id="monitors-meta"></p>
+          </div>
+          <div class="tools">
+            <select id="measurement" aria-label="Measurement" data-i18n-aria-label="monitors.measurement"></select>
+            <fieldset class="segments">
+              <legend class="visually-hidden" data-i18n="range.label">Time range</legend>
+              <label><input type="radio" name="monitors-range" value="30"><span data-i18n="range.30">30 days</span></label>
+              <label><input type="radio" name="monitors-range" value="90" checked><span data-i18n="range.90">90 days</span></label>
+              <label><input type="radio" name="monitors-range" value="0"><span data-i18n="range.all">All</span></label>
+            </fieldset>
+            <button class="btn" type="button" data-action="collect" data-i18n="action.collect">Collect now</button>
           </div>
         </div>
-        <div class="chart" id="chart"></div>
-        <p class="footnote" id="chart-note"></p>
-      </section>
+        <div class="sheet" id="monitors-sheet"></div>
+      </div>
     </section>
 
     <!-- Collect -->
@@ -279,6 +281,7 @@
 
       <div class="quit">
         <p data-i18n="quit.text">Collection stops when the app is closed. Data and settings stay in the folder above.</p>
+        <p id="version"></p>
         <button type="button" class="quiet" id="quit-button" data-i18n="quit.button">Quit app</button>
       </div>
     </section>

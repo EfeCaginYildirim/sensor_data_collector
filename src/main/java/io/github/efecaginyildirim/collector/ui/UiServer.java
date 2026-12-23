@@ -51,7 +51,8 @@ public final class UiServer implements AutoCloseable {
     static final String COOKIE = "sdc_session";
     private static final Map<String, String> CONTENT_TYPES = Map.of(
         "html", "text/html; charset=utf-8", "css", "text/css; charset=utf-8",
-        "js", "text/javascript; charset=utf-8", "svg", "image/svg+xml", "png", "image/png", "ico", "image/x-icon");
+        "js", "text/javascript; charset=utf-8", "woff2", "font/woff2", "svg", "image/svg+xml", "png", "image/png",
+        "ico", "image/x-icon");
     static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
         + "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 

@@ -72,7 +72,7 @@ final class SwtWindow implements AppWindow {
         shell = new Shell(display, SWT.SHELL_TRIM);
         shell.setText(NAME);
         shell.setLayout(new FillLayout());
-        shell.setBackground(new Color(0xee, 0xf1, 0xef)); // like the page, so that nothing flashes while it loads
+        shell.setBackground(new Color(0xfc, 0xfd, 0xfb)); // like the page, so that nothing flashes while it loads
         shell.setMinimumSize(640, 480);
         place = WindowPlace.load(host.placeFile())
             .map(saved -> saved.on(Arrays.stream(display.getMonitors()).map(Monitor::getClientArea).toList()))

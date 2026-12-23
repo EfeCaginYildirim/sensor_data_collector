@@ -14,7 +14,6 @@ const STRINGS = {
     "tab.data": "Data",
     "tab.settings": "Settings",
     "action.collect": "Collect now",
-    "time.never": "never",
     "time.utc": "{time} UTC",
     "notice.notRunning": "The app is not running. Start it again to continue.",
     "notice.signedOut": "This window is not signed in. Close it and start the app again; it opens a signed-in window.",
@@ -22,32 +21,43 @@ const STRINGS = {
 
     "status.demo": "Demo data",
     "status.api": "Vendor API",
-    "status.next": "next collection {time}",
-    "status.off": "daily schedule off",
-    "status.line": "{source}, {schedule}. Version {version}",
+    "next.today": "Next collection today at {time}.",
+    "next.tomorrow": "Next collection tomorrow at {time}.",
+    "next.later": "Next collection on {time}.",
+    "next.off": "Daily collection is off.",
     "status.dataDir": "Settings and data are kept in {dir}",
     "status.stopped": "Stopped",
+    "range.label": "Time range",
+    "range.30": "30 days",
+    "range.90": "90 days",
+    "range.all": "All",
+    "sheet.scale": "{low} to {high}",
+    "sheet.time": "Look back in time",
 
-    "monitors.empty": "No data yet. Collect once to fetch the history of every configured monitor.",
-    "monitors.lede": "{count} monitors, data collected until {time}. Select one to plot its trend.",
+    "monitors.empty": "Collect once to fetch the history of every configured monitor.",
+    "monitors.emptyTitle": "No data yet",
+    "monitors.attention": "{count} of {total} monitors need attention",
+    "monitors.attentionOne": "1 of {total} monitors needs attention",
+    "monitors.calm": "No monitor needs attention",
+    "monitors.until": "Data until {time}.",
+    "monitors.measurement": "Measurement",
+    "monitors.more": "Further measurement",
     "monitors.unassigned": "Unassigned",
     "monitor.name": "Monitor {id}",
-    "monitor.health": "health",
-    "monitor.until": "Until {time}",
+    "monitor.reading": "{name}: {value}",
+    "monitor.health": "Health {score} of 100",
+    "monitor.healthAlarm": "Health {score} of 100, 1\u00a0alarm",
+    "monitor.healthAlarms": "Health {score} of 100, {alarms}\u00a0alarms",
     "monitor.notYet": "Not collected yet",
     "monitor.samples": "{count} samples",
-    "legend.label": "Velocity against the monitor's thresholds:",
+    "monitor.averaged": "{count} samples, averaged here",
+    "change.by": "{change} in 30 days",
+    "change.none": "steady for 30 days",
     "zone.normal": "Normal",
     "zone.elevated": "Elevated",
     "zone.caution": "Caution",
     "zone.warning": "Warning",
-    "strip.none": "No velocity reading",
-    "strip.reading": ": {value} mm/s, warning at {warning}",
-    "detail.left": "Left axis",
-    "detail.right": "Right axis",
-    "picker.none": "None",
-    "chart.averaged": "{rows} samples, averaged into {points} points for display.",
-    "chart.samples": "{rows} samples.",
+    "zone.unknown": "No reading",
     "chart.time": "Time",
 
     "collect.lede": "Each run fetches everything since the last collected sample, plus a few days of overlap for late data.",
@@ -202,6 +212,7 @@ const STRINGS = {
     "settings.saved": "Settings saved.",
     "settings.notSaved": "Not saved.",
     "settings.testing": "Testing…",
+    "settings.version": "Version {version}",
     "quit.text": "Collection stops when the app is closed. Data and settings stay in the folder above.",
     "quit.button": "Quit app",
     "quit.done": "The app has stopped. You can close this tab.",
@@ -209,18 +220,22 @@ const STRINGS = {
     "feature.KURTACCL": "Kurtosis",
     "feature.PPACCL": "Peak-to-peak acceleration",
     "feature.CRESTACCL": "Crest factor",
-    "feature.GRMSACCL": "RMS acceleration (g)",
+    "feature.GRMSACCL": "RMS acceleration",
     "feature.PPSW": "Shock-wave peak-to-peak",
     "feature.SWRMS": "Shock-wave RMS",
-    "feature.VRMS": "RMS velocity (mm/s)",
+    "feature.VRMS": "RMS velocity",
     "feature.IDLE": "Idle fraction",
-    "feature.RPM": "Speed (rpm)",
-    "feature.BPFI": "BPFI amplitude (inner race)",
-    "feature.BPFO": "BPFO amplitude (outer race)",
-    "feature.BSF": "BSF amplitude (ball spin)",
-    "feature.FTF": "FTF amplitude (cage)",
-    "feature.LOAD": "Load (%)",
+    "feature.RPM": "Speed",
+    "feature.BPFI": "BPFI, inner race",
+    "feature.BPFO": "BPFO, outer race",
+    "feature.BSF": "BSF, ball spin",
+    "feature.FTF": "FTF, cage",
+    "feature.LOAD": "Load",
     "feature.TA": "Temperature",
+    "unit.VRMS": "mm/s",
+    "unit.GRMSACCL": "g",
+    "unit.RPM": "rpm",
+    "unit.LOAD": "%",
   },
 
   fr: {
@@ -232,7 +247,6 @@ const STRINGS = {
     "tab.data": "Données",
     "tab.settings": "Paramètres",
     "action.collect": "Collecter maintenant",
-    "time.never": "jamais",
     "time.utc": "{time} UTC",
     "notice.notRunning": "L'application ne fonctionne plus. Relancez-la pour continuer.",
     "notice.signedOut": "Cette fenêtre n'est pas connectée. Fermez-la et relancez l'application ; elle ouvrira une fenêtre connectée.",
@@ -240,32 +254,43 @@ const STRINGS = {
 
     "status.demo": "Données de démo",
     "status.api": "API fournisseur",
-    "status.next": "prochaine collecte {time}",
-    "status.off": "collecte quotidienne désactivée",
-    "status.line": "{source}, {schedule}. Version {version}",
+    "next.today": "Prochaine collecte aujourd'hui à {time}.",
+    "next.tomorrow": "Prochaine collecte demain à {time}.",
+    "next.later": "Prochaine collecte le {time}.",
+    "next.off": "La collecte quotidienne est désactivée.",
     "status.dataDir": "Les paramètres et les données sont conservés dans {dir}",
     "status.stopped": "Arrêtée",
+    "range.label": "Période",
+    "range.30": "30 jours",
+    "range.90": "90 jours",
+    "range.all": "Tout",
+    "sheet.scale": "{low} à {high}",
+    "sheet.time": "Remonter dans le temps",
 
-    "monitors.empty": "Aucune donnée pour l'instant. Lancez une collecte pour récupérer l'historique de chaque capteur configuré.",
-    "monitors.lede": "{count} capteurs, données collectées jusqu'au {time}. Sélectionnez-en un pour tracer son évolution.",
+    "monitors.empty": "Lancez une collecte pour récupérer l'historique de chaque capteur configuré.",
+    "monitors.emptyTitle": "Aucune donnée pour l'instant",
+    "monitors.attention": "{count} capteurs sur {total} à surveiller",
+    "monitors.attentionOne": "1 capteur sur {total} à surveiller",
+    "monitors.calm": "Aucun capteur à surveiller",
+    "monitors.until": "Données jusqu'au {time}.",
+    "monitors.measurement": "Mesure",
+    "monitors.more": "Autre mesure",
     "monitors.unassigned": "Non affecté",
     "monitor.name": "Capteur {id}",
-    "monitor.health": "santé",
-    "monitor.until": "Jusqu'au {time}",
+    "monitor.reading": "{name} : {value}",
+    "monitor.health": "Santé {score} sur 100",
+    "monitor.healthAlarm": "Santé {score} sur 100, 1\u00a0alarme",
+    "monitor.healthAlarms": "Santé {score} sur 100, {alarms}\u00a0alarmes",
     "monitor.notYet": "Pas encore collecté",
     "monitor.samples": "{count} échantillons",
-    "legend.label": "Vitesse par rapport aux seuils du capteur :",
+    "monitor.averaged": "{count} échantillons, moyennés ici",
+    "change.by": "{change} en 30 jours",
+    "change.none": "stable depuis 30 jours",
     "zone.normal": "Normal",
     "zone.elevated": "Élevé",
     "zone.caution": "Vigilance",
     "zone.warning": "Alerte",
-    "strip.none": "Aucune mesure de vitesse",
-    "strip.reading": " : {value} mm/s, alerte à {warning}",
-    "detail.left": "Axe gauche",
-    "detail.right": "Axe droit",
-    "picker.none": "Aucune",
-    "chart.averaged": "{rows} échantillons, moyennés en {points} points pour l'affichage.",
-    "chart.samples": "{rows} échantillons.",
+    "zone.unknown": "Aucune mesure",
     "chart.time": "Date",
 
     "collect.lede": "Chaque collecte récupère tout depuis le dernier échantillon collecté, plus quelques jours de chevauchement pour les données arrivées en retard.",
@@ -420,6 +445,7 @@ const STRINGS = {
     "settings.saved": "Paramètres enregistrés.",
     "settings.notSaved": "Non enregistré.",
     "settings.testing": "Test en cours…",
+    "settings.version": "Version {version}",
     "quit.text": "La collecte s'arrête quand l'application est fermée. Les données et les paramètres restent dans le dossier ci-dessus.",
     "quit.button": "Quitter l'application",
     "quit.done": "L'application est arrêtée. Vous pouvez fermer cet onglet.",
@@ -427,18 +453,22 @@ const STRINGS = {
     "feature.KURTACCL": "Kurtosis",
     "feature.PPACCL": "Accélération crête à crête",
     "feature.CRESTACCL": "Facteur de crête",
-    "feature.GRMSACCL": "Accélération efficace (g)",
+    "feature.GRMSACCL": "Accélération efficace",
     "feature.PPSW": "Onde de choc crête à crête",
     "feature.SWRMS": "Onde de choc efficace",
-    "feature.VRMS": "Vitesse efficace (mm/s)",
+    "feature.VRMS": "Vitesse efficace",
     "feature.IDLE": "Part du temps à l'arrêt",
-    "feature.RPM": "Vitesse de rotation (tr/min)",
-    "feature.BPFI": "Amplitude BPFI (bague intérieure)",
-    "feature.BPFO": "Amplitude BPFO (bague extérieure)",
-    "feature.BSF": "Amplitude BSF (rotation des billes)",
-    "feature.FTF": "Amplitude FTF (cage)",
-    "feature.LOAD": "Charge (%)",
+    "feature.RPM": "Vitesse de rotation",
+    "feature.BPFI": "BPFI, bague intérieure",
+    "feature.BPFO": "BPFO, bague extérieure",
+    "feature.BSF": "BSF, billes",
+    "feature.FTF": "FTF, cage",
+    "feature.LOAD": "Charge",
     "feature.TA": "Température",
+    "unit.VRMS": "mm/s",
+    "unit.GRMSACCL": "g",
+    "unit.RPM": "tr/min",
+    "unit.LOAD": "%",
   },
 };
 
@@ -484,9 +514,14 @@ const SERVER_FR = [
 ];
 
 export let language = "en";
-const numberFormats = new Map();
+const formats = new Map();
 
-const locale = () => LOCALES[language];
+/** One of the browser's formats for the chosen language. They are kept, because creating them is slow. */
+function format(Type, options) {
+  const key = Type.name + JSON.stringify(options);
+  if (!formats.has(key)) formats.set(key, new Type(LOCALES[language], options));
+  return formats.get(key);
+}
 
 /** Translates a key, filling {placeholders} from params. */
 export function t(key, params = {}) {
@@ -509,34 +544,44 @@ function translatePage(root = document) {
 
 export function setLanguage(code) {
   language = STRINGS[code] ? code : "en";
-  numberFormats.clear();
+  formats.clear();
   document.documentElement.lang = language;
   translatePage();
 }
 
-function numberFormat(digits) {
-  const key = digits === undefined ? "int" : digits;
-  if (!numberFormats.has(key)) {
-    numberFormats.set(key, new Intl.NumberFormat(locale(), digits === undefined
-      ? { maximumFractionDigits: 0 }
-      : { minimumFractionDigits: digits, maximumFractionDigits: digits }));
-  }
-  return numberFormats.get(key);
+/** A number with a fixed number of decimals, e.g. 2.80 or 2,80; "–" when missing. */
+export const formatNumber = (v, digits = 2) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "–"
+  : format(Intl.NumberFormat, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(v)));
+/** A whole number with grouping, e.g. 12,345 or 12 345. */
+export const formatCount = (v) => formatNumber(Math.round(Number(v)), 0);
+/** A number with only the decimals it has, e.g. 7.1 or 60. */
+export const formatShort = (v) => format(Intl.NumberFormat, { maximumFractionDigits: 3 }).format(v);
+
+/** A date with these parts, named like in Intl.DateTimeFormat; in local time unless utc is set. It stays on one line. */
+export const formatDate = (date, parts, utc = false) => format(Intl.DateTimeFormat, utc ? { ...parts, timeZone: "UTC" } : parts)
+  .format(date).replace(/ /g, "\u00a0");
+
+const TIME = { hour: "numeric", minute: "2-digit" };
+
+function dayParts(date, utc) {
+  const year = (d) => (utc ? d.getUTCFullYear() : d.getFullYear());
+  return { month: "short", day: "numeric", ...(year(date) === year(new Date()) ? {} : { year: "numeric" }) };
 }
 
-/** A number with a fixed number of decimals, e.g. 2.80 or 2,80; "–" when missing. */
-export const formatNumber = (v, digits = 2) => (v === null || v === undefined || Number.isNaN(Number(v)) ? "–" : numberFormat(digits).format(Number(v)));
-/** A whole number with grouping, e.g. 12,345 or 12 345. */
-export const formatCount = (v) => numberFormat().format(Math.round(Number(v)));
+/** "Dec 23", or "Dec 23, 2025" in another year. */
+export const formatDay = (date, utc = false) => formatDate(date, dayParts(date, utc), utc);
+/** The same with the time: "Dec 23, 3:31 PM". */
+export const formatMoment = (date, utc = false) => formatDate(date, { ...dayParts(date, utc), ...TIME }, utc);
+/** "3:31 PM" */
+export const formatClock = (date, utc = false) => formatDate(date, TIME, utc);
 
 /** Date and time in the chosen language, local time unless utc is set. */
-export const formatDateTime = (date, utc = false) => new Intl.DateTimeFormat(locale(),
-  { dateStyle: "medium", timeStyle: "short", ...(utc ? { timeZone: "UTC" } : {}) }).format(date);
+export const formatDateTime = (date, utc = false) => formatDate(date, { dateStyle: "medium", timeStyle: "short" }, utc);
 
 // ── uPlot axis and legend formatters ────────────────────────────────
 
 const DAY = 86400;
-const fmt = (options) => new Intl.DateTimeFormat(locale(), options);
+const fmt = (options) => format(Intl.DateTimeFormat, options);
 
 /** Tick labels for a uPlot time axis (values in seconds, local time). */
 export function timeTicks(u, splits, axisIdx, space, incr) {

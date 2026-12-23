@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ErrorUiTest extends AbstractUiTest {
 
     @ParameterizedTest
-    @CsvSource({"Monitors, monitors", "Monitors, monitors/1001/series?*", "Collect, runs?*", "Data, monitors", "Data, presets",
+    @CsvSource({"Monitors, monitors", "Monitors, strips?*", "Collect, runs?*", "Data, monitors", "Data, presets",
         "Data, dataset/preview", "Data, dataset/series", "Settings, settings"})
     void aTabThatCannotBeLoadedSaysSoUntilItIsOpenedAgain(String tab, String request) throws Exception {
         collect();
@@ -119,16 +119,16 @@ class ErrorUiTest extends AbstractUiTest {
     }
 
     @Test
-    void theMessageStaysInSightAboveTheChart() throws Exception {
+    void theMessageStaysInSightAboveTheStrips() throws Exception {
         collect();
-        page.setViewportSize(1000, 350); // the chart is about as high
+        page.setViewportSize(1000, 350); // the strips are higher
         open("Monitors");
-        assertThat(page.locator("#chart canvas")).isVisible();
-        breakRequests("monitors/1001/series?*");
+        assertThat(page.locator(".more .pen").first()).isVisible();
+        breakRequests("strips?*");
 
-        choose("Left axis", "Speed (rpm)");
+        choose("Measurement", "Speed, rpm");
         assertThat(message()).hasText(DISK_FULL);
-        page.locator("#chart").evaluate("chart => chart.scrollIntoView()");
+        page.locator(".more").first().evaluate("strip => strip.scrollIntoView()");
 
         assertEquals("notice", page.evaluate("() => document.elementFromPoint(500, 10).id"));
         expectFailedRequests();

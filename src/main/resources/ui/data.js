@@ -1,7 +1,7 @@
 // The Data tab: choosing what to export, checking the result, and exporting it.
 
 import { formatCount, formatDateTime, formatNumber, numberTicks, serverText, t, timeTicks, timeValue } from "./i18n.js";
-import { $, $$, api, ApiError, featureName, sentence, state } from "./page.js";
+import { $, $$, api, ApiError, featureName, monitorLabel, sentence, state } from "./page.js";
 
 const AXIS_FAMILIES = ["VRMS", "GRMSACCL", "PPACCL", "CRESTACCL", "KURTACCL", "PPSW", "SWRMS"];
 const DEFAULT_COLUMNS = ["VRMSX", "VRMSY", "VRMSZ", "KURTACCLX", "BPFO", "RPM", "LOAD"];
@@ -15,7 +15,7 @@ const formatUtc = (date) => t("time.utc", { time: formatDateTime(date, true) });
 const own = { built: false, runId: null, token: 0, exclusions: [], chart: null, chartToken: 0, pending: null, refreshTimer: null };
 
 function familyName(family) {
-  return t(`feature.${family}`);
+  return featureName(family, true);
 }
 
 function checkbox(name, value, label, checked = false) {
@@ -51,8 +51,8 @@ function buildFilters() {
       input.type = "checkbox";
       input.name = "column";
       input.value = family + axis;
-      input.title = featureName(family + axis);
-      input.setAttribute("aria-label", featureName(family + axis));
+      input.title = featureName(family + axis, true);
+      input.setAttribute("aria-label", featureName(family + axis, true));
       td.appendChild(input);
       tr.appendChild(td);
     });
@@ -60,7 +60,7 @@ function buildFilters() {
   });
   state.features
     .filter((f) => !AXIS_FAMILIES.includes(f.slice(0, -1)))
-    .forEach((f) => $("#single-columns").appendChild(checkbox("column", f, featureName(f))));
+    .forEach((f) => $("#single-columns").appendChild(checkbox("column", f, featureName(f, true))));
   $$('#filters [name="column"]').forEach((c) => { c.checked = DEFAULT_COLUMNS.includes(c.value); });
 
   const columns = () => $$('#filters [name="column"]');
@@ -97,7 +97,7 @@ function addRule(rule = { feature: "IDLE", op: ">", value: "" }) {
   const feature = document.createElement("select");
   feature.name = "rule-feature";
   feature.setAttribute("aria-label", t("rule.column"));
-  state.features.forEach((f) => feature.add(new Option(featureName(f), f)));
+  state.features.forEach((f) => feature.add(new Option(featureName(f, true), f)));
   feature.value = rule.feature;
   const op = document.createElement("select");
   op.name = "rule-op";
@@ -278,7 +278,7 @@ function renderPreview(preview) {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = i === 0 ? t("preview.time") : i === 1 ? t("preview.monitor") : c;
-    if (i > 1) { th.title = featureName(c); th.className = "num"; }
+    if (i > 1) { th.title = featureName(c, true); th.className = "num"; }
     head.appendChild(th);
   });
   $("#preview thead").replaceChildren(head);
@@ -300,11 +300,6 @@ function renderPreview(preview) {
 
 // ── Data chart and manual exclusions ──────────────────────────────────────
 
-function monitorLabel(id) {
-  const m = state.monitors.find((x) => x.monitorId === id);
-  return m ? `${m.machineName || ""} ${m.monitorName || ""}`.trim() || String(id) : String(id);
-}
-
 function syncChartPickers(spec) {
   const fill = (select, values, label) => {
     const previous = select.value;
@@ -312,7 +307,7 @@ function syncChartPickers(spec) {
     if (values.map(String).includes(previous)) select.value = previous;
   };
   fill($("#chart-monitor"), spec.monitorIds, (id) => `${monitorLabel(id)} (${id})`);
-  fill($("#chart-feature"), spec.features, featureName);
+  fill($("#chart-feature"), spec.features, (f) => featureName(f, true));
 }
 
 function hatchPattern(ctx) {
@@ -367,7 +362,7 @@ async function loadDataChart(spec = currentSpec(), background = false) {
     select: { show: true },
     scales: { x: { time: true } },
     legend: { show: true },
-    series: [{ label: t("chart.time"), value: timeValue }, { label: featureName(feature), stroke: "#0e6a86", width: 1.5, value: (u, v) => formatNumber(v, 3) }],
+    series: [{ label: t("chart.time"), value: timeValue }, { label: featureName(feature, true), stroke: "#0e6a86", width: 1.5, value: (u, v) => formatNumber(v, 3) }],
     axes: [
       { stroke: "#56656c", grid: { stroke: "#dde3e2" }, values: timeTicks },
       { stroke: "#56656c", grid: { stroke: "#dde3e2" }, values: numberTicks },

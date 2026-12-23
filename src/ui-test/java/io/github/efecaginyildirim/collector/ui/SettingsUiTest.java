@@ -73,7 +73,7 @@ class SettingsUiTest extends AbstractUiTest {
     void nothingOfTheDemoIsLeftAfterSwitchingToTheVendor() throws Exception {
         collect();
         open("Monitors");
-        assertThat(page.locator("#detail")).isVisible();
+        assertThat(page.locator(".strip")).hasCount(6 + 2);
         tab("Data").click();
         assertThat(page.locator("#filter-monitors label")).hasCount(6);
         try (FakeMonitoringServer vendor = vendor(11, 12)) {
@@ -83,8 +83,8 @@ class SettingsUiTest extends AbstractUiTest {
             assertThat(page.locator("#settings-result")).hasText("Settings saved.");
 
             tab("Monitors").click();
-            assertThat(page.getByText("No data yet. Collect once to fetch the history")).isVisible();
-            assertThat(page.locator("#detail")).isHidden();
+            assertThat(page.getByText("Collect once to fetch the history")).isVisible();
+            assertThat(page.locator("#monitors-sheet")).isHidden();
 
             button("Collect now").click();
             assertThat(page.locator("#run-headline")).hasText("Last run: Success");

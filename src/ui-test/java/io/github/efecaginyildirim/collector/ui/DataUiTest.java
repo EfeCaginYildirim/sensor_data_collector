@@ -94,11 +94,11 @@ class DataUiTest extends AbstractUiTest {
         page.waitForCondition(() -> !held.isEmpty());
         column.selectOption("LOAD");
         Locator legend = page.locator("#data-chart .u-label").last();
-        assertThat(legend).hasText("Load (%)");
+        assertThat(legend).hasText("Load, %");
 
         answerLate(held.get(0));
 
-        assertThat(legend).hasText("Load (%)");
+        assertThat(legend).hasText("Load, %");
     }
 
     @Test
@@ -107,7 +107,7 @@ class DataUiTest extends AbstractUiTest {
         field("From").fill("2025-04-01");
         field("To").fill("2025-04-30");
         button("Clear").click();
-        field("Speed (rpm)").check();
+        field("Speed, rpm").check();
         button("Add an exclusion rule").click();
         page.locator(".rule").getByLabel("Comparison").selectOption(new SelectOption().setLabel("is at least"));
         page.locator(".rule").getByLabel("Value").fill("0.5");

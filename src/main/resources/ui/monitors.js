@@ -1,193 +1,248 @@
-// The Monitors tab: every monitor with its state, and the trend of one of them.
+// The Monitors tab: how every monitor is doing, as a strip of one measurement, with two more below the open one.
 
-import { formatCount, formatNumber, numberTicks, t, timeTicks, timeValue } from "./i18n.js";
-import { $, $$, api, featureName, formatTime, state } from "./page.js";
+import { formatCount, formatMoment, formatNumber, formatShort, t } from "./i18n.js";
+import { $, $$, api, el, featureName, monitorLabel, nextCollection, setContent, setText, state, symbol } from "./page.js";
+import { Sheet, Strip, valueScale } from "./strips.js";
 
-let selected = null;
-let chart = null;
-let chartToken = 0;
+const DAY = 86400;
+/** The measurements that have limits, and what they are called in a monitor's status. */
+const READINGS = { VRMSX: "velocityX", VRMSY: "velocityY", VRMSZ: "velocityZ", TA: "temperature" };
+const ZONES = ["normal", "elevated", "caution", "warning"];
+const NO_LINE = { times: [], values: [], sourceRows: 0 };
+
+const rows = new Map(); // the strip of each monitor with its name and reading, by the monitor's id
+let more = []; // the strips below the open one
+let sheet;
+let monitors = []; // from top to bottom
+let loaded = { feature: "VRMSX", from: 0, to: 1, lines: new Map() };
+let openId; // undefined until something has been opened, null once the user has closed it
+let token = 0;
 let shownRun = null;
 
-const ZONES = ["normal", "elevated", "caution", "warning"];
+// ── Readings and limits ──────────────────────────────────────────────────
 
-function zoneOf(reading) {
-  const v = reading.value;
-  if (v < reading.operational) return 0;
-  if (v < reading.caution) return 1;
-  if (v < reading.warning) return 2;
-  return 3;
+const readingOf = (monitor, feature) => (monitor.status && monitor.status[READINGS[feature]]) || {};
+const isNumber = (v) => typeof v === "number";
+
+/** Where the zones of a measurement start, in ascending order, or nothing if it has no limits. */
+function limitsOf(monitor, feature) {
+  const { operational, caution, warning } = readingOf(monitor, feature);
+  return [operational, caution, warning].every(isNumber)
+    ? [operational, caution, warning].map((value, i) => ({ zone: ZONES[i + 1], value })) : [];
 }
 
-function severityStrip(reading) {
-  const cell = document.createElement("div");
-  cell.className = "strip-cell";
-  const usable = reading && [reading.value, reading.operational, reading.caution, reading.warning].every((x) => typeof x === "number");
-  if (!usable) {
-    const none = document.createElement("p");
-    none.className = "strip-reading";
-    none.textContent = t("strip.none");
-    cell.appendChild(none);
-    return cell;
-  }
-  const max = Math.max(reading.warning * 1.35, reading.value * 1.1);
-  const bounds = [0, reading.operational, reading.caution, reading.warning, max];
-  const strip = document.createElement("div");
-  strip.className = "strip";
-  strip.setAttribute("aria-hidden", "true");
-  ZONES.forEach((zone, i) => {
-    const seg = document.createElement("span");
-    seg.className = `seg zone-${zone}`;
-    seg.style.width = `${((bounds[i + 1] - bounds[i]) / max) * 100}%`;
-    strip.appendChild(seg);
-  });
-  const marker = document.createElement("span");
-  marker.className = "marker";
-  marker.style.left = `${(reading.value / max) * 100}%`;
-  strip.appendChild(marker);
-  const label = document.createElement("p");
-  label.className = "strip-reading";
-  const zone = document.createElement("strong");
-  zone.textContent = t(`zone.${ZONES[zoneOf(reading)]}`);
-  label.append(zone, t("strip.reading", { value: formatNumber(reading.value), warning: formatNumber(reading.warning, 1) }));
-  cell.append(strip, label);
-  return cell;
+/** How many limits a reading has reached, or null if that cannot be said. */
+function levelOf(monitor, feature) {
+  const { value } = readingOf(monitor, feature);
+  const limits = limitsOf(monitor, feature);
+  return isNumber(value) && limits.length ? limits.filter((limit) => value >= limit.value).length : null;
 }
 
-function monitorRow(m) {
-  const row = document.createElement("button");
-  row.type = "button";
-  row.className = "monitor";
-  row.setAttribute("aria-pressed", String(selected === m.monitorId));
-  row.dataset.monitorId = m.monitorId;
-
-  const name = document.createElement("span");
-  name.className = "monitor-name";
-  name.textContent = m.monitorName || t("monitor.name", { id: m.monitorId });
-  const id = document.createElement("span");
-  id.className = "monitor-id";
-  id.textContent = t("monitor.name", { id: m.monitorId });
-  name.appendChild(id);
-
-  const health = document.createElement("span");
-  health.className = "health";
-  const score = m.status ? m.status.healthScore : null;
-  health.textContent = score === null || score === undefined ? "–" : score;
-  const caption = document.createElement("small");
-  caption.textContent = t("monitor.health");
-  health.appendChild(caption);
-
-  const collected = document.createElement("span");
-  collected.className = "collected";
-  const until = document.createElement("strong");
-  until.textContent = m.collectedUntil ? t("monitor.until", { time: formatTime(m.collectedUntil) }) : t("monitor.notYet");
-  collected.append(until, t("monitor.samples", { count: formatCount(m.computedSamples) }));
-
-  row.append(name, health, severityStrip(m.status && m.status.velocityX), collected);
-  row.addEventListener("click", () => selectMonitor(m.monitorId));
-  return row;
+/** The measurement that is closest to trouble: { feature, level }, or null without any reading. */
+function worstOf(monitor) {
+  return Object.keys(READINGS).map((feature) => ({ feature, level: levelOf(monitor, feature) }))
+    .filter(({ level }) => level !== null).sort((a, b) => b.level - a.level)[0] || null;
 }
+
+const level = (monitor) => (monitor.worst ? monitor.worst.level : 0);
+const health = (monitor) => (monitor.status && monitor.status.healthScore) ?? 101;
+
+/** Those that need attention come first, the worst at the top. The others stay in the order of the machines. */
+const inOrder = (all) => all.map((m) => ({ ...m, worst: worstOf(m) }))
+  .sort((a, b) => level(b) - level(a) || (level(a) ? health(a) - health(b) : 0));
+
+// ── Loading ──────────────────────────────────────────────────────────────
 
 /** Shows what has been collected by now. */
 export async function open() {
   shownRun = state.runId;
   state.monitors = await api("/api/monitors");
-  const machines = $("#machines");
-  machines.replaceChildren();
-  $("#monitors-empty").hidden = state.monitors.length > 0;
-  $("#legend").hidden = state.monitors.length === 0;
-  const latest = state.monitors.map((m) => m.collectedUntil).filter(Boolean).sort().pop();
-  $("#monitors-lede").textContent = state.monitors.length
-    ? t("monitors.lede", { count: state.monitors.length, time: formatTime(latest) })
-    : "";
-
-  const groups = new Map();
-  state.monitors.forEach((m) => {
-    const key = m.machineName || t("monitors.unassigned");
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(m);
-  });
-  groups.forEach((list, machine) => {
-    const section = document.createElement("section");
-    section.className = "machine";
-    const heading = document.createElement("h3");
-    heading.textContent = machine;
-    const meta = document.createElement("span");
-    meta.className = "machine-meta";
-    meta.textContent = [list[0].areaName, list[0].machineGroupName].filter(Boolean).join(", ");
-    heading.appendChild(meta);
-    section.appendChild(heading);
-    list.forEach((m) => section.appendChild(monitorRow(m)));
-    machines.appendChild(section);
-  });
-
-  if (state.monitors.length && !state.monitors.some((m) => m.monitorId === selected)) {
-    const worst = [...state.monitors].sort((a, b) => ((a.status || {}).healthScore ?? 101) - ((b.status || {}).healthScore ?? 101))[0];
-    selectMonitor(worst.monitorId);
-  } else if (selected) {
-    loadChart();
-  }
-}
-
-async function selectMonitor(id) {
-  selected = id;
-  $$(".monitor").forEach((r) => r.setAttribute("aria-pressed", String(Number(r.dataset.monitorId) === id)));
-  await loadChart();
-}
-
-function fillFeaturePickers() {
-  if ($("#feature-a").options.length) return;
-  const add = (select, value, label) => select.add(new Option(label, value));
-  state.features.forEach((f) => add($("#feature-a"), f, featureName(f)));
-  add($("#feature-b"), "", t("picker.none"));
-  state.features.forEach((f) => add($("#feature-b"), f, featureName(f)));
-  $("#feature-a").value = "KURTACCLX";
-  $("#feature-b").value = "BPFO";
-  $("#feature-a").addEventListener("change", loadChart);
-  $("#feature-b").addEventListener("change", loadChart);
-}
-
-async function loadChart() {
-  const token = ++chartToken;
-  const m = state.monitors.find((x) => x.monitorId === selected);
-  $("#detail").hidden = !m;
-  if (!m) return;
-  fillFeaturePickers();
-  const a = $("#feature-a").value;
-  const b = $("#feature-b").value;
-  const features = [a, b].filter((f, i, all) => f && all.indexOf(f) === i);
-  const width = Math.max(300, $("#chart").getBoundingClientRect().width || 800);
-  const series = await api(`/api/monitors/${m.monitorId}/series?features=${features.join(",")}&points=${Math.min(1500, Math.round(width))}`);
-  if (token !== chartToken) return; // something else was chosen in the meantime
-
-  $("#detail-title").textContent = `${m.machineName || ""} ${m.monitorName || ""}`.trim();
-  $("#chart-note").textContent = series.sourceRows > series.times.length
-    ? t("chart.averaged", { rows: formatCount(series.sourceRows), points: formatCount(series.times.length) })
-    : t("chart.samples", { rows: formatCount(series.sourceRows) });
-
-  const colors = ["#0e6a86", "#c2402c"];
-  const opts = {
-    width,
-    height: 320,
-    cursor: { drag: { x: true, y: false } },
-    scales: { x: { time: true }, a: {}, b: {} },
-    series: [{ label: t("chart.time"), value: timeValue }].concat(series.features.map((f, i) => ({
-      label: featureName(f), scale: i === 0 ? "a" : "b", stroke: colors[i], width: 1.5, spanGaps: false,
-      value: (u, v) => formatNumber(v, 3),
-    }))),
-    axes: [
-      { stroke: "#56656c", grid: { stroke: "#dde3e2" }, values: timeTicks },
-      { scale: "a", stroke: colors[0], grid: { stroke: "#dde3e2" }, values: numberTicks },
-    ].concat(series.features.length > 1 ? [{ scale: "b", side: 1, stroke: colors[1], grid: { show: false }, values: numberTicks }] : []),
-  };
-  const data = [series.times].concat(series.values);
-  if (chart) chart.destroy();
-  chart = new uPlot(opts, data, $("#chart"));
+  monitors = inOrder(state.monitors);
+  $("#monitors-empty").hidden = monitors.length > 0;
+  $("#monitors-content").hidden = monitors.length === 0;
+  if (!monitors.length) return;
+  if (openId !== null && !monitors.some((m) => m.monitorId === openId)) openId = monitors[0].monitorId;
+  showHead();
+  await loadStrips();
 }
 
 export async function look() {
-  if (shownRun !== state.runId) await open();
+  if (shownRun !== state.runId) await open(); else if (monitors.length) showHead();
 }
 
-export function resized() {
-  loadChart();
+function showHead() {
+  const count = monitors.filter(level).length;
+  const title = count === 0 ? "monitors.calm" : count === 1 ? "monitors.attentionOne" : "monitors.attention";
+  setText($("#monitors-title"), t(title, { count, total: monitors.length }));
+  const until = latest() ? t("monitors.until", { time: formatMoment(new Date(1000 * latest())) }) : `${t("monitor.notYet")}.`;
+  setText($("#monitors-meta"), `${until} ${nextCollection()}`);
+}
+
+/** The time of the newest sample, or 0. */
+const latest = () => Math.max(...monitors.map((m) => Date.parse(m.collectedUntil) / 1000 || 0));
+
+function strips(feature, id) {
+  const days = Number($("[name='monitors-range']:checked").value);
+  const points = Math.min(1500, Math.max(300, Math.round(sheet.axis.clientWidth)));
+  return api(`/api/strips?feature=${feature}&points=${points}`
+    + (days ? `&from=${new Date(1000 * (latest() - days * DAY)).toISOString()}` : "") + (id ? `&monitors=${id}` : ""));
+}
+
+async function loadStrips() {
+  const mine = ++token;
+  const feature = $("#measurement").value;
+  let answer = [];
+  try {
+    answer = await strips(feature);
+  } finally { // without an answer, the old lines must not pass for those of another measurement
+    if (mine === token) {
+      const first = Math.min(...answer.map((line) => line.times[0] ?? Infinity));
+      const to = latest() || Date.now() / 1000;
+      loaded = { feature, from: first < to ? first : to - DAY, to, lines: new Map(answer.map((line) => [line.monitorId, line])) };
+      draw();
+    }
+  }
+  if (mine === token) await loadMore();
+}
+
+/** Loads one of the further measurements of the open monitor. */
+async function loadRow(row) {
+  const mine = {};
+  const id = openId;
+  row.token = mine;
+  let line = null;
+  try {
+    [line] = await strips(row.select.value, id);
+  } finally {
+    if (mine === row.token && id === openId) { // nothing else was chosen in the meantime
+      row.line = line;
+      sheet.redraw(prepareRow(row, monitors.find((m) => m.monitorId === id)));
+    }
+  }
+}
+
+async function loadMore() {
+  if (openId) await Promise.all(more.map(loadRow));
+}
+
+function toggle(id) {
+  openId = openId === id ? null : id;
+  more.forEach((row) => { row.line = null; });
+  draw();
+  loadMore();
+}
+
+// ── Drawing ──────────────────────────────────────────────────────────────
+
+function rowOf(id) {
+  if (!rows.has(id)) {
+    const name = el("button", { type: "button", className: "name", onclick: () => toggle(id) });
+    const reading = el("div", { className: "reading" });
+    rows.set(id, { name, reading, strip: new Strip(name, reading) });
+  }
+  return rows.get(id);
+}
+
+function draw() {
+  const { feature, from, to, lines } = loaded;
+  const lineOf = (m) => lines.get(m.monitorId) || NO_LINE;
+  const now = (m) => readingOf(m, feature).value ?? lineOf(m).latest ?? null;
+  const scale = valueScale(monitors.flatMap((m) =>
+    [now(m), ...limitsOf(m, feature).map((limit) => limit.value), ...lineOf(m).values]));
+  const shown = monitors.flatMap((m) => {
+    const isOpen = m.monitorId === openId;
+    const line = lineOf(m);
+    const { strip } = rowOf(m.monitorId);
+    strip.set({ ...line, scale, now: now(m), limits: linesOf(m, feature, isOpen), text: `${monitorLabel(m.monitorId)}, ${featureName(feature)}` });
+    describe(m, feature, line, scale, isOpen);
+    return isOpen ? [strip, ...more.map((row) => prepareRow(row, m))] : [strip];
+  });
+  const lead = openId ? rowOf(openId).strip : shown[0];
+  sheet.show(from, to, shown, lead);
+  sheet.scale.textContent = t("sheet.scale", { low: scale.ends[0], high: scale.ends[1] });
+}
+
+/** The limits of the open strip have names; the others only show the lines that matter from a distance. */
+const linesOf = (monitor, feature, named) => limitsOf(monitor, feature).map((limit) => ({
+  ...limit, line: named || limit.zone !== "elevated", text: named ? `${t(`zone.${limit.zone}`)} ${formatShort(limit.value)}` : "",
+}));
+
+function prepareRow(row, monitor) {
+  const feature = row.select.value;
+  const line = row.line || NO_LINE;
+  const now = row.line ? readingOf(monitor, feature).value ?? line.latest : null;
+  const limits = limitsOf(monitor, feature).map((limit) => ({ ...limit, line: true }));
+  const scale = valueScale([now, ...limits.map((limit) => limit.value), ...line.values]);
+  row.strip.set({ ...line, scale, now, limits, text: featureName(feature) });
+  row.name.textContent = featureName(feature, true);
+  row.scale.textContent = row.line ? t("sheet.scale", { low: scale.ends[0], high: scale.ends[1] }) : "";
+  return row.strip;
+}
+
+/** Writes the name and the reading next to a monitor's strip. */
+function describe(monitor, feature, line, scale, isOpen) {
+  const { name, reading, strip } = rowOf(monitor.monitorId);
+  const { status, worst } = monitor;
+  const text = (className, content) => el("span", { className, textContent: content });
+  strip.element.className = `strip${isOpen ? " open" : ""}${level(monitor) ? " alert" : ""}`;
+
+  name.setAttribute("aria-expanded", isOpen);
+  const place = [monitor.areaName, monitor.machineGroupName].filter(Boolean).join(", ");
+  setContent(name, el("span", {},
+    text("machine", monitor.machineName || t("monitors.unassigned")),
+    text("monitor", monitor.monitorName || t("monitor.name", { id: monitor.monitorId })),
+    ...(isOpen ? [text("detail", place), text("detail", t("monitor.name", { id: monitor.monitorId }))] : [])), symbol("chevron"));
+
+  const about = [text("state", worst ? t(`zone.${ZONES[worst.level]}`) : t("zone.unknown"))];
+  const elsewhere = level(monitor) > 0 && levelOf(monitor, feature) !== worst.level; // another measurement is the reason
+  if (elsewhere) {
+    about.push(text("detail", t("monitor.reading", { name: featureName(worst.feature), value: formatNumber(readingOf(monitor, worst.feature).value) })));
+  }
+  if (line.change) {
+    const change = t("change.by", { change: (line.change > 0 ? "+" : "−") + formatNumber(Math.abs(line.change), scale.digits) });
+    about.push(text("detail", elsewhere ? t("monitor.reading", { name: featureName(feature), value: change }) : change));
+  } else if (level(monitor) && !elsewhere && line.change === 0) {
+    about.push(text("detail", t("change.none")));
+  }
+  const facts = [];
+  if (isOpen && status && isNumber(status.healthScore)) {
+    const alarms = status.alarms === 1 ? "monitor.healthAlarm" : status.alarms ? "monitor.healthAlarms" : "monitor.health";
+    facts.push(text("detail", t(alarms, { score: status.healthScore, alarms: status.alarms })));
+  }
+  if (isOpen && feature !== "TA" && isNumber(readingOf(monitor, "TA").value)) {
+    facts.push(text("detail", t("monitor.reading", { name: featureName("TA"), value: formatNumber(readingOf(monitor, "TA").value, 1) })));
+  }
+  if (isOpen && monitor.collectedUntil) {
+    const averaged = line.sourceRows > line.times.length;
+    facts.push(text("detail", t(averaged ? "monitor.averaged" : "monitor.samples", { count: formatCount(monitor.computedSamples) })),
+      text("detail", t("monitors.until", { time: formatMoment(new Date(monitor.collectedUntil)) })));
+  } else if (isOpen) {
+    facts.push(text("detail", t("monitor.notYet")));
+  }
+  setContent(reading, strip.value, el("span", { className: "about" }, ...(worst ? [symbol(ZONES[worst.level])] : []), el("span", {}, ...about)),
+    ...(facts.length ? [el("span", { className: "facts" }, ...facts)] : []));
+}
+
+/** Fills the lists of measurements and creates the paper. */
+export function start() {
+  const options = () => state.features.map((f) => new Option(featureName(f, true), f));
+  $("#measurement").replaceChildren(...options());
+  $("#measurement").value = loaded.feature;
+  $("#measurement").addEventListener("change", loadStrips);
+  $$("[name='monitors-range']").forEach((r) => r.addEventListener("change", loadStrips));
+  sheet = new Sheet($("#monitors-sheet"), { timeLabel: t("sheet.time") });
+  more = ["KURTACCLX", "BPFO"].map((feature) => {
+    const select = el("select", { ariaLabel: t("monitors.more"), onchange: () => loadRow(row) });
+    select.append(...options());
+    select.value = feature;
+    const name = el("span", {});
+    const scale = el("span", { className: "scale" });
+    const reading = el("div", { className: "reading" });
+    // the list lies invisibly over its value, which can wrap this way instead of being cut off
+    const strip = new Strip(el("div", { className: "name picker" }, el("span", {}, name, scale), symbol("chevron"), select), reading);
+    strip.element.classList.add("more");
+    reading.append(strip.value);
+    const row = { select, name, scale, strip, line: null };
+    return row;
+  });
 }

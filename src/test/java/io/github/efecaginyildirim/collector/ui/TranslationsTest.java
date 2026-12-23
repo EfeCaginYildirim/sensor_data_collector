@@ -23,13 +23,14 @@ class TranslationsTest {
 
     static final Pattern ENTRY = Pattern.compile("\\s*\"([^\"]+)\": \"((?:[^\"\\\\]|\\\\.)+)\",");
     /** Texts that a script looks up by a computed key, such as {@code t(`zone.${name}`)}. */
-    static final Pattern COMPUTED = Pattern.compile("(feature|zone|result)\\..+|funnel\\.(hourly|daily)");
+    static final Pattern COMPUTED = Pattern.compile("(feature|unit|zone|result)\\..+|funnel\\.(hourly|daily)");
     /** Texts that really are the same in both languages. */
-    static final Set<String> SAME = Set.of("nav.sections", "time.utc", "status.line", "zone.normal", "col.actions",
-        "runs.seconds", "export.title", "export.format", "field.time", "feature.KURTACCL");
+    static final Set<String> SAME = Set.of("nav.sections", "time.utc", "zone.normal", "col.actions",
+        "runs.seconds", "export.title", "export.format", "field.time", "settings.version", "feature.KURTACCL", "feature.FTF",
+        "unit.VRMS", "unit.GRMSACCL", "unit.LOAD");
 
     final String html = read("index.html");
-    final String script = Stream.of("app", "page", "monitors", "collect", "data", "settings")
+    final String script = Stream.of("app", "page", "strips", "monitors", "collect", "data", "settings")
         .map(module -> read(module + ".js")).collect(Collectors.joining());
     final Map<String, String> english = texts("en");
     final Map<String, String> french = texts("fr");

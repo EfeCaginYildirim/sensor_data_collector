@@ -111,7 +111,7 @@ abstract class AbstractUiTest {
 
     /** Goes through the tabs of a page that has data, waiting on each until the server's answers are shown. */
     void onEveryTab(Consumer<String> check) {
-        String[][] tabs = {{"monitors", "#chart canvas"}, {"collect", "#run-monitors td", "#runs td"},
+        String[][] tabs = {{"monitors", ".more .pen"}, {"collect", "#run-monitors td", "#runs td"},
             {"data", "#data-chart canvas"}, {"settings", "[name='ui.mode']:checked"}};
         for (String[] tab : tabs) {
             page.locator("#tab-" + tab[0]).click();

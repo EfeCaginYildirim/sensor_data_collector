@@ -5,6 +5,16 @@ What changes for the people who use the app or the collector. Dates and download
 
 ## 2.2.0
 
+### Changed
+
+- The Monitors tab shows all monitors as strips on one time axis, like the paper of a chart recorder.
+  Those that need attention come first. What is above a limit has the colour of that limit, and a
+  text says how much the measurement has changed in 30 days. You choose the measurement and the time
+  range; a click on a monitor opens two more strips. Pointing at a strip, or the arrow keys on the
+  row of dates, show the values of that time.
+- The state of a monitor takes the velocity in all three directions and the temperature into account.
+  Before, it was only the velocity in one direction.
+
 ### Fixed
 
 - In the demo, both bearings of a motor turn at the same speed. In demo data collected before, the

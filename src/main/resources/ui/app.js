@@ -14,11 +14,26 @@ const TABS = { monitors, collect, data, settings };
 function show(name) {
   const view = Object.keys(TABS).includes(name) ? name : "monitors";
   state.view = view;
-  $$(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.view === view)));
+  $$(".tabs button").forEach((b) => {
+    b.setAttribute("aria-selected", b.dataset.view === view);
+    b.tabIndex = b.dataset.view === view ? 0 : -1; // the arrow keys lead to the others
+  });
   $$(".view").forEach((v) => { v.hidden = v.id !== `view-${view}`; });
   if (location.hash !== `#${view}`) history.replaceState(null, "", `#${view}`);
   $("#notice").hidden = true;
   TABS[view].open();
+}
+
+/** The keys that lead from tab to tab. */
+function moveAlongTabs(event) {
+  const tabs = $$(".tabs button");
+  const here = tabs.indexOf(event.target);
+  const to = { ArrowLeft: here - 1, ArrowRight: here + 1, Home: 0, End: -1 }[event.key];
+  if (to === undefined) return;
+  event.preventDefault();
+  const tab = tabs[(to + tabs.length) % tabs.length];
+  show(tab.dataset.view);
+  tab.focus();
 }
 
 /** Saves the language and reloads, so every label, chart and number is redrawn in it. */
@@ -50,6 +65,7 @@ async function look() {
 
 async function start() {
   $$(".tabs button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+  $(".tabs").addEventListener("keydown", moveAlongTabs);
   window.addEventListener("hashchange", () => show(location.hash.slice(1)));
   window.addEventListener("beforeunload", () => {
     state.leaving = true;
@@ -79,6 +95,7 @@ async function start() {
     $("#language").addEventListener("change", changeLanguage);
     state.features = await api("/api/features");
     await loadStatus();
+    monitors.start();
   } catch (e) {
     reportError(e);
     return;

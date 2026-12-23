@@ -1,7 +1,7 @@
 // The Collect tab: starting a run, watching it, and what earlier ones did.
 
 import { formatCount, formatNumber, serverText, t } from "./i18n.js";
-import { $, $$, api, formatTime, reportError, state } from "./page.js";
+import { $, $$, api, formatTime, known, reportError, state } from "./page.js";
 
 let shownRun = null;
 
@@ -14,7 +14,7 @@ export async function open() {
   await Promise.all([look(), loadRuns()]);
 }
 
-const statusWord = (status) => (t(`result.${status}`) === `result.${status}` ? status : t(`result.${status}`));
+const statusWord = (status) => known(`result.${status}`, status);
 
 async function collectNow(show) {
   try {
