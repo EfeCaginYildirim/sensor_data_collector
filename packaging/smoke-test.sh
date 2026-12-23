@@ -26,7 +26,7 @@ temp=$(mktemp -d)
 data="$temp/Ωmega é"
 mkdir "$data"
 place=$'x=100\ny=80\nwidth=900\nheight=600\nmaximized=false'
-echo "$place" > "$data/window.properties"
+printf '#\n%s\n' "$place" > "$data/window.properties" # the app writes the file without this comment
 window=true
 
 # launch            starts the app and returns when it has ended
@@ -247,6 +247,8 @@ else
 fi
 wait_for 30 ended "$first" || fail "the app is still running after its window was closed"
 [ ! -e "$data/instance.url" ] || fail "the app did not end cleanly"
-[ "$(cat "$data/window.properties")" = "$place" ] || fail "the window was at" $(cat "$data/window.properties")
+if [ "$window" = true ]; then
+  [ "$(cat "$data/window.properties")" = "$place" ] || fail "the window's place: $(cat "$data/window.properties")"
+fi
 echo "closed: the app has ended"
 rm -rf "$temp" 2>/dev/null || true # Windows may still hold the web view's cache
