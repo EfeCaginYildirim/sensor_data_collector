@@ -197,6 +197,21 @@ class UiServerTest {
         assertEquals(400, get("/api/monitors/1001/series?features=NOPE", cookie).statusCode());
         assertEquals(400, get("/api/monitors/1001/series?points=1", cookie).statusCode());
 
+        JsonNode strips = json(get("/api/strips?feature=vrmsx&points=20", cookie));
+        assertEquals(6, strips.size(), "one per monitor");
+        assertEquals(1001, strips.at("/0/monitorId").asInt());
+        assertEquals(362, strips.at("/0/sourceRows").asInt());
+        assertTrue(strips.at("/0/times").size() <= 20);
+        assertEquals(strips.at("/0/times").size(), strips.at("/0/values").size());
+        assertTrue(strips.at("/3/change").asDouble() > 0, "1004 is wearing out");
+        assertEquals(0, strips.at("/1/change").asDouble(), "1002 is not");
+        JsonNode one = json(get("/api/strips?feature=TA&monitors=1004&from=2025-05-31T00:00:00Z", cookie));
+        assertEquals(1, one.size());
+        assertEquals(6, one.at("/0/times").size(), "four samples a day until 10:00");
+        assertEquals(400, get("/api/strips?feature=NOPE", cookie).statusCode());
+        assertEquals(400, get("/api/strips?points=1", cookie).statusCode());
+        assertEquals(400, get("/api/strips?from=yesterday", cookie).statusCode());
+
         assertEquals(1, json(get("/api/monitors/1001/history", cookie)).size());
         JsonNode runs = json(get("/api/runs", cookie));
         assertEquals(1, runs.size());

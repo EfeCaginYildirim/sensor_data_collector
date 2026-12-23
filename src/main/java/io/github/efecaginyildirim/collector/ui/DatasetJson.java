@@ -169,7 +169,7 @@ final class DatasetJson {
         return a;
     }
 
-    private static ComputedFeature feature(String name) {
+    static ComputedFeature feature(String name) {
         return ComputedFeature.fromApiName(name.toUpperCase(Locale.ROOT))
             .orElseThrow(() -> new IllegalArgumentException("unknown column " + name));
     }

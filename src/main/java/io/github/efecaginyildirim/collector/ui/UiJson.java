@@ -106,6 +106,19 @@ final class UiJson {
         return n;
     }
 
+    static ArrayNode strips(List<Strip> strips) {
+        ArrayNode a = JSON.createArrayNode();
+        for (Strip s : strips) {
+            ObjectNode n = a.addObject();
+            n.put("monitorId", s.monitorId());
+            s.times().forEach(n.putArray("times")::add);
+            s.values().forEach(n.putArray("values")::add); // a missing value becomes null
+            n.put("sourceRows", s.sourceRows());
+            n.put("change", s.change().orElse(null));
+        }
+        return a;
+    }
+
     static ArrayNode runs(List<RunRecord> runs) {
         ArrayNode a = JSON.createArrayNode();
         for (RunRecord r : runs) {

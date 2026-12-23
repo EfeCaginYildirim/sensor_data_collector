@@ -2,7 +2,6 @@ package io.github.efecaginyildirim.collector.ui;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import io.github.efecaginyildirim.collector.dataset.CsvWriter;
@@ -78,6 +77,10 @@ final class UiApi {
             case "GET /api/monitors/{id}/series" -> Http.sendJson(ex, 200,
                 series(Integer.parseInt(monitor.group(1)), Http.queryParam(ex, "features").orElse("KURTACCLX,BPFO"),
                     Http.intParam(ex, "points", 400, 10, 5000)));
+            case "GET /api/strips" -> Http.sendJson(ex, 200, UiJson.strips(service.strips(monitorIds(ex),
+                DatasetJson.feature(Http.queryParam(ex, "feature").orElse("VRMSX")),
+                Http.queryParam(ex, "from").map(from -> timestamp(from, "from")).orElse(Instant.EPOCH),
+                Http.intParam(ex, "points", 400, 10, 5000))));
             case "GET /api/runs" -> Http.sendJson(ex, 200, UiJson.runs(service.runs(Http.intParam(ex, "limit", 20, 1, 500))));
             case "POST /api/runs" -> startRun(ex);
             case "GET /api/progress" -> Http.sendJson(ex, 200, UiJson.progress(service.progress()));
@@ -87,9 +90,10 @@ final class UiApi {
             case "POST /api/settings/test" -> Http.sendJson(ex, 200, UiJson.connectionCheck(service.testConnection(Http.readStringMap(ex))));
             case "POST /api/dataset/preview" -> datasetPreview(ex);
             case "POST /api/dataset/series" -> datasetSeries(ex);
+            case "POST /api/dataset/strips" -> datasetStrips(ex);
             case "POST /api/dataset/export" -> datasetExport(ex);
             case "POST /api/dataset/save" -> datasetSave(ex);
-            case "GET /api/exclusions" -> Http.sendJson(ex, 200, exclusions(Http.queryParam(ex, "monitors").orElse("")));
+            case "GET /api/exclusions" -> Http.sendJson(ex, 200, UiJson.exclusions(service.exclusions(monitorIds(ex))));
             case "POST /api/exclusions" -> addExclusion(ex);
             case "DELETE /api/exclusions/{id}" -> {
                 boolean removed = service.removeExclusion(Long.parseLong(exclusion.group(1)));
@@ -196,6 +200,13 @@ final class UiApi {
         Http.sendJson(ex, 200, UiJson.series(service.datasetSeries(spec, monitorId, plot, points)));
     }
 
+    private void datasetStrips(HttpExchange ex) throws IOException {
+        JsonNode body = Http.readJson(ex);
+        int points = Math.max(10, Math.min(5000, body.path("points").asInt(400)));
+        Http.sendJson(ex, 200, UiJson.strips(service.datasetStrips(DatasetJson.spec(body.get("spec")),
+            DatasetJson.feature(body.path("feature").asText()), points)));
+    }
+
     private void datasetExport(HttpExchange ex) throws IOException {
         JsonNode body = Http.readJson(ex);
         DatasetSpec spec = DatasetJson.spec(body.get("spec"));
@@ -261,23 +272,26 @@ final class UiApi {
         return "dataset-" + FILE_TIME.format(Instant.now()) + ".csv";
     }
 
-    private ArrayNode exclusions(String monitorList) {
+    /** @return the monitors named in the address, such as {@code ?monitors=1001,1004}; none stands for all */
+    private static List<Integer> monitorIds(HttpExchange ex) {
         List<Integer> ids = new ArrayList<>();
-        for (String part : monitorList.split(",")) {
+        for (String part : Http.queryParam(ex, "monitors").orElse("").split(",")) {
             if (!part.isBlank()) {
                 ids.add(Integer.parseInt(part.strip()));
             }
         }
-        return UiJson.exclusions(service.exclusions(ids));
+        return ids;
+    }
+
+    private static Instant timestamp(String text, String name) {
+        return Timestamps.parse(text).orElseThrow(() -> new IllegalArgumentException(name + " must be a timestamp"));
     }
 
     private void addExclusion(HttpExchange ex) throws IOException {
         JsonNode body = Http.readJson(ex);
         int monitorId = monitorId(body);
-        Instant from = Timestamps.parse(body.path("from").asText(null))
-            .orElseThrow(() -> new IllegalArgumentException("from must be a timestamp"));
-        Instant to = Timestamps.parse(body.path("to").asText(null))
-            .orElseThrow(() -> new IllegalArgumentException("to must be a timestamp"));
+        Instant from = timestamp(body.path("from").asText(null), "from");
+        Instant to = timestamp(body.path("to").asText(null), "to");
         if (!from.isBefore(to)) {
             throw new IllegalArgumentException("the range must end after it starts");
         }

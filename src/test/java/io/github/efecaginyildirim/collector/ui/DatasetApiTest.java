@@ -131,6 +131,24 @@ class DatasetApiTest {
     }
 
     @Test
+    void theStripsFollowTheFiltersForEverySelectedMonitor() throws Exception {
+        JsonNode strips = JSON.readTree(post("/api/dataset/strips", "{\"spec\":" + DAILY + ",\"feature\":\"BPFO\",\"points\":40}").body());
+        assertEquals(2, strips.size());
+        assertEquals(1004, strips.at("/1/monitorId").asInt());
+        assertEquals(91, strips.at("/1/sourceRows").asInt(), "daily rows, before averaging");
+        assertTrue(strips.at("/1/times").size() <= 40);
+
+        String none = DAILY.replace("}", ",\"to\":\"2024-12-31\"}"); // before the first sample
+        strips = JSON.readTree(post("/api/dataset/strips", "{\"spec\":" + none + ",\"feature\":\"BPFO\"}").body());
+        assertEquals(2, strips.size(), "a monitor without rows still has its strip");
+        assertEquals(0, strips.at("/1/times").size());
+
+        HttpResponse<String> notSelected = post("/api/dataset/strips", "{\"spec\":" + DAILY + ",\"feature\":\"LOAD\"}");
+        assertEquals(400, notSelected.statusCode());
+        assertEquals("column LOAD is not selected", JSON.readTree(notSelected.body()).get("error").asText());
+    }
+
+    @Test
     void aMissingValueIsNullAndDoesNotMoveTheOthers() throws Exception {
         String raw = "{\"monitorIds\":[1001],\"features\":[\"KURTACCLX\",\"BPFO\"]}"; // 2 % of the demo's values are missing
 
@@ -141,6 +159,10 @@ class DatasetApiTest {
         JsonNode series = JSON.readTree(post("/api/dataset/series", "{\"spec\":" + raw + ",\"monitorId\":1001,\"points\":5000}").body());
         assertTrue(series.get("values").toString().contains("null"));
         series.get("values").forEach(column -> assertEquals(series.get("times").size(), column.size()));
+
+        JsonNode strip = JSON.readTree(post("/api/dataset/strips", "{\"spec\":" + raw + ",\"feature\":\"BPFO\",\"points\":5000}").body()).get(0);
+        assertTrue(strip.get("values").toString().contains("null"));
+        assertEquals(strip.get("times").size(), strip.get("values").size());
     }
 
     @Test
@@ -154,6 +176,8 @@ class DatasetApiTest {
 
         assertEquals(List.of("LOAD"), texts(s.get("features")));
         assertEquals(exported, s.get("sourceRows").asLong());
+        JsonNode strips = JSON.readTree(post("/api/dataset/strips", "{\"spec\":" + spec + ",\"feature\":\"LOAD\"}").body());
+        assertEquals(exported, strips.at("/0/sourceRows").asLong());
         assertEquals(400, post("/api/dataset/series", "{\"spec\":" + spec + ",\"monitorId\":1001,\"plot\":[\"VRMSX\"]}").statusCode());
     }
 
