@@ -3,6 +3,37 @@
 What changes for the people who use the app or the collector. Dates and downloads are on the
 [releases page](https://github.com/EfeCaginYildirim/sensor_data_collector/releases).
 
+## 2.2.0
+
+### Added
+
+- Dark colours. The app is light or dark like the system, or always as chosen in the settings under
+  “Appearance”.
+
+### Changed
+
+- The Monitors tab shows all monitors as strips on one time axis, like the paper of a chart recorder.
+  Those that need attention come first. What is above a limit has the colour of that limit, and a
+  text says how much the measurement has changed in 30 days. You choose the measurement and the time
+  range; a click on a monitor opens two more strips. Pointing at a strip, or the arrow keys on the
+  row of dates, show the values of that time.
+- The state of a monitor takes the velocity in all three directions and the temperature into account.
+  Before, it was only the velocity in one direction.
+- The Collect tab shows on the same strips which time ranges are waiting, being fetched or missing,
+  and below a strip why something is missing. After a restart, the result of the last run is still
+  there.
+- The Data tab says in one bar what will be exported, and each part of the bar opens to change it.
+  Every selected monitor has a strip with exactly the rows of the file. To leave out a time range,
+  drag across a strip, or click on the monitor's name to write the times.
+- The Settings tab shows the fields of a data source right below it, and the buttons and the result
+  of the connection test stay in sight.
+
+### Fixed
+
+- After a change of the data source, the Collect tab no longer shows the last run of the other one.
+- In the demo, both bearings of a motor turn at the same speed. In demo data collected before, the
+  speed of some bearings changes from the next collection on.
+
 ## 2.1.1
 
 ### Changed

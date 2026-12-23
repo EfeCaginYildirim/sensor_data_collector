@@ -9,7 +9,7 @@ API, shows the condition of every bearing, and exports clean CSV files. It is a 
 Windows, macOS and Linux, and a command line that fills a SQL Server every day for a
 predictive-maintenance or digital-twin pipeline. Written in Java 21.
 
-![The app's window on macOS. The Monitors tab lists six bearings on three motors, each with a health score and its vibration on a strip from normal to warning.](docs/screenshots/monitors.png)
+![The app's window on macOS. The Monitors tab shows the vibration of six bearings over 90 days, as strips on one time axis. The two that need attention come first, and what is above a limit has the colour of that limit.](docs/screenshots/monitors.png)
 
 I first wrote it during an engineering internship to automate a manual export. This repository is
 a **ground-up rewrite** of that version: same purpose, but correct under failure, testable without
@@ -29,22 +29,25 @@ java -jar target/sensor-data-collector.jar demo   # two collections on the conso
 
 The app opens in a window of its own. In Settings, you switch from the demo data to your vendor's API.
 
-- **Monitors** — every sensor with its health score and a strip showing RMS velocity against the
-  vendor's own thresholds (normal, elevated, caution, warning), plus a trend chart of any two
-  features. The demo fleet includes two motors with a developing bearing defect.
-- **Collect** — run a collection, watch it fetch time range by time range, read the run history.
+- **Monitors** — every sensor as a strip on one time axis, like the paper of a chart recorder. Those
+  that need attention come first; what is above one of the vendor's own thresholds (elevated, caution,
+  warning) is in colour, and a text says how much the measurement has changed in 30 days. A click opens
+  two more strips and the details, such as the health score. The demo fleet includes two motors with a
+  developing bearing defect.
+- **Collect** — run a collection, see on the same strips which time ranges are waiting, being fetched
+  or missing, and read the run history.
 - **Data** — choose what goes into a CSV file without touching the collected data (see below).
-- **Settings** — demo or vendor API, credentials, and an optional daily schedule. The password is
-  saved in your user folder and never sent back to the page. If the base URL changes to a different
-  server, the app asks for it again.
+- **Settings** — demo or vendor API, credentials, an optional daily schedule, and light or dark
+  colours, unless they should follow the system. The password is saved in your user folder and never
+  sent back to the page. If the base URL changes to a different server, the app asks for it again.
 - **Language** — English or French, chosen in the top bar and remembered with the settings
-  (English on first launch). Numbers, dates and chart axes follow the chosen language rather than
-  the computer's or the browser's: `2,80` and `8 nov. 2026, 13:30` in French. Console and log
-  output always use a decimal point, whatever the system locale.
+  (English on first launch). Numbers and dates follow the chosen language rather than the computer's
+  or the browser's: `2,80` and `8 nov. 2026, 13:30` in French. Console and log output always use a
+  decimal point, whatever the system locale.
 
 ### Data tab
 
-![The app's window on Windows. The Data tab has the filters on the left; on the right it counts what each filter removes, and a chart shows the exported values with an excluded range hatched.](docs/screenshots/data.png)
+![The app's window on Windows. In the Data tab, a bar says which monitors, days, columns and rows will be exported. Below it, every monitor has a strip, one of them with a time range left out and hatched, followed by a preview of the rows. At the bottom are the number of rows and the button that saves the file.](docs/screenshots/data.png)
 
 Pick monitors, a date range and columns (vibration features as a family-by-axis grid, so "all
 three axes of RMS velocity" is one click), then thin out the rows:
@@ -54,11 +57,12 @@ three axes of RMS velocity" is one click), then thin out the rows:
 - **Sampling**: every sample, or hourly or daily means.
 - **Only keep rows that changed**: a deadband on every selected column, in percent or absolute
   units. Long flat stretches collapse to a few rows; each monitor's first and last rows stay.
-- **Manual exclusions**: drag across the chart to leave out a time range, for example while a
-  sensor was being serviced. Each one needs a reason, is listed with it, and can be included again.
+- **Manual exclusions**: drag across a strip, or write the times, to leave out a time range, for
+  example while a sensor was being serviced. Each one needs a reason, is shown with it, and can be
+  included again.
 
-The count at the top shows what every step removes, and the chart runs the same pipeline as the
-export, so it shows exactly the rows the file will contain. Selections can be saved under a name.
+The line at the bottom says what every step removes, and the strips run the same pipeline as the
+export, so they show exactly the rows the file will contain. Selections can be saved under a name.
 Files are written as UTF-8 CSV, comma-separated with a decimal point or semicolon-separated with a
 decimal comma for Excel in Turkish, French or German. Nothing is deleted from the database:
 filters apply at export time, and manual exclusions are stored separately with their reasons.
@@ -102,10 +106,10 @@ through the system's dialog, and closing the window has to end the app
 
 ### Inside the app
 
-It is deliberately light: no framework, no build step for the front end, one 50 KB chart library
-(uPlot). Data and settings live in the platform's app-data folder (`%APPDATA%\SensorDataCollector`
-on Windows, `~/Library/Application Support/SensorDataCollector` on macOS,
-`~/.local/share/sensor-data-collector` on Linux), in one embedded H2 file per mode.
+It is deliberately light: no framework, no library and no build step for the front end. Data and
+settings live in the platform's app-data folder (`%APPDATA%\SensorDataCollector` on Windows,
+`~/Library/Application Support/SensorDataCollector` on macOS, `~/.local/share/sensor-data-collector`
+on Linux), in one embedded H2 file per mode.
 
 The page comes from a small web server inside the app that only listens on `127.0.0.1`. The link
 the app opens works only once: its random 256-bit token is exchanged for an `HttpOnly`,
@@ -222,14 +226,14 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 396 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
-94 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
+The suite has 405 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+95 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
 tries it out in the finished package.
-Another 54 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
+Another 94 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
 the engine of the app's window on macOS and Linux, and in Chromium, the one on Windows: the first
-collection, charts, filters, excluding a range by dragging, CSV export, saved selections, settings,
-errors, both languages and narrow windows. They also fail if the page logs an error. Examples of what
-the tests pin down:
+collection, strips, filters, leaving out a range by dragging or by keyboard, CSV export, saved
+selections, settings, errors, light and dark colours, both languages and narrow windows. They also
+fail if the page logs an error. Examples of what the tests pin down:
 
 - a `401` is sent once, not three times; a `503` is retried with growing backoff;
 - ten days of downtime leave no gap;
@@ -237,9 +241,9 @@ the tests pin down:
 - a database error is reported as a failure (the first version reported it as "0 new rows");
 - a daemon stopped during a run finishes that run first, tested with a real process and SIGTERM;
 - a misspelled option or configuration key is an error, not a silent default;
-- the chart of a filtered dataset has exactly as many rows as its CSV export;
+- a CSV file has exactly the rows that the page announced;
 - the change filter never drops a monitor's first or last row;
-- the chart belongs to the monitor clicked last, however late the answer for an earlier one arrives;
+- the open strips belong to the monitor clicked last, however late the answer for an earlier one arrives;
 - English and French have the same texts with the same placeholders, and no English is left in French;
 - the UI API refuses foreign `Host` headers, cross-site writes, missing sessions and path traversal;
 - closing the window ends the app at once, even while a collection waits for the network;

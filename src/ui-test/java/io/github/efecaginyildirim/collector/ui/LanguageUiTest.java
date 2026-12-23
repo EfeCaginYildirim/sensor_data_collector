@@ -35,13 +35,18 @@ class LanguageUiTest extends AbstractUiTest {
         open("Monitors");
         choose("Language", "Français");
         assertThat(page.locator("html")).hasAttribute("lang", "fr");
-        assertThat(page.locator(".monitor").first()).containsText("362 échantillons");
+        assertThat(page.locator(".strip").first()).containsText("362 échantillons");
 
         TranslationsTest texts = new TranslationsTest();
         List<Pattern> english = texts.english.entrySet().stream()
             .filter(e -> !e.getValue().equals(texts.french.get(e.getKey())))
+            .filter(e -> e.getValue().replaceAll("\\{\\w+}", "").matches(".*\\p{L}.*")) // more than "{name}: {value}"
             .map(e -> Pattern.compile(Pattern.quote(e.getValue()).replaceAll("\\{\\w+}", "\\\\E.+\\\\Q"))).toList();
         onEveryTab(tab -> {
+            if (tab.equals("data")) { // the form for leaving out a time range, and all menus
+                page.locator("#data-sheet .name").first().click();
+                page.evaluate("() => document.querySelectorAll('#selection details').forEach(menu => { menu.open = true; })");
+            }
             List<?> shown = (List<?>) page.evaluate(SHOWN);
             assertEquals(List.of(), shown.stream().filter(text -> english.stream().anyMatch(p -> p.matcher((String) text).matches())).toList(), tab);
         });
@@ -79,7 +84,7 @@ class LanguageUiTest extends AbstractUiTest {
     void aRequestCutOffByTheReloadIsNotTakenForAStoppedApp() throws Exception {
         collect();
         List<Route> held = new ArrayList<>();
-        page.route("**/series*", held::add);
+        page.route("**/api/strips?*", held::add);
         open("Monitors");
         page.waitForCondition(() -> !held.isEmpty());
 
@@ -94,12 +99,12 @@ class LanguageUiTest extends AbstractUiTest {
         page.addInitScript("""
             {
               const real = fetch;
-              fetch = async (path, options) => path.includes("/series?") ? new Response(new ReadableStream({
+              fetch = async (path, options) => path.includes("/strips?") ? new Response(new ReadableStream({
                 start(answer) { addEventListener("beforeunload", () => answer.error(new TypeError("cut off"))); }
               })) : real(path, options);
             }""");
         open("Monitors");
-        assertThat(page.locator("#detail")).isVisible(); // the chart's answer has begun
+        assertThat(page.locator("#monitors-title")).isVisible(); // the answer with the strips has begun
 
         choose("Language", "Français"); // reloads the page
 

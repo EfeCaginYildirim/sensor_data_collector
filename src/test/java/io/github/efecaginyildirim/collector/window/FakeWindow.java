@@ -17,6 +17,7 @@ public final class FakeWindow implements AppWindow, WindowToolkit {
     public final CompletableFuture<String> suggestedName = new CompletableFuture<>();
     public final AtomicInteger broughtToFront = new AtomicInteger();
     public final AtomicInteger closeRequests = new AtomicInteger();
+    public final AtomicInteger colorChanges = new AtomicInteger();
     public volatile Optional<Path> saveAs = Optional.empty();
     /** A native dialog that keeps the window's thread busy, even after the window is closed. */
     public volatile CountDownLatch dialog = new CountDownLatch(0);
@@ -51,6 +52,11 @@ public final class FakeWindow implements AppWindow, WindowToolkit {
     @Override
     public void toFront() {
         broughtToFront.incrementAndGet();
+    }
+
+    @Override
+    public void colorsChanged() {
+        colorChanges.incrementAndGet();
     }
 
     @Override

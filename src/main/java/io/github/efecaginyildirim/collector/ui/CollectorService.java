@@ -46,6 +46,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -124,6 +125,7 @@ public final class CollectorService implements AutoCloseable {
     final Object lock = new Object(); // not private, because a test has to hold it
 
     private boolean busy;
+    private Mode runMode; // where the current or last run collects from
     private CollectionJob job;
     private JdbcMotorDataRepository repository;
     private Mode repositoryMode;
@@ -159,8 +161,9 @@ public final class CollectorService implements AutoCloseable {
                 return StartResult.ALREADY_RUNNING;
             }
             Map<String, String> s = settings.load();
+            runMode = SettingsStore.mode(s);
             try {
-                JdbcMotorDataRepository repo = repositoryFor(SettingsStore.mode(s));
+                JdbcMotorDataRepository repo = repositoryFor(runMode);
                 CollectionJob next = buildJob(s, repo);
                 busy = true;
                 job = next;
@@ -186,9 +189,12 @@ public final class CollectorService implements AutoCloseable {
         }
     }
 
-    /** @return current progress */
+    /** @return progress of the current run, or of the last one if its data source is still the chosen one */
     public ProgressTracker.Progress progress() {
-        return progress.snapshot();
+        synchronized (lock) {
+            boolean chosen = busy || runMode == SettingsStore.mode(settings.load());
+            return (chosen ? progress : new ProgressTracker()).snapshot();
+        }
     }
 
     /** @return mode, data directory, current or last run and next scheduled run */
@@ -224,18 +230,28 @@ public final class CollectorService implements AutoCloseable {
     }
 
     /**
-     * Chart data for one monitor over all collected time.
+     * The strips of one measurement.
      *
-     * @param monitorId monitor id
-     * @param features  features to plot
-     * @param maxPoints upper bound on points
-     * @return the downsampled series
+     * @param monitorIds monitors, or empty for all
+     * @param feature    measurement
+     * @param from       start of the strips
+     * @param maxPoints  about how many points a strip may have at most
+     * @return one strip per monitor
      */
-    public Series series(int monitorId, List<ComputedFeature> features, int maxPoints) {
-        List<DatasetRow> rows = new ArrayList<>();
-        TimeWindow all = new TimeWindow(Instant.EPOCH, clock.instant().plus(Duration.ofDays(1)));
-        reader().query(new DatasetQuery(List.of(monitorId), all, features, OptionalInt.empty()), rows::add);
-        return Series.downsample(features, rows, maxPoints);
+    public List<Strip> strips(List<Integer> monitorIds, ComputedFeature feature, Instant from, int maxPoints) {
+        JdbcMotorDataRepository store = reader();
+        List<Integer> ids = monitorIds.isEmpty() ? store.monitors().stream().map(MonitorSummary::monitorId).toList() : monitorIds;
+        if (ids.isEmpty()) { // nothing has been collected yet
+            return List.of();
+        }
+        TimeWindow window = new TimeWindow(from.minus(Strip.LEAD), clock.instant().plus(Duration.ofDays(1)));
+        Map<Integer, List<Strip.Sample>> samples = new HashMap<>();
+        store.query(new DatasetQuery(ids, window, List.of(feature), OptionalInt.empty()), row -> addSample(samples, row, 0));
+        return Strip.of(ids, samples, from, maxPoints);
+    }
+
+    private static void addSample(Map<Integer, List<Strip.Sample>> samples, DatasetRow row, int column) {
+        samples.computeIfAbsent(row.monitorId(), id -> new ArrayList<>()).add(new Strip.Sample(row.time(), row.values().get(column)));
     }
 
     // ─── Datasets ────────────────────────────────────────────────────────────────
@@ -295,42 +311,22 @@ public final class CollectorService implements AutoCloseable {
     }
 
     /**
-     * Chart data of a dataset for one of its monitors. The pipeline runs with every selected column,
-     * so rules, the change filter and incomplete-row dropping keep exactly the rows the export
-     * would; only the plotted columns are then kept and downsampled.
+     * The strips of a dataset, made of exactly the rows that its export has.
      *
      * @param spec      the selection
-     * @param monitorId one of the selected monitors
-     * @param plot      one or two of the selected columns to plot
-     * @param maxPoints upper bound on points
-     * @return the series of the plotted columns
+     * @param feature   one of the selected columns
+     * @param maxPoints about how many points a strip may have at most
+     * @return one strip per selected monitor
      */
-    public Series datasetSeries(DatasetSpec spec, int monitorId, List<ComputedFeature> plot, int maxPoints) {
-        if (!spec.monitorIds().contains(monitorId)) {
-            throw new IllegalArgumentException("monitor " + monitorId + " is not part of the selection");
+    public List<Strip> datasetStrips(DatasetSpec spec, ComputedFeature feature, int maxPoints) {
+        int column = spec.features().indexOf(feature);
+        if (column < 0) {
+            throw new IllegalArgumentException("column " + feature.apiName() + " is not selected");
         }
-        if (plot.isEmpty() || plot.size() > 2) {
-            throw new IllegalArgumentException("plot one or two columns");
-        }
-        int[] index = new int[plot.size()];
-        for (int i = 0; i < index.length; i++) {
-            index[i] = spec.features().indexOf(plot.get(i));
-            if (index[i] < 0) {
-                throw new IllegalArgumentException("column " + plot.get(i).apiName() + " is not selected");
-            }
-        }
-        DatasetSpec one = new DatasetSpec(List.of(monitorId), spec.from(), spec.to(), spec.features(), spec.rules(),
-            spec.dropIncomplete(), spec.sampling(), spec.changeFilter(), spec.applyManualExclusions());
-        List<DatasetRow> rows = new ArrayList<>();
         MotorDataReaderAndExclusions store = store();
-        DatasetPipeline.run(store.reader(), one, store.exclusions(one), r -> {
-            List<Double> values = new ArrayList<>(index.length);
-            for (int i : index) {
-                values.add(r.values().get(i));
-            }
-            rows.add(new DatasetRow(r.monitorId(), r.time(), values));
-        });
-        return Series.downsample(plot, rows, maxPoints);
+        Map<Integer, List<Strip.Sample>> samples = new HashMap<>();
+        DatasetPipeline.run(store.reader(), spec, store.exclusions(spec), row -> addSample(samples, row, column));
+        return Strip.of(spec.monitorIds(), samples, Instant.EPOCH, maxPoints);
     }
 
     /**
@@ -426,6 +422,11 @@ public final class CollectorService implements AutoCloseable {
     /** @return the saved UI language, one of {@link SettingsStore#LANGUAGES} */
     public String language() {
         return settings.load().get("ui.language");
+    }
+
+    /** @return the saved colours of the UI, one of {@link SettingsStore#COLORS} */
+    public String colors() {
+        return settings.load().get("ui.colors");
     }
 
     /**

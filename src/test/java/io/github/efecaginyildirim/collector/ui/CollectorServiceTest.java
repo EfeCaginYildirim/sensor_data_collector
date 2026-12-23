@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -89,18 +90,6 @@ class CollectorServiceTest {
     }
 
     @Test
-    void seriesAreDownsampledForCharts() throws Exception {
-        service = new CollectorService(dir, CLOCK);
-        service.startRun();
-        awaitIdle(service);
-
-        Series s = service.series(1001, List.of(ComputedFeature.KURTACCLX, ComputedFeature.BPFO), 50);
-        assertTrue(s.times().size() <= 50 && s.times().size() > 40, "at most 50 points: " + s.times().size());
-        assertEquals(90 * 4 + 2, s.sourceRows(), "2025-03-03 .. 2025-06-01 06:00, every 6 hours");
-        assertTrue(s.values().get(0).stream().allMatch(v -> v != null && v > 1));
-    }
-
-    @Test
     void demoDataAndScenarioSurviveARestart() throws Exception {
         service = new CollectorService(dir, CLOCK);
         service.startRun();
@@ -134,9 +123,11 @@ class CollectorServiceTest {
         assertEquals("true", shown.get("api.password-set"));
         assertTrue(Files.readString(dir.resolve("settings.properties"), StandardCharsets.UTF_8).contains("api.password=pw"));
         assertTrue(service.monitors().isEmpty(), "API mode has its own database");
+        assertEquals(Optional.empty(), service.progress().lastStatus(), "the run was one of the demo");
 
         service.updateSettings(Map.of("ui.mode", "demo"));
         assertEquals(6, service.monitors().size(), "demo data is still there");
+        assertEquals(Optional.of("SUCCESS"), service.progress().lastStatus());
     }
 
     @Test
@@ -149,6 +140,31 @@ class CollectorServiceTest {
         ProgressTracker.Progress p = service.progress();
         assertEquals("INVALID_SETTINGS", p.lastStatus().orElseThrow());
         assertTrue(p.lastSummary().orElseThrow().contains("api.base-url"), p.lastSummary().orElseThrow());
+    }
+
+    @Test
+    void theChangeOfAMonitorThatHasStoppedDoesNotDependOnTheTimeRangeShown() throws Exception {
+        Clock later = Clock.offset(CLOCK, Duration.ofDays(10));
+        SyntheticFleet fleet = SyntheticFleet.create(1, List.of(1001, 1002), SyntheticFleet.Options.defaults(1, NOW));
+        try (FakeMonitoringServer api = FakeMonitoringServer.start(fleet, later, "demo", "demo")) {
+            service = new CollectorService(dir, CLOCK);
+            assertEquals(List.of(), service.updateSettings(Map.of(
+                "ui.mode", "api", "api.base-url", api.baseUri().toString(), "api.username", "demo", "api.password", "demo",
+                "collection.plant-id", "1", "collection.monitor-ids", "1001,1002", "collection.initial-start-date", "2025-03-01")));
+            service.startRun();
+            awaitIdle(service);
+            service.close();
+
+            api.inject(r -> r.monitorId().orElse(0) == 1002, FakeMonitoringServer.Fault.status(404), -1);
+            service = new CollectorService(dir, later);
+            service.startRun();
+            assertEquals("PARTIAL", awaitIdle(service).lastStatus().orElseThrow());
+
+            List<Optional<Double>> changes = Stream.of(30, 90).map(days -> service.strips(List.of(1002), ComputedFeature.VRMSX,
+                later.instant().minus(Duration.ofDays(days)), 400).get(0).change()).toList();
+            assertTrue(changes.get(1).isPresent());
+            assertEquals(changes.get(1), changes.get(0));
+        }
     }
 
     @Test

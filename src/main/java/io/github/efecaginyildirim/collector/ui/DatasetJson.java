@@ -14,6 +14,7 @@ import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.persistence.DatasetRow;
 
 import java.time.DateTimeException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -116,6 +117,8 @@ final class DatasetJson {
     private static ObjectNode stats(DatasetPipeline.Stats s) {
         return JSON.createObjectNode()
             .put("read", s.read())
+            .put("first", s.first().map(Instant::toString).orElse(null))
+            .put("last", s.last().map(Instant::toString).orElse(null))
             .put("excludedManually", s.excludedManually())
             .put("excludedByRules", s.excludedByRules())
             .put("afterSampling", s.afterSampling())
@@ -169,7 +172,7 @@ final class DatasetJson {
         return a;
     }
 
-    private static ComputedFeature feature(String name) {
+    static ComputedFeature feature(String name) {
         return ComputedFeature.fromApiName(name.toUpperCase(Locale.ROOT))
             .orElseThrow(() -> new IllegalArgumentException("unknown column " + name));
     }
