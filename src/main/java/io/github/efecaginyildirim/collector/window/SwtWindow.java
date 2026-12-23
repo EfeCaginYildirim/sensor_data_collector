@@ -64,6 +64,7 @@ final class SwtWindow implements AppWindow {
     private WindowPlace place;
     private int openDialogs;
     private boolean loaded;
+    private boolean ownColors; // whether the app has ever asked for light or dark
 
     private SwtWindow(Display display, Host host) {
         this.display = display;
@@ -77,7 +78,7 @@ final class SwtWindow implements AppWindow {
         shell.setText(NAME);
         shell.setLayout(new FillLayout());
         shell.setMinimumSize(640, 480);
-        useColors(false);
+        useColors();
         place = WindowPlace.load(host.placeFile())
             .map(saved -> saved.on(Arrays.stream(display.getMonitors()).map(Monitor::getClientArea).toList()))
             .orElseGet(() -> WindowPlace.initial(display.getPrimaryMonitor().getClientArea()));
@@ -191,7 +192,7 @@ final class SwtWindow implements AppWindow {
 
     @Override
     public void colorsChanged() {
-        later(() -> useColors(true));
+        later(this::useColors);
     }
 
     @Override
@@ -256,15 +257,16 @@ final class SwtWindow implements AppWindow {
 
     /**
      * Gives the frame the user's colours. A Mac app that has never asked for colours follows the system, even
-     * when that turns dark in the evening, so this only asks for them if the user has.
+     * when that turns dark in the evening, so this only asks for them once the user has.
      */
-    private void useColors(boolean changed) {
+    private void useColors() {
         String colors = host.colors();
+        ownColors |= !colors.equals("system");
         boolean dark = colors.equals("system") ? Display.isSystemDarkTheme() : colors.equals("dark");
         shell.setBackground(dark ? new Color(0x13, 0x1a, 0x16) : new Color(0xfc, 0xfd, 0xfb)); // the page's paper
         if (WINDOWS) {
             shell.setDarkThemePreferred(dark);
-        } else if (changed || !colors.equals("system")) {
+        } else if (ownColors) {
             display.setDarkThemePreferred(dark);
         }
     }
