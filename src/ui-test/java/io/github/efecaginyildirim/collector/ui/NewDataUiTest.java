@@ -128,10 +128,11 @@ class NewDataUiTest extends AbstractUiTest {
 
         breakRequests("dataset/preview");
         collect();
-        assertThat(page.getByRole(AriaRole.ALERT)).hasText("IllegalStateException: the disk is full.");
+        assertThat(page.getByRole(AriaRole.ALERT)).hasText(DISK_FULL);
+        assertThat(page.locator("#funnel")).containsText("2,172");
 
         page.unrouteAll();
-        tab("Data").click();
+        field("From").fill("2025-03-01"); // before the first sample
         assertThat(page.locator("#funnel")).containsText("2,896");
         assertThat(page.getByRole(AriaRole.ALERT)).isHidden();
         expectFailedRequests();
@@ -140,10 +141,5 @@ class NewDataUiTest extends AbstractUiTest {
     private void collectAndLetThePageLook() {
         page.waitForResponse("**/api/runs?*", () -> assertDoesNotThrow(this::collect)); // it has noticed the end of the run
         letThePageLook();
-    }
-
-    /** The page looks for news every second: when it does so again, it has shown those of the last time. */
-    private void letThePageLook() {
-        page.waitForResponse("**/api/status", () -> { });
     }
 }

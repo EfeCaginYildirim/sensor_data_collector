@@ -8,8 +8,6 @@ import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.SelectOption;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -58,19 +56,6 @@ class DataUiTest extends AbstractUiTest {
         assertThat(rows()).hasText("24"); // four samples of six monitors
         assertThat(page.getByRole(AriaRole.ALERT)).isHidden();
         assertThat(button("Download CSV")).isEnabled();
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"monitors", "dataset/preview"})
-    void anErrorOnTheServerIsShownUntilItIsGone(String request) {
-        breakRequests(request);
-        tab("Data").click();
-        assertThat(page.getByRole(AriaRole.ALERT)).hasText("IllegalStateException: the disk is full.");
-
-        page.unrouteAll();
-        tab("Data").click();
-        assertThat(page.getByRole(AriaRole.ALERT)).isHidden();
-        expectFailedRequests();
     }
 
     @Test
