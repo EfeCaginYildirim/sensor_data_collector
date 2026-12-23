@@ -222,10 +222,10 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 384 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+The suite has 395 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
 94 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
 tries it out in the finished package.
-Another 31 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
+Another 35 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
 the engine of the app's window on macOS and Linux, and in Chromium, the one on Windows: the first
 collection, charts, filters, excluding a range by dragging, CSV export, saved selections, settings,
 both languages and narrow windows. They also fail if the page logs an error. Examples of what the
