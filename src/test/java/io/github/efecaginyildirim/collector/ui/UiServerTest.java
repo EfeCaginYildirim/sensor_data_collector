@@ -174,6 +174,12 @@ class UiServerTest {
         assertEquals("SUCCESS", progress.get("lastStatus").asText(), progress.toString());
         assertEquals(progress.get("chunksTotal").asInt(), progress.get("chunksDone").asInt());
         assertEquals(6, progress.get("monitors").size());
+        JsonNode chunks = progress.at("/monitors/0/chunks");
+        assertEquals(4, chunks.size(), "90 days of history, 30 at a time, and the rest of the day");
+        assertEquals("2025-03-03T00:00:00Z", chunks.at("/0/from").asText());
+        assertEquals(chunks.at("/0/to"), chunks.at("/1/from"));
+        assertEquals("done", chunks.at("/3/state").asText());
+        assertEquals(453, progress.at("/monitors/0/newRows").asInt());
         assertEquals(progress.get("runId"), json(get("/api/status", cookie)).get("runId"));
 
         JsonNode monitors = json(get("/api/monitors", cookie));

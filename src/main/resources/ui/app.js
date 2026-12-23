@@ -317,12 +317,14 @@ async function loadProgress() {
   body.replaceChildren(...p.monitors.map((m) => {
     const tr = document.createElement("tr");
     const stateText = m.state === "done" ? statusWord(m.outcome) : t(m.state === "fetching" ? "collect.fetching" : "collect.waiting");
+    const failed = m.chunks.filter((c) => c.state === "failed").length;
+    const done = m.chunks.filter((c) => c.state === "done").length + failed;
     tr.innerHTML = `<td></td><td class="state-${m.outcome || ""}"></td><td class="num"></td><td class="note"></td>`;
     const known = state.monitors.find((x) => x.monitorId === m.monitorId);
     tr.children[0].textContent = known ? `${known.machineName} ${known.monitorName}` : t("monitor.name", { id: m.monitorId });
     tr.children[1].textContent = stateText;
-    tr.children[2].textContent = m.chunksTotal ? `${formatCount(m.chunksDone)} / ${formatCount(m.chunksTotal)}` : "–";
-    tr.children[3].textContent = m.error ? I18N.server(m.error) : m.chunksFailed ? t("collect.chunksFailed", { count: m.chunksFailed }) : "";
+    tr.children[2].textContent = m.chunks.length ? `${formatCount(done)} / ${formatCount(m.chunks.length)}` : "–";
+    tr.children[3].textContent = m.error ? I18N.server(m.error) : failed ? t("collect.chunksFailed", { count: failed }) : "";
     return tr;
   }));
   $("#run-monitors").hidden = p.monitors.length === 0;

@@ -230,7 +230,7 @@ public final class CollectionJob {
             for (int id : config.monitorIds()) {
                 planMonitor(id, plant, now, outcomes, listener).ifPresent(plan -> {
                     pending.put(id, plan);
-                    listener.monitorPlanned(id, plan.window(), plan.chunks().size());
+                    listener.monitorPlanned(id, plan.chunks());
                     fetch(plan, executor, permits, listener).whenComplete((chunks, error) ->
                         finished.add(new MonitorFetch(plan, chunks, error)));
                 });
@@ -311,10 +311,11 @@ public final class CollectionJob {
                                                        SafeListener listener) {
         int id = plan.monitorId();
         List<CompletableFuture<ChunkResult>> chunks = plan.chunks().stream().map(chunk -> {
+            Runnable started = () -> listener.chunkStarted(id, chunk);
             CompletableFuture<ApiPage<BasicFeature>> basic = CompletableFuture.supplyAsync(
-                () -> limited(permits, () -> api.fetchBasicFeatures(id, chunk)), executor);
+                () -> limited(permits, started, () -> api.fetchBasicFeatures(id, chunk)), executor);
             CompletableFuture<ApiPage<ComputedFeatureSample>> computed = CompletableFuture.supplyAsync(
-                () -> limited(permits, () -> api.fetchComputedFeatures(id, chunk)), executor);
+                () -> limited(permits, started, () -> api.fetchComputedFeatures(id, chunk)), executor);
             return basic.thenCombine(computed, (b, c) -> new ChunkResult(chunk, b, c, null))
                 .exceptionally(error -> new ChunkResult(chunk, null, null, unwrap(error)))
                 .whenComplete((result, error) -> listener.chunkFinished(id, chunk, result != null && result.ok()));
@@ -323,7 +324,7 @@ public final class CollectionJob {
             .thenApply(done -> chunks.stream().map(CompletableFuture::join).toList());
     }
 
-    private static <T> T limited(Semaphore permits, Supplier<T> call) {
+    private static <T> T limited(Semaphore permits, Runnable started, Supplier<T> call) {
         try {
             permits.acquire();
         } catch (InterruptedException e) {
@@ -331,6 +332,7 @@ public final class CollectionJob {
             throw new CancellationException("interrupted while waiting for a request slot");
         }
         try {
+            started.run();
             return call.get();
         } finally {
             permits.release();
@@ -427,8 +429,13 @@ public final class CollectionJob {
         }
 
         @Override
-        public void monitorPlanned(int monitorId, TimeWindow window, int chunks) {
-            guard("monitorPlanned", () -> delegate.monitorPlanned(monitorId, window, chunks));
+        public void monitorPlanned(int monitorId, List<TimeWindow> chunks) {
+            guard("monitorPlanned", () -> delegate.monitorPlanned(monitorId, chunks));
+        }
+
+        @Override
+        public void chunkStarted(int monitorId, TimeWindow chunk) {
+            guard("chunkStarted", () -> delegate.chunkStarted(monitorId, chunk));
         }
 
         @Override

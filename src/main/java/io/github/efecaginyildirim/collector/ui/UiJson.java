@@ -137,9 +137,10 @@ final class UiJson {
             ObjectNode mn = monitors.addObject();
             mn.put("monitorId", m.monitorId());
             mn.put("state", m.state());
-            mn.put("chunksTotal", m.chunksTotal());
-            mn.put("chunksDone", m.chunksDone());
-            mn.put("chunksFailed", m.chunksFailed());
+            ArrayNode chunks = mn.putArray("chunks");
+            m.chunks().forEach(c -> chunks.addObject().put("from", c.window().start().toString())
+                .put("to", c.window().end().toString()).put("state", c.state()));
+            mn.put("newRows", m.newRows());
             putOptional(mn, "outcome", m.outcome());
             putOptional(mn, "error", m.error());
         }
