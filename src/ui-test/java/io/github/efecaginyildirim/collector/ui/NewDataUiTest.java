@@ -130,11 +130,13 @@ class NewDataUiTest extends AbstractUiTest {
         collect();
         assertThat(page.getByRole(AriaRole.ALERT)).hasText(DISK_FULL);
         assertThat(page.locator("#funnel")).containsText("2,172");
+        assertThat(button("Download CSV")).isDisabled(); // it would save something else than the tab shows
 
         page.unrouteAll();
         field("From").fill("2025-03-01"); // before the first sample
         assertThat(page.locator("#funnel")).containsText("2,896");
         assertThat(page.getByRole(AriaRole.ALERT)).isHidden();
+        assertThat(button("Download CSV")).isEnabled();
         expectFailedRequests();
     }
 

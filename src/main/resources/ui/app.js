@@ -705,12 +705,9 @@ async function refreshData({ force = false, background = false } = {}) {
   } catch (e) {
     if (token !== state.data.token) return;
     state.data.lastSpec = null;
-    if (e instanceof ApiError && e.status === 400) {
-      showDataProblem(e.message);
-      $("#export-button").disabled = true;
-    } else {
-      throw e;
-    }
+    $("#export-button").disabled = true; // it would save something else than the tab shows
+    if (!(e instanceof ApiError) || e.status !== 400) throw e;
+    showDataProblem(e.message);
   }
 }
 
