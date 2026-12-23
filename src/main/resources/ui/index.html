@@ -238,59 +238,60 @@
 
     <!-- Settings -->
     <section class="view" id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
-      <div class="view-head">
-        <h2 data-i18n="tab.settings">Settings</h2>
-        <p class="lede" id="data-dir"></p>
-      </div>
+      <form class="stack" id="settings-form" novalidate>
+        <h2 class="visually-hidden" data-i18n="tab.settings">Settings</h2>
+        <div class="trouble" id="problems" role="alert" hidden></div>
 
-      <form id="settings-form" novalidate>
-        <div class="problems" id="problems" role="alert" hidden></div>
+        <div class="settings">
+          <fieldset>
+            <legend data-i18n="settings.source">Data source</legend>
+            <label class="mode"><input type="radio" name="ui.mode" value="demo">
+              <span><strong data-i18n="settings.demo">Demo</strong> <span data-i18n="settings.demoText">Synthetic motors served by a built-in fake vendor API. Nothing to configure.</span></span></label>
+            <div class="sixths" data-mode="demo">
+              <label><span data-i18n="settings.monitors">Monitors</span> <input name="demo.monitors" type="number" min="1" max="100" required></label>
+              <label><span data-i18n="settings.days">Days of history</span> <input name="demo.history-days" type="number" min="1" max="3650" required></label>
+              <label><span data-i18n="settings.seed">Random seed</span> <input name="demo.seed" type="number" required></label>
+            </div>
+            <label class="mode"><input type="radio" name="ui.mode" value="api">
+              <span><strong data-i18n="settings.api">Vendor API</strong> <span data-i18n="settings.apiText">Collect from your condition-monitoring account.</span></span></label>
+            <div class="sixths" data-mode="api">
+              <label class="full"><span data-i18n="settings.baseUrl">Base URL</span> <input name="api.base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="url"></label>
+              <label class="half"><span data-i18n="settings.username">Username</span> <input name="api.username" autocomplete="username"></label>
+              <label class="half"><span data-i18n="settings.password">Password</span> <input name="api.password" type="password" autocomplete="current-password"></label>
+              <label><span data-i18n="settings.plant">Plant id</span> <input name="collection.plant-id" type="number" min="1"></label>
+              <label class="wide"><span data-i18n="settings.monitorIds">Monitor ids</span> <input name="collection.monitor-ids" placeholder="11111, 22222, 33333"></label>
+              <label class="half"><span data-i18n="settings.firstDay">First day to collect</span> <input name="collection.initial-start-date" type="date" placeholder="YYYY-MM-DD" data-i18n-placeholder="field.date"></label>
+              <label class="half"><span data-i18n="settings.parallel">Parallel requests</span> <input name="api.max-concurrent-requests" type="number" min="1" max="64"></label>
+            </div>
+          </fieldset>
 
-        <fieldset class="modes">
-          <legend data-i18n="settings.source">Data source</legend>
-          <label class="mode"><input type="radio" name="ui.mode" value="demo">
-            <span><strong data-i18n="settings.demo">Demo</strong> <span data-i18n="settings.demoText">Synthetic motors served by a built-in fake vendor API. Nothing to configure.</span></span></label>
-          <label class="mode"><input type="radio" name="ui.mode" value="api">
-            <span><strong data-i18n="settings.api">Vendor API</strong> <span data-i18n="settings.apiText">Collect from your condition-monitoring account.</span></span></label>
-        </fieldset>
+          <div>
+            <fieldset>
+              <legend data-i18n="settings.schedule">Daily collection</legend>
+              <label class="check"><input name="schedule.enabled" type="checkbox"> <span data-i18n="settings.daily">Collect every day while the app is open</span></label>
+              <div class="sixths">
+                <label><span data-i18n="settings.time">Time</span> <input name="schedule.daily-time" type="time" placeholder="HH:MM" data-i18n-placeholder="field.time" required></label>
+                <label class="wide"><span data-i18n="settings.zone">Time zone</span> <select name="schedule.zone" required></select></label>
+              </div>
+            </fieldset>
+            <h3 data-i18n="settings.folder">Data folder</h3>
+            <p class="path" id="data-dir"></p>
+            <p class="meta" data-i18n="settings.folderText">Data and settings stay here when the app is closed.</p>
+          </div>
+        </div>
 
-        <fieldset data-mode="demo">
-          <legend data-i18n="settings.scenario">Demo scenario</legend>
-          <label><span data-i18n="settings.monitors">Monitors</span> <input name="demo.monitors" type="number" min="1" max="100" required></label>
-          <label><span data-i18n="settings.days">Days of history</span> <input name="demo.history-days" type="number" min="1" max="3650" required></label>
-          <label><span data-i18n="settings.seed">Random seed</span> <input name="demo.seed" type="number" required></label>
-        </fieldset>
-
-        <fieldset data-mode="api">
-          <legend data-i18n="settings.api">Vendor API</legend>
-          <label class="wide"><span data-i18n="settings.baseUrl">Base URL</span> <input name="api.base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="url"></label>
-          <label><span data-i18n="settings.username">Username</span> <input name="api.username" autocomplete="username"></label>
-          <label><span data-i18n="settings.password">Password</span> <input name="api.password" type="password" autocomplete="current-password"></label>
-          <label><span data-i18n="settings.plant">Plant id</span> <input name="collection.plant-id" type="number" min="1"></label>
-          <label class="wide"><span data-i18n="settings.monitorIds">Monitor ids</span> <input name="collection.monitor-ids" placeholder="11111, 22222, 33333"></label>
-          <label><span data-i18n="settings.firstDay">First day to collect</span> <input name="collection.initial-start-date" type="date" placeholder="YYYY-MM-DD" data-i18n-placeholder="field.date"></label>
-          <label><span data-i18n="settings.parallel">Parallel requests</span> <input name="api.max-concurrent-requests" type="number" min="1" max="64"></label>
-        </fieldset>
-
-        <fieldset>
-          <legend data-i18n="settings.schedule">Schedule</legend>
-          <label class="check"><input name="schedule.enabled" type="checkbox"> <span data-i18n="settings.daily">Collect every day while the app is open</span></label>
-          <label><span data-i18n="settings.time">Time</span> <input name="schedule.daily-time" type="time" placeholder="HH:MM" data-i18n-placeholder="field.time" required></label>
-          <label class="wide"><span data-i18n="settings.zone">Time zone</span> <select name="schedule.zone" required></select></label>
-        </fieldset>
-
-        <div class="actions">
-          <button class="primary" type="submit" data-i18n="settings.save">Save settings</button>
-          <button type="button" id="test-button" data-i18n="settings.test">Test connection</button>
-          <p class="result" id="settings-result" aria-live="polite"></p>
+        <div class="dock">
+          <div class="buttons">
+            <button class="btn primary" type="submit" data-i18n="settings.save">Save settings</button>
+            <button class="btn" type="button" id="test-button" data-i18n="settings.test">Test connection</button>
+            <p class="meta" id="settings-result" role="status"></p>
+          </div>
+          <div class="tools">
+            <p class="meta" id="version"></p>
+            <button class="btn" type="button" id="quit-button" data-i18n="quit.button">Quit app</button>
+          </div>
         </div>
       </form>
-
-      <div class="quit">
-        <p data-i18n="quit.text">Collection stops when the app is closed. Data and settings stay in the folder above.</p>
-        <p id="version"></p>
-        <button type="button" class="quiet" id="quit-button" data-i18n="quit.button">Quit app</button>
-      </div>
     </section>
   </main>
 

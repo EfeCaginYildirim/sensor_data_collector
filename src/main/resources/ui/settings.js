@@ -1,38 +1,29 @@
 // The Settings tab.
 
 import { serverText, t } from "./i18n.js";
-import { $, $$, api, loadStatus, reportError, state } from "./page.js";
+import { $, $$, api, el, loadStatus, reportError, setText, state } from "./page.js";
 
-const zoneSelect = () => $('#settings-form [name="schedule.zone"]');
-const zoneOption = (zone) => Array.from(zoneSelect().options).find((o) => o.value === zone);
+const inputs = () => $$("#settings-form [name]");
+const input = (name) => inputs().find((i) => i.name === name);
 
 /** Time zones by region, after this computer's own zone and UTC. */
 function fillZones() {
   const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  zoneSelect().append(...Array.from(new Set([own, "UTC"]), (zone) => new Option(zone)));
+  const list = input("schedule.zone");
+  list.append(...Array.from(new Set([own, "UTC"]), (zone) => new Option(zone)));
   const regions = new Map();
   (Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : []).filter((zone) => zone.includes("/")).forEach((zone) => {
     const [region, ...place] = zone.split("/");
-    if (!regions.has(region)) {
-      const group = document.createElement("optgroup");
-      group.label = region;
-      regions.set(region, group);
-    }
+    if (!regions.has(region)) regions.set(region, el("optgroup", { label: region }));
     regions.get(region).append(new Option(place.join(", ").replaceAll("_", " "), zone));
   });
-  zoneSelect().append(...regions.values());
+  list.append(...regions.values());
 }
 
 function formValues() {
   const values = {};
-  $$("#settings-form [name]").forEach((input) => {
-    if (input.type === "radio") {
-      if (input.checked) values[input.name] = input.value;
-    } else if (input.type === "checkbox") {
-      values[input.name] = String(input.checked);
-    } else {
-      values[input.name] = input.value;
-    }
+  inputs().forEach(({ name, type, value, checked }) => {
+    if (type === "checkbox") values[name] = String(checked); else if (type !== "radio" || checked) values[name] = value;
   });
   return values;
 }
@@ -43,39 +34,37 @@ function applyMode(mode) {
 
 export async function open() {
   const s = await api("/api/settings");
-  $$("#settings-form [name]").forEach((input) => {
-    const value = s[input.name];
+  const zones = input("schedule.zone");
+  if (!Array.from(zones.options).some((o) => o.value === s["schedule.zone"])) zones.add(new Option(s["schedule.zone"]));
+  inputs().forEach((i) => {
+    const value = s[i.name];
     if (value === undefined) return;
-    if (input.type === "radio") input.checked = input.value === value;
-    else if (input.type === "checkbox") input.checked = value === "true";
-    else {
-      if (input.name === "schedule.zone" && !zoneOption(value)) input.add(new Option(value));
-      input.value = value;
-    }
+    if (i.type === "radio") i.checked = i.value === value;
+    else if (i.type === "checkbox") i.checked = value === "true";
+    else i.value = value;
   });
-  const password = $('#settings-form [name="api.password"]');
+  const password = input("api.password");
   password.value = "";
   password.placeholder = s["api.password-set"] === "true" ? t("settings.passwordSaved") : "";
   applyMode(s["ui.mode"]);
   showProblems([]);
-  $("#settings-result").textContent = "";
+  say("");
+}
+
+/** Says next to the buttons what came out. */
+function say(text, failed = false) {
+  setText($("#settings-result"), text);
+  $("#settings-result").classList.toggle("bad", failed);
 }
 
 function showProblems(problems) {
   const box = $("#problems");
-  $$("#settings-form .invalid").forEach((el) => el.classList.remove("invalid"));
+  const wrong = problems.map((p) => p.split(/[ =]/)[0]);
+  inputs().forEach((i) => i.setAttribute("aria-invalid", wrong.includes(i.name)));
   box.hidden = problems.length === 0;
   if (!problems.length) return;
-  box.innerHTML = "<strong></strong><ul></ul>";
-  $("strong", box).textContent = t("settings.fix");
-  problems.forEach((p) => {
-    const key = p.split(/[ =]/)[0];
-    const field = $(`#settings-form [name="${CSS.escape(key)}"]`);
-    const li = document.createElement("li");
-    li.textContent = readableProblem(p, key, field);
-    $("ul", box).appendChild(li);
-    if (field) field.classList.add("invalid");
-  });
+  box.replaceChildren(el("strong", { textContent: t("settings.fix") }),
+    el("ul", {}, ...problems.map((p, i) => el("li", { textContent: readableProblem(p, wrong[i], input(wrong[i])) }))));
   box.scrollIntoView({ block: "nearest" }); // the buttons are at the other end of the form
 }
 
@@ -92,35 +81,26 @@ function readableProblem(problem, key, field) {
 
 async function saveSettings(event) {
   event.preventDefault();
-  const result = $("#settings-result");
   try {
     await api("/api/settings", { method: "PUT", body: formValues() });
-    showProblems([]);
-    result.textContent = t("settings.saved");
-    result.className = "result ok";
     await open();
-    result.textContent = t("settings.saved");
+    say(t("settings.saved"));
     await loadStatus();
   } catch (e) {
     if (e.body && e.body.problems) showProblems(e.body.problems); else reportError(e);
-    result.textContent = t("settings.notSaved");
-    result.className = "result bad";
+    say(t("settings.notSaved"), true);
   }
 }
 
 async function testConnection() {
-  const result = $("#settings-result");
   showProblems([]);
-  result.textContent = t("settings.testing");
-  result.className = "result";
+  say(t("settings.testing"));
   try {
     const r = await api("/api/settings/test", { method: "POST", body: formValues() });
     showProblems(r.problems);
-    result.textContent = serverText(r.message);
-    result.className = `result ${r.ok ? "ok" : "bad"}`;
+    say(serverText(r.message), !r.ok);
   } catch (e) {
-    result.textContent = serverText(e.message);
-    result.className = "result bad";
+    say(serverText(e.message), true);
   }
 }
 
@@ -139,5 +119,5 @@ export function start() {
   $("#settings-form").addEventListener("submit", saveSettings);
   $("#test-button").addEventListener("click", testConnection);
   $("#quit-button").addEventListener("click", quit);
-  $$('#settings-form [name="ui.mode"]').forEach((r) => r.addEventListener("change", () => applyMode(r.value)));
+  inputs().filter((i) => i.name === "ui.mode").forEach((r) => r.addEventListener("change", () => applyMode(r.value)));
 }

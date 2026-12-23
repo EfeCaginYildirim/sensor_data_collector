@@ -26,7 +26,8 @@ class SettingsUiTest extends AbstractUiTest {
             "“First day to collect” is required"});
         assertThat(page.locator("#problems")).isInViewport();
         assertThat(page.locator("#settings-result")).hasText(result);
-        assertThat(field("Base URL")).hasClass("invalid");
+        assertThat(field("Base URL")).hasAttribute("aria-invalid", "true");
+        assertThat(field("Parallel requests")).hasAttribute("aria-invalid", "false");
         assertEquals("demo", service.settingsForDisplay().get("ui.mode"));
     }
 
@@ -60,7 +61,7 @@ class SettingsUiTest extends AbstractUiTest {
                 button(button).click();
                 assertThat(page.locator("#problems li")).hasText("“Password” must be entered again, because the base URL has changed");
             }
-            assertThat(field("Password")).hasClass("invalid");
+            assertThat(field("Password")).hasAttribute("aria-invalid", "true");
             assertEquals(List.of(), other.requests());
 
             field("Password").fill("secret");

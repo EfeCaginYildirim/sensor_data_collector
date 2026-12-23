@@ -146,6 +146,6 @@ export async function loadStatus() {
   if (!s.running) state.runId = s.runId;
   setText($("#status"), t(s.mode === "demo" ? "status.demo" : "status.api"));
   setText($("#version"), t("settings.version", { version: s.version }));
-  setText($("#data-dir"), t("status.dataDir", { dir: s.dataDirectory }));
+  setText($("#data-dir"), s.dataDirectory);
   return s;
 }

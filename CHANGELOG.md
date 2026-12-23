@@ -20,6 +20,8 @@ What changes for the people who use the app or the collector. Dates and download
 - The Data tab says in one bar what will be exported, and each part of the bar opens to change it.
   Every selected monitor has a strip with exactly the rows of the file. To leave out a time range,
   drag across a strip, or click on the monitor's name to write the times.
+- The Settings tab shows the fields of a data source right below it, and the buttons and the result
+  of the connection test stay in sight.
 
 ### Fixed
 
