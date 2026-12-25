@@ -30,8 +30,11 @@ What changes for the people who use the app or the collector. Dates and download
 
 ### Fixed
 
-- Collecting a very long history of many monitors, such as ten years of 100, no longer runs out of
-  memory. Before, that could even damage the database, so that the app did not start any more.
+- Collecting and showing a very long history of many monitors, such as ten years of 100, no longer
+  runs out of memory. Before, that could even damage the database, so that the app did not start any
+  more.
+- A long history no longer slows the strips down: the app reads the chosen time range only, not
+  everything that was ever collected.
 - After a change of the data source, the Collect tab no longer shows the last run of the other one.
 - In the demo, both bearings of a motor turn at the same speed. In demo data collected before, the
   speed of some bearings changes from the next collection on.
