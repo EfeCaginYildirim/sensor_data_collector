@@ -1,5 +1,6 @@
 package io.github.efecaginyildirim.collector.persistence;
 
+import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.persistence.MotorDataReader.MonitorSummary;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -8,8 +9,17 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static io.github.efecaginyildirim.collector.persistence.Batches.T0;
 import static io.github.efecaginyildirim.collector.persistence.Batches.batch;
@@ -53,6 +63,28 @@ class H2RepositoryTest extends AbstractRepositoryTest {
 
             old.save(batch(101, T0.plus(Duration.ofDays(3)), 2));
             assertEquals(T0.plus(Duration.ofDays(5)), old.watermark(101).orElseThrow());
+        }
+    }
+
+    /** If it had to sort by the monitor as well, H2 would forget the time range and read all rows of the monitor. */
+    @Test
+    void aDatasetQueryReadsNothingOutsideItsTimeRange() throws SQLException {
+        String url = H2Database.withSettings("jdbc:h2:mem:plan");
+        try (JdbcMotorDataRepository store = H2Database.open(url, "sa", "")) {
+            store.initialize();
+            store.save(batch(101, T0, 10));
+            try (Connection c = DriverManager.getConnection(url, "sa", "");
+                 PreparedStatement ps = c.prepareStatement("EXPLAIN ANALYZE " + JdbcMotorDataRepository.datasetSql(List.of(ComputedFeature.RPM)))) {
+                ps.setInt(1, 101);
+                ps.setObject(2, LocalDateTime.ofInstant(T0.plus(Duration.ofDays(5)), ZoneOffset.UTC));
+                ps.setObject(3, LocalDateTime.ofInstant(T0.plus(Duration.ofDays(6)), ZoneOffset.UTC));
+                try (ResultSet plan = ps.executeQuery()) {
+                    assertTrue(plan.next());
+                    Matcher rowsRead = Pattern.compile("scanCount: (\\d+)").matcher(plan.getString(1));
+                    assertTrue(rowsRead.find());
+                    assertTrue(Integer.parseInt(rowsRead.group(1)) < 10, "4 of 40 rows are in the range: " + plan.getString(1));
+                }
+            }
         }
     }
 

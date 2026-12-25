@@ -186,10 +186,8 @@ class JdbcMotorDataRepositoryTest {
 
     @Test
     void datasetSqlUsesOnlyWhitelistedColumnsAndBindParameters() {
-        DatasetQuery q = new DatasetQuery(List.of(1, 2, 3), DAY, List.of(ComputedFeature.LOAD, ComputedFeature.BPFO));
-        String sql = JdbcMotorDataRepository.datasetSql(q);
-        assertTrue(sql.startsWith("SELECT monitor_id, sample_time, [load], [bpfo] FROM dbo.computed_feature"), sql);
-        assertTrue(sql.contains("monitor_id IN (?, ?, ?)"));
+        String sql = JdbcMotorDataRepository.datasetSql(List.of(ComputedFeature.LOAD, ComputedFeature.BPFO));
+        assertTrue(sql.startsWith("SELECT sample_time, [load], [bpfo] FROM dbo.computed_feature WHERE monitor_id = ? AND"), sql);
     }
 
     @Test
