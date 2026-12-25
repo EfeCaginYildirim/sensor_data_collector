@@ -316,7 +316,7 @@ Invalid configuration is reported all at once, with every problem listed, includ
 | `collection.chunk` | `P30D` | Longest range per request |
 | `collection.run-deadline` | `PT30M` | Time budget of one run |
 | `db.url`, `db.user`, `db.password` | — | `jdbc:sqlserver:…` (user and password required) or `jdbc:h2:file:…` (optional); omit and use `--in-memory` to try without |
-| `output.snapshot-dir` | — | Write a JSON archive of each run |
+| `output.snapshot-dir` | — | Write a JSON archive of each run (keeps the whole run in memory, so not for years of history) |
 | `output.log-dir` | — | Rotating log files (5 × 10 MB) |
 | `schedule.daily-time`, `schedule.zone` | `09:00`, `UTC` | Daemon schedule |
 

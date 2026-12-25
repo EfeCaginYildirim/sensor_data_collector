@@ -54,9 +54,10 @@ import java.util.function.Supplier;
  *       first, so they tend to finish first.</li>
  *   <li>The calling thread is the only writer. It saves monitors in the order they finish, so
  *       database work overlaps with the remaining downloads and no write contention arises.</li>
- *   <li>What has been fetched stays in memory until it is saved. Therefore only two monitors are in
- *       progress at a time, or more if two are not enough to keep all request slots busy: a slow
- *       database slows the downloads down instead of filling the memory.</li>
+ *   <li>What has been fetched stays in memory until it is saved, or until the end of the run if there
+ *       is a snapshot to write. Therefore only two monitors are in progress at a time, or more if two
+ *       are not enough to keep all request slots busy: a slow database slows the downloads down
+ *       instead of filling the memory.</li>
  *   <li>A run has a deadline. Monitors not finished by then are reported as failed and their
  *       requests are interrupted; nothing partial is written for them.</li>
  *   <li>{@link #stop()} ends a run early in the same way. The calling thread is only ever
