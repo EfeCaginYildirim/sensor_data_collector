@@ -395,10 +395,7 @@ public final class JdbcMotorDataRepository implements MotorDataRepository, Motor
                 ps.setInt(i++, id);
             }
             ps.setObject(i++, utc(query.window().start()));
-            ps.setObject(i++, utc(query.window().end()));
-            if (query.limit().isPresent()) {
-                ps.setInt(i, query.limit().getAsInt());
-            }
+            ps.setObject(i, utc(query.window().end()));
             ps.setFetchSize(1_000);
             long rows = 0;
             int width = query.features().size();
@@ -426,8 +423,7 @@ public final class JdbcMotorDataRepository implements MotorDataRepository, Motor
         return "SELECT monitor_id, sample_time, " + columns(query.features())
             + " FROM dbo.computed_feature WHERE monitor_id IN ("
             + String.join(", ", Collections.nCopies(query.monitorIds().size(), "?"))
-            + ") AND sample_time >= ? AND sample_time < ? ORDER BY monitor_id, sample_time"
-            + (query.limit().isPresent() ? " OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY" : "");
+            + ") AND sample_time >= ? AND sample_time < ? ORDER BY monitor_id, sample_time";
     }
 
     // ─── Run history ─────────────────────────────────────────────────────────────

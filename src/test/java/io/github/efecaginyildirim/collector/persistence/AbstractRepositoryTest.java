@@ -29,7 +29,6 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.StringJoiner;
 import java.util.TimeZone;
 
@@ -247,7 +246,7 @@ abstract class AbstractRepositoryTest {
         repo.save(batch(102, T0, 3));
         TimeWindow day2 = new TimeWindow(T0.plus(Duration.ofDays(1)), T0.plus(Duration.ofDays(2)));
         DatasetQuery q = new DatasetQuery(List.of(102, 101), day2,
-            List.of(ComputedFeature.RPM, ComputedFeature.TA, ComputedFeature.KURTACCLX), OptionalInt.empty());
+            List.of(ComputedFeature.RPM, ComputedFeature.TA, ComputedFeature.KURTACCLX));
 
         List<DatasetRow> rows = new ArrayList<>();
         long n = repo.query(q, rows::add);
@@ -261,15 +260,6 @@ abstract class AbstractRepositoryTest {
         assertEquals(1481.0, first.value(0).orElseThrow(), "RPM of day index 1");
         assertTrue(first.value(1).isEmpty(), "TA was never reported");
         assertEquals(3.0, first.value(2).orElseThrow());
-    }
-
-    @Test
-    void datasetQueryHonoursTheLimit() {
-        repo.save(batch(101, T0, 10));
-        List<DatasetRow> rows = new ArrayList<>();
-        assertEquals(5, repo.query(DatasetQuery.allFeatures(List.of(101), ALL).withLimit(5), rows::add));
-        assertEquals(T0, rows.get(0).time());
-        assertEquals(29, rows.get(0).values().size());
     }
 
     // ─── Run history ─────────────────────────────────────────────────────────────
