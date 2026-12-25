@@ -163,8 +163,9 @@ flowchart LR
    from the database, so downtime of any length is caught up without gaps; the overlap (3 days by
    default) picks up late or corrected samples.
 2. **Fetch in parallel.** Each window is split into 30-day chunks; every chunk needs two requests
-   (daily aggregates and computed features). All requests of all monitors run on virtual threads,
-   and a fair `Semaphore` caps how many are in flight to respect the vendor's rate limit.
+   (daily aggregates and computed features). The requests run on virtual threads, and a fair
+   `Semaphore` caps how many are in flight to respect the vendor's rate limit. Only as many
+   monitors as needed to fill the slots are in progress, so a slow database never fills the memory.
 3. **Keep only what is gap-free.** If chunk *k* fails, only chunks *0…k−1* are saved and the
    watermark stops there. The next run resumes at that point.
 4. **Write once, atomically.** The calling thread is the only writer. Per monitor, one transaction
@@ -226,7 +227,7 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 405 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+The suite has 407 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
 95 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
 tries it out in the finished package.
 Another 94 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
@@ -315,7 +316,7 @@ Invalid configuration is reported all at once, with every problem listed, includ
 | `collection.chunk` | `P30D` | Longest range per request |
 | `collection.run-deadline` | `PT30M` | Time budget of one run |
 | `db.url`, `db.user`, `db.password` | — | `jdbc:sqlserver:…` (user and password required) or `jdbc:h2:file:…` (optional); omit and use `--in-memory` to try without |
-| `output.snapshot-dir` | — | Write a JSON archive of each run |
+| `output.snapshot-dir` | — | Write a JSON archive of each run (keeps the whole run in memory, so not for years of history) |
 | `output.log-dir` | — | Rotating log files (5 × 10 MB) |
 | `schedule.daily-time`, `schedule.zone` | `09:00`, `UTC` | Daemon schedule |
 

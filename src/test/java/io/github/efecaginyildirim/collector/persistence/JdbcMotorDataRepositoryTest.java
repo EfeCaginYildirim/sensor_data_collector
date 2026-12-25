@@ -14,7 +14,6 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.OptionalInt;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
@@ -187,20 +186,16 @@ class JdbcMotorDataRepositoryTest {
 
     @Test
     void datasetSqlUsesOnlyWhitelistedColumnsAndBindParameters() {
-        DatasetQuery q = new DatasetQuery(List.of(1, 2, 3), DAY, List.of(ComputedFeature.LOAD, ComputedFeature.BPFO), OptionalInt.of(10));
-        String sql = JdbcMotorDataRepository.datasetSql(q);
-        assertTrue(sql.startsWith("SELECT monitor_id, sample_time, [load], [bpfo] FROM dbo.computed_feature"), sql);
-        assertTrue(sql.contains("monitor_id IN (?, ?, ?)"));
-        assertTrue(sql.endsWith("FETCH NEXT ? ROWS ONLY"));
+        String sql = JdbcMotorDataRepository.datasetSql(List.of(ComputedFeature.LOAD, ComputedFeature.BPFO));
+        assertTrue(sql.startsWith("SELECT sample_time, [load], [bpfo] FROM dbo.computed_feature WHERE monitor_id = ? AND"), sql);
     }
 
     @Test
     void datasetQueryValidatesItsInput() {
-        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(), DAY, List.of(ComputedFeature.RPM), OptionalInt.empty()));
-        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(1, 1), DAY, List.of(ComputedFeature.RPM), OptionalInt.empty()));
-        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(1), DAY, List.of(), OptionalInt.empty()));
+        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(), DAY, List.of(ComputedFeature.RPM)));
+        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(1, 1), DAY, List.of(ComputedFeature.RPM)));
+        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(1), DAY, List.of()));
         assertThrows(IllegalArgumentException.class,
-            () -> new DatasetQuery(List.of(1), DAY, List.of(ComputedFeature.RPM, ComputedFeature.RPM), OptionalInt.empty()));
-        assertThrows(IllegalArgumentException.class, () -> new DatasetQuery(List.of(1), DAY, List.of(ComputedFeature.RPM), OptionalInt.of(0)));
+            () -> new DatasetQuery(List.of(1), DAY, List.of(ComputedFeature.RPM, ComputedFeature.RPM)));
     }
 }

@@ -10,7 +10,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.function.Consumer;
 
 /**
@@ -53,7 +52,7 @@ public final class DatasetPipeline {
     public static Stats run(MotorDataReader reader, DatasetSpec spec, List<SampleExclusion> exclusions,
                             Consumer<DatasetRow> sink) {
         Run run = new Run(spec, spec.applyManualExclusions() ? List.copyOf(exclusions) : List.of(), sink);
-        reader.query(new DatasetQuery(spec.monitorIds(), spec.window(), spec.columnsToRead(), OptionalInt.empty()), run::accept);
+        reader.query(new DatasetQuery(spec.monitorIds(), spec.window(), spec.columnsToRead()), run::accept);
         run.finish();
         return run.stats();
     }

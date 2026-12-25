@@ -388,28 +388,23 @@ public final class JdbcMotorDataRepository implements MotorDataRepository, Motor
 
     @Override
     public long query(DatasetQuery query, Consumer<DatasetRow> sink) {
-        String sql = datasetSql(query);
-        try (Connection c = connections.open(); PreparedStatement ps = c.prepareStatement(sql)) {
-            int i = 1;
-            for (int id : query.monitorIds()) {
-                ps.setInt(i++, id);
-            }
-            ps.setObject(i++, utc(query.window().start()));
-            ps.setObject(i++, utc(query.window().end()));
-            if (query.limit().isPresent()) {
-                ps.setInt(i, query.limit().getAsInt());
-            }
+        try (Connection c = connections.open(); PreparedStatement ps = c.prepareStatement(datasetSql(query.features()))) {
+            ps.setObject(2, utc(query.window().start()));
+            ps.setObject(3, utc(query.window().end()));
             ps.setFetchSize(1_000);
             long rows = 0;
             int width = query.features().size();
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    List<Double> values = new ArrayList<>(width);
-                    for (int col = 0; col < width; col++) {
-                        values.add(rs.getObject(3 + col, Double.class));
+            for (int id : query.monitorIds().stream().sorted().toList()) {
+                ps.setInt(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        List<Double> values = new ArrayList<>(width);
+                        for (int col = 0; col < width; col++) {
+                            values.add(rs.getObject(2 + col, Double.class));
+                        }
+                        sink.accept(new DatasetRow(id, instant(rs, 1), values));
+                        rows++;
                     }
-                    sink.accept(new DatasetRow(rs.getInt(1), instant(rs, 2), values));
-                    rows++;
                 }
             }
             return rows;
@@ -419,15 +414,13 @@ public final class JdbcMotorDataRepository implements MotorDataRepository, Motor
     }
 
     /**
-     * Builds the dataset SELECT. Column names come only from {@link ComputedFeature}; every value
-     * is a bind parameter.
+     * Builds the SELECT for one monitor of a dataset. With one at a time, the database goes straight
+     * to the time range. Column names come only from {@link ComputedFeature}; every value is a bind
+     * parameter.
      */
-    static String datasetSql(DatasetQuery query) {
-        return "SELECT monitor_id, sample_time, " + columns(query.features())
-            + " FROM dbo.computed_feature WHERE monitor_id IN ("
-            + String.join(", ", Collections.nCopies(query.monitorIds().size(), "?"))
-            + ") AND sample_time >= ? AND sample_time < ? ORDER BY monitor_id, sample_time"
-            + (query.limit().isPresent() ? " OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY" : "");
+    static String datasetSql(List<ComputedFeature> features) {
+        return "SELECT sample_time, " + columns(features) + " FROM dbo.computed_feature"
+            + " WHERE monitor_id = ? AND sample_time >= ? AND sample_time < ? ORDER BY sample_time";
     }
 
     // ─── Run history ─────────────────────────────────────────────────────────────

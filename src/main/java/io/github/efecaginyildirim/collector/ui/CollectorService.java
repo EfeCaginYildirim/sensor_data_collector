@@ -52,7 +52,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -245,13 +244,13 @@ public final class CollectorService implements AutoCloseable {
             return List.of();
         }
         TimeWindow window = new TimeWindow(from.minus(Strip.LEAD), clock.instant().plus(Duration.ofDays(1)));
-        Map<Integer, List<Strip.Sample>> samples = new HashMap<>();
-        store.query(new DatasetQuery(ids, window, List.of(feature), OptionalInt.empty()), row -> addSample(samples, row, 0));
+        Map<Integer, Strip.Samples> samples = new HashMap<>();
+        store.query(new DatasetQuery(ids, window, List.of(feature)), row -> addSample(samples, row, 0));
         return Strip.of(ids, samples, from, maxPoints);
     }
 
-    private static void addSample(Map<Integer, List<Strip.Sample>> samples, DatasetRow row, int column) {
-        samples.computeIfAbsent(row.monitorId(), id -> new ArrayList<>()).add(new Strip.Sample(row.time(), row.values().get(column)));
+    private static void addSample(Map<Integer, Strip.Samples> samples, DatasetRow row, int column) {
+        samples.computeIfAbsent(row.monitorId(), id -> new Strip.Samples()).add(row.time(), row.values().get(column));
     }
 
     // ─── Datasets ────────────────────────────────────────────────────────────────
@@ -324,7 +323,7 @@ public final class CollectorService implements AutoCloseable {
             throw new IllegalArgumentException("column " + feature.apiName() + " is not selected");
         }
         MotorDataReaderAndExclusions store = store();
-        Map<Integer, List<Strip.Sample>> samples = new HashMap<>();
+        Map<Integer, Strip.Samples> samples = new HashMap<>();
         DatasetPipeline.run(store.reader(), spec, store.exclusions(spec), row -> addSample(samples, row, column));
         return Strip.of(spec.monitorIds(), samples, Instant.EPOCH, maxPoints);
     }
