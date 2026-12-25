@@ -1,6 +1,6 @@
 package io.github.efecaginyildirim.collector.ui;
 
-import io.github.efecaginyildirim.collector.ui.Strip.Sample;
+import io.github.efecaginyildirim.collector.ui.Strip.Samples;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -20,13 +20,21 @@ class StripTest {
 
     static final Instant T0 = Instant.parse("2025-01-01T00:00:00Z");
 
+    private record Sample(Instant time, Double value) { }
+
     /** Two samples a day, 12 hours apart. */
     static List<Sample> samples(int days, IntToDoubleFunction value) {
         return IntStream.range(0, 2 * days).mapToObj(i -> new Sample(T0.plus(Duration.ofHours(12L * i)), value.applyAsDouble(i))).toList();
     }
 
+    private static Samples collected(List<Sample> samples) {
+        Samples s = new Samples();
+        samples.forEach(sample -> s.add(sample.time(), sample.value()));
+        return s;
+    }
+
     private static Strip strip(List<Sample> samples, Instant from, int maxPoints) {
-        return Strip.of(List.of(7), Map.of(7, samples), from, maxPoints).get(0);
+        return Strip.of(List.of(7), Map.of(7, collected(samples)), from, maxPoints).get(0);
     }
 
     @Test
@@ -56,7 +64,7 @@ class StripTest {
     @Test
     void allStripsAreAveragedOverTheSameTimeSoThatNoneLooksSmootherThanTheOthers() {
         List<Sample> all = samples(100, i -> i % 2);
-        List<Strip> strips = Strip.of(List.of(1, 2), Map.of(1, all, 2, all.subList(0, 100)), Instant.EPOCH, 150);
+        List<Strip> strips = Strip.of(List.of(1, 2), Map.of(1, collected(all), 2, collected(all.subList(0, 100))), Instant.EPOCH, 150);
 
         assertEquals(Collections.nCopies(100, 0.5), strips.get(0).values(), "200 samples are too many");
         assertEquals(Collections.nCopies(50, 0.5), strips.get(1).values(), "100 are not, but the strips are on the same paper");
