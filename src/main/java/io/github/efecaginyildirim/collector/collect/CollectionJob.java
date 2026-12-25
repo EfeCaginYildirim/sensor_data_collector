@@ -21,7 +21,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,11 +49,14 @@ import java.util.function.Supplier;
  * <h2>Concurrency model</h2>
  * <ul>
  *   <li>Every monitor's window is split into chunks; each chunk needs two requests (basic and
- *       computed features). All requests of all monitors run on virtual threads, and a fair
- *       {@link Semaphore} caps how many are in flight to protect the vendor's rate limit.
- *       Older chunks are submitted first, so they tend to finish first.</li>
+ *       computed features). The requests run on virtual threads, and a fair {@link Semaphore} caps
+ *       how many are in flight to protect the vendor's rate limit. Older chunks are submitted
+ *       first, so they tend to finish first.</li>
  *   <li>The calling thread is the only writer. It saves monitors in the order they finish, so
  *       database work overlaps with the remaining downloads and no write contention arises.</li>
+ *   <li>What has been fetched stays in memory until it is saved. Therefore only two monitors are in
+ *       progress at a time, or more if two are not enough to keep all request slots busy: a slow
+ *       database slows the downloads down instead of filling the memory.</li>
  *   <li>A run has a deadline. Monitors not finished by then are reported as failed and their
  *       requests are interrupted; nothing partial is written for them.</li>
  *   <li>{@link #stop()} ends a run early in the same way. The calling thread is only ever
@@ -221,22 +227,26 @@ public final class CollectionJob {
         Map<Integer, MonitorOutcome> outcomes = new LinkedHashMap<>();
         List<MonitorBatch> saved = new ArrayList<>();
         long deadline = startNanos + config.runDeadline().toNanos();
+        Deque<MonitorPlan> waiting = new ArrayDeque<>();
+        for (int id : config.monitorIds()) {
+            planMonitor(id, plant, now, outcomes, listener).ifPresent(waiting::add);
+        }
 
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
             Semaphore permits = new Semaphore(maxConcurrentRequests, true);
             BlockingQueue<MonitorFetch> finished = new LinkedBlockingQueue<>();
-            Map<Integer, MonitorPlan> pending = new LinkedHashMap<>();
-
-            for (int id : config.monitorIds()) {
-                planMonitor(id, plant, now, outcomes, listener).ifPresent(plan -> {
-                    pending.put(id, plan);
-                    listener.monitorPlanned(id, plan.chunks());
+            Map<Integer, MonitorPlan> pending = new LinkedHashMap<>(); // being fetched, or fetched but not saved
+            Runnable fetchMore = () -> {
+                while (!waiting.isEmpty() && (pending.size() < 2 || chunks(pending.values()) < maxConcurrentRequests)) {
+                    MonitorPlan plan = waiting.remove();
+                    pending.put(plan.monitorId(), plan);
                     fetch(plan, executor, permits, listener).whenComplete((chunks, error) ->
                         finished.add(new MonitorFetch(plan, chunks, error)));
-                });
-            }
+                }
+            };
 
             String abortReason = null;
+            fetchMore.run();
             while (!pending.isEmpty()) {
                 long remaining = deadline - System.nanoTime();
                 MonitorFetch f;
@@ -256,6 +266,7 @@ public final class CollectionJob {
                     break;
                 }
                 pending.remove(f.plan().monitorId());
+                fetchMore.run(); // so that fetching goes on while this monitor is saved
                 MonitorOutcome outcome = persist(f, now, saved);
                 outcomes.put(outcome.monitorId(), outcome);
                 listener.monitorFinished(outcome);
@@ -263,6 +274,7 @@ public final class CollectionJob {
             }
             if (!pending.isEmpty()) {
                 executor.shutdownNow();
+                waiting.forEach(p -> pending.put(p.monitorId(), p));
                 for (MonitorPlan p : pending.values()) {
                     MonitorOutcome outcome = MonitorOutcome.failed(p.monitorId(), Optional.of(p.window()), p.watermark(), abortReason);
                     outcomes.put(p.monitorId(), outcome);
@@ -278,9 +290,7 @@ public final class CollectionJob {
     private Optional<MonitorPlan> planMonitor(int id, Plant plant, Instant now, Map<Integer, MonitorOutcome> outcomes,
                                               SafeListener listener) {
         Optional<MonitorPlan> plan = plan(id, plant, now, outcomes);
-        if (plan.isEmpty()) {
-            listener.monitorFinished(outcomes.get(id));
-        }
+        plan.ifPresentOrElse(p -> listener.monitorPlanned(id, p.chunks()), () -> listener.monitorFinished(outcomes.get(id)));
         return plan;
     }
 
@@ -305,6 +315,10 @@ public final class CollectionJob {
             return Optional.empty();
         }
         return Optional.of(new MonitorPlan(placement.get(), window.get(), watermark, window.get().split(config.chunk())));
+    }
+
+    private static int chunks(Collection<MonitorPlan> plans) {
+        return plans.stream().mapToInt(p -> p.chunks().size()).sum();
     }
 
     private CompletableFuture<List<ChunkResult>> fetch(MonitorPlan plan, ExecutorService executor, Semaphore permits,

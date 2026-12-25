@@ -27,11 +27,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.random.RandomGenerator;
 import java.util.stream.Stream;
 
@@ -253,6 +256,35 @@ class CollectionJobTest {
 
         assertTrue(server.maxConcurrentRequests() <= 3, "max in flight: " + server.maxConcurrentRequests());
         assertTrue(server.maxConcurrentRequests() >= 2, "requests should overlap: " + server.maxConcurrentRequests());
+    }
+
+    @Test
+    @Timeout(10)
+    void fetchingDoesNotRunAheadOfTheSaving() {
+        // Regression: everything was fetched at once and kept in memory until it was saved.
+        List<Long> inMemory = new ArrayList<>(); // the monitors that have been requested but not saved, at each save
+        repo.beforeEachSave(() -> {
+            LockSupport.parkNanos(Duration.ofMillis(200).toNanos()); // enough time to fetch all of them
+            long requested = server.requests().stream().flatMap(r -> r.monitorId().stream()).distinct().count();
+            inMemory.add(requested - inMemory.size());
+        });
+
+        assertEquals(Status.SUCCESS, job().run().status());
+
+        assertEquals(MONITORS.size(), inMemory.size());
+        assertEquals(3, Collections.max(inMemory), () -> "the one being saved and the next two: " + inMemory);
+    }
+
+    @Test
+    void monitorsWithLittleToFetchShareTheRequestSlots() {
+        job().run();
+        clock.advance(Duration.ofDays(1)); // two requests for each of the five monitors
+        server.resetRecording();
+        server.setLatency(Duration.ofMillis(100));
+
+        job(config(MONITORS, Duration.ofDays(3), Duration.ofSeconds(30)), 8).run();
+
+        assertTrue(server.maxConcurrentRequests() > 4, "max in flight: " + server.maxConcurrentRequests());
     }
 
     @Test

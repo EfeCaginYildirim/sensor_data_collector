@@ -163,8 +163,9 @@ flowchart LR
    from the database, so downtime of any length is caught up without gaps; the overlap (3 days by
    default) picks up late or corrected samples.
 2. **Fetch in parallel.** Each window is split into 30-day chunks; every chunk needs two requests
-   (daily aggregates and computed features). All requests of all monitors run on virtual threads,
-   and a fair `Semaphore` caps how many are in flight to respect the vendor's rate limit.
+   (daily aggregates and computed features). The requests run on virtual threads, and a fair
+   `Semaphore` caps how many are in flight to respect the vendor's rate limit. Only as many
+   monitors as needed to fill the slots are in progress, so a slow database never fills the memory.
 3. **Keep only what is gap-free.** If chunk *k* fails, only chunks *0…k−1* are saved and the
    watermark stops there. The next run resumes at that point.
 4. **Write once, atomically.** The calling thread is the only writer. Per monitor, one transaction
