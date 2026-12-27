@@ -162,16 +162,18 @@ class DesktopAppTest {
     }
 
     @Test
-    void theWindowKnowsTheLanguageAndWhetherACollectionRuns() throws Exception {
+    void theWindowKnowsTheLanguageTheColoursAndWhetherACollectionRuns() throws Exception {
         launchInWindow();
         assertEquals("en", window.host.get().language(), "known before the server is up");
+        assertEquals("system", window.host.get().colors());
         URI page = window.awaitPage();
         assertFalse(window.host.get().collecting());
 
         send(page, "PUT", "/api/language", "{\"language\":\"fr\"}");
         assertEquals("fr", window.host.get().language());
 
-        send(page, "PUT", "/api/settings", "{\"demo.monitors\":\"100\",\"demo.history-days\":\"3650\"}");
+        send(page, "PUT", "/api/settings", "{\"ui.colors\":\"dark\",\"demo.monitors\":\"100\",\"demo.history-days\":\"3650\"}");
+        assertEquals("dark", window.host.get().colors());
         assertEquals(202, post(page, "/api/runs", "{}").statusCode());
         assertTrue(window.host.get().collecting());
     }

@@ -16,6 +16,9 @@ public interface WindowToolkit {
         /** @return language for the window's own texts, {@code en} or {@code fr} */
         String language();
 
+        /** @return colours the user wants, {@code system}, {@code light} or {@code dark} */
+        String colors();
+
         /** @return folder for the web view's cache, on systems where the app may choose one; created when needed */
         Path webViewFolder();
 

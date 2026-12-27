@@ -51,11 +51,13 @@ public final class UiServer implements AutoCloseable {
     static final String COOKIE = "sdc_session";
     private static final Map<String, String> CONTENT_TYPES = Map.of(
         "html", "text/html; charset=utf-8", "css", "text/css; charset=utf-8",
-        "js", "text/javascript; charset=utf-8", "svg", "image/svg+xml", "png", "image/png", "ico", "image/x-icon");
+        "js", "text/javascript; charset=utf-8", "woff2", "font/woff2", "svg", "image/svg+xml", "png", "image/png",
+        "ico", "image/x-icon");
     static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
         + "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
     private final HttpServer server;
+    private final CollectorService service;
     private final ExecutorService executor;
     private final UiApi api;
     private final String session = randomToken();
@@ -63,6 +65,7 @@ public final class UiServer implements AutoCloseable {
 
     private UiServer(HttpServer server, CollectorService service, Runnable onShutdownRequest, Optional<AppWindow> window) {
         this.server = server;
+        this.service = service;
         this.api = new UiApi(service, onShutdownRequest, window, this::newLinkToken);
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);
@@ -200,10 +203,22 @@ public final class UiServer implements AutoCloseable {
             }
             body = in.readAllBytes();
         }
+        if (path.equals("/dark.css")) {
+            body = darkStyles(new String(body, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
+        }
         if (extension.equals("html")) {
             ex.getResponseHeaders().set("Content-Security-Policy", CSP);
         }
         Http.send(ex, 200, type, body);
+    }
+
+    /** Decided here and not by the page, which would first show up in the wrong colours. */
+    private String darkStyles(String css) {
+        return switch (service.colors()) {
+            case "dark" -> css;
+            case "light" -> "";
+            default -> "@media (prefers-color-scheme: dark) {\n" + css + "}\n";
+        };
     }
 
     private void handleApi(HttpExchange ex, String path) throws IOException {

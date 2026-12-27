@@ -10,13 +10,13 @@ import java.util.List;
  * Receives progress events of a {@link CollectionJob} run, e.g. to drive a progress bar.
  *
  * <p>Event order for one run: {@link #runStarted}, then for each monitor {@link #monitorPlanned}
- * (unless it fails during planning or is up to date), any number of {@link #chunkFinished} and one
- * {@link #monitorFinished}; finally {@link #runFinished}. A monitor that fails before any
- * request only gets {@link #monitorFinished}.
+ * (unless it fails during planning or is up to date), any number of {@link #chunkStarted} and
+ * {@link #chunkFinished} and one {@link #monitorFinished}; finally {@link #runFinished}. A monitor
+ * that fails before any request only gets {@link #monitorFinished}.
  *
- * <p>{@link #chunkFinished} is called from worker threads, possibly concurrently; all other events
- * come from the thread that called {@link CollectionJob#run(RunListener)}. A listener that throws
- * is logged and otherwise ignored — it can never break a run.
+ * <p>The events of chunks are called from worker threads, possibly concurrently; all others come
+ * from the thread that called {@link CollectionJob#run(RunListener)}. A listener that throws is
+ * logged and otherwise ignored — it can never break a run.
  */
 public interface RunListener {
 
@@ -32,10 +32,17 @@ public interface RunListener {
 
     /**
      * @param monitorId monitor id
-     * @param window    window that will be collected
-     * @param chunks    number of chunks; {@code 2 * chunks} requests will be made
+     * @param chunks    what will be collected, oldest first; each chunk needs two requests
      */
-    default void monitorPlanned(int monitorId, TimeWindow window, int chunks) { }
+    default void monitorPlanned(int monitorId, List<TimeWindow> chunks) { }
+
+    /**
+     * One of the two requests of a chunk begins, after waiting for its turn.
+     *
+     * @param monitorId monitor id
+     * @param chunk     the chunk
+     */
+    default void chunkStarted(int monitorId, TimeWindow chunk) { }
 
     /**
      * @param monitorId monitor id
@@ -65,8 +72,13 @@ public interface RunListener {
             }
 
             @Override
-            public void monitorPlanned(int monitorId, TimeWindow window, int chunks) {
-                list.forEach(l -> l.monitorPlanned(monitorId, window, chunks));
+            public void monitorPlanned(int monitorId, List<TimeWindow> chunks) {
+                list.forEach(l -> l.monitorPlanned(monitorId, chunks));
+            }
+
+            @Override
+            public void chunkStarted(int monitorId, TimeWindow chunk) {
+                list.forEach(l -> l.chunkStarted(monitorId, chunk));
             }
 
             @Override

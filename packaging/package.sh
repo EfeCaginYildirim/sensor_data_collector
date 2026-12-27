@@ -87,6 +87,7 @@ args=(
   --arguments ui
   --java-options -XX:+UseSerialGC
   --java-options -Xmx512m
+  --java-options -XX:+ExitOnOutOfMemoryError # going on without memory can damage the database
   --java-options '-Dswt.library.path=$APPDIR' # which the launcher replaces with the folder of the jars
   --runtime-image "$work/runtime"
   --icon "$icon"

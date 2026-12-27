@@ -45,7 +45,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.concurrent.CountDownLatch;
 import java.util.logging.Level;
 import java.util.stream.IntStream;
@@ -337,7 +336,7 @@ public final class Main {
             Instant end = m.collectedUntil().get();
             List<DatasetRow> rows = new ArrayList<>();
             reader.query(new DatasetQuery(List.of(m.monitorId()), new TimeWindow(Instant.EPOCH, end),
-                List.of(ComputedFeature.KURTACCLX, ComputedFeature.BPFO), OptionalInt.empty()), rows::add);
+                List.of(ComputedFeature.KURTACCLX, ComputedFeature.BPFO)), rows::add);
             Instant first = rows.get(0).time();
             Instant last = rows.get(rows.size() - 1).time();
             Integer health = m.latestStatus().map(s -> s.status().healthScore()).orElse(null);

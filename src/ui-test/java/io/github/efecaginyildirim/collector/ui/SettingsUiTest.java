@@ -1,6 +1,8 @@
 package io.github.efecaginyildirim.collector.ui;
 
 import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.options.ColorScheme;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,6 +14,9 @@ import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertTha
 import static org.junit.jupiter.api.Assertions.*;
 
 class SettingsUiTest extends AbstractUiTest {
+
+    static final String LIGHT = "rgb(252, 253, 251)";
+    static final String DARK = "rgb(19, 26, 22)";
 
     @ParameterizedTest(name = "problemsAreNamedLikeTheFieldsOnThePage, {0}")
     @CsvSource({"Save settings, Not saved.", "Test connection, ''"})
@@ -26,7 +31,8 @@ class SettingsUiTest extends AbstractUiTest {
             "“First day to collect” is required"});
         assertThat(page.locator("#problems")).isInViewport();
         assertThat(page.locator("#settings-result")).hasText(result);
-        assertThat(field("Base URL")).hasClass("invalid");
+        assertThat(field("Base URL")).hasAttribute("aria-invalid", "true");
+        assertThat(field("Parallel requests")).hasAttribute("aria-invalid", "false");
         assertEquals("demo", service.settingsForDisplay().get("ui.mode"));
     }
 
@@ -60,7 +66,7 @@ class SettingsUiTest extends AbstractUiTest {
                 button(button).click();
                 assertThat(page.locator("#problems li")).hasText("“Password” must be entered again, because the base URL has changed");
             }
-            assertThat(field("Password")).hasClass("invalid");
+            assertThat(field("Password")).hasAttribute("aria-invalid", "true");
             assertEquals(List.of(), other.requests());
 
             field("Password").fill("secret");
@@ -73,7 +79,7 @@ class SettingsUiTest extends AbstractUiTest {
     void nothingOfTheDemoIsLeftAfterSwitchingToTheVendor() throws Exception {
         collect();
         open("Monitors");
-        assertThat(page.locator("#detail")).isVisible();
+        assertThat(page.locator(".strip")).hasCount(6 + 2);
         tab("Data").click();
         assertThat(page.locator("#filter-monitors label")).hasCount(6);
         try (FakeMonitoringServer vendor = vendor(11, 12)) {
@@ -83,17 +89,52 @@ class SettingsUiTest extends AbstractUiTest {
             assertThat(page.locator("#settings-result")).hasText("Settings saved.");
 
             tab("Monitors").click();
-            assertThat(page.getByText("No data yet. Collect once to fetch the history")).isVisible();
-            assertThat(page.locator("#detail")).isHidden();
+            assertThat(page.getByText("Collect once to fetch the history")).isVisible();
+            assertThat(page.locator("#monitors-sheet")).isHidden();
 
             button("Collect now").click();
-            assertThat(page.locator("#run-headline")).hasText("Last run: Success");
+            assertThat(page.locator("#collect-title")).containsText("Collected until ");
             tab("Data").click();
             Locator monitors = page.locator("#filter-monitors label");
             assertThat(monitors).hasCount(2);
             assertThat(monitors.first()).containsText("(11)");
             assertThat(page.locator("#filter-monitors input:checked")).hasCount(2);
         }
+    }
+
+    @Test
+    void theColoursAreThoseOfTheSystemUntilTheUserChooses() {
+        open("Settings");
+        assertPaperIs(LIGHT);
+        theSystemTurns(ColorScheme.DARK);
+        assertPaperIs(DARK);
+
+        chooseColours("Light");
+        assertPaperIs(LIGHT);
+
+        theSystemTurns(ColorScheme.LIGHT);
+        chooseColours("Dark");
+        assertPaperIs(DARK);
+        page.reload();
+        assertPaperIs(DARK);
+        assertThat(field("Dark")).isChecked();
+
+        chooseColours("Like the system");
+        assertPaperIs(LIGHT);
+    }
+
+    private void theSystemTurns(ColorScheme colours) {
+        page.emulateMedia(new Page.EmulateMediaOptions().setColorScheme(colours));
+    }
+
+    private void chooseColours(String name) {
+        field(name).check();
+        button("Save settings").click();
+        assertThat(page.locator("#settings-result")).hasText("Settings saved.");
+    }
+
+    private void assertPaperIs(String colour) {
+        assertThat(page.locator("html")).hasCSS("background-color", colour);
     }
 
     private void fillIn(FakeMonitoringServer vendor) {

@@ -175,7 +175,8 @@ class SettingsAndPathsTest {
         "demo.seed,           lucky,   demo.seed must be an integer",
         "schedule.enabled,    maybe,   schedule.enabled must be true or false",
         "schedule.daily-time, 25:00,   schedule.daily-time must look like 09:00",
-        "ui.language,         de,      ui.language must be 'en' or 'fr'"})
+        "ui.language,         de,      ui.language must be 'en' or 'fr'",
+        "ui.colors,           pink,    'ui.colors must be ''system'', ''light'' or ''dark'''"})
     void aProblemSaysWhatTheValueMustLookLike(String key, String value, String problem, @TempDir Path dir) {
         assertEquals(List.of(problem), new SettingsStore(dir.resolve("s.properties"), PARIS).update(Map.of(key, value)));
     }

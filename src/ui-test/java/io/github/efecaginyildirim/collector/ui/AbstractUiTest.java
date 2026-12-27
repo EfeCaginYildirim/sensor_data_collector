@@ -111,8 +111,8 @@ abstract class AbstractUiTest {
 
     /** Goes through the tabs of a page that has data, waiting on each until the server's answers are shown. */
     void onEveryTab(Consumer<String> check) {
-        String[][] tabs = {{"monitors", "#chart canvas"}, {"collect", "#run-monitors td", "#runs td"},
-            {"data", "#data-chart canvas"}, {"settings", "[name='ui.mode']:checked"}};
+        String[][] tabs = {{"monitors", ".more .pen"}, {"collect", "#collect-sheet .line", "#runs td"},
+            {"data", "#data-sheet .pen", "#preview td"}, {"settings", "[name='ui.mode']:checked"}};
         for (String[] tab : tabs) {
             page.locator("#tab-" + tab[0]).click();
             for (String answer : List.of(tab).subList(1, tab.length)) {
@@ -169,12 +169,22 @@ abstract class AbstractUiTest {
         page.evaluate("() => fetch('/api/status').then(next => next.text())");
     }
 
-    /** Marks a range on the chart of the Data tab, but does not let go of the mouse button yet. */
-    void dragOverTheChart() {
-        BoundingBox chart = page.locator("#data-chart .u-over").boundingBox();
-        page.mouse().move(chart.x + chart.width / 4, chart.y + chart.height / 2);
+    /** Marks a time range on the first strip of the Data tab, but does not let go of the mouse button yet. */
+    void dragAcrossTheFirstStrip() {
+        BoundingBox strip = page.locator("#data-sheet .track").first().boundingBox();
+        page.mouse().move(strip.x + strip.width / 4, strip.y + strip.height / 2);
         page.mouse().down();
-        page.mouse().move(chart.x + chart.width / 2, chart.y + chart.height / 2);
+        page.mouse().move(strip.x + strip.width / 2, strip.y + strip.height / 2);
+    }
+
+    /** Opens a menu of the bar on the Data tab. */
+    void openMenu(String name) {
+        page.locator("#selection summary", new Page.LocatorOptions().setHasText(name)).click();
+    }
+
+    /** @return how much the Data tab would export, such as "2,172 rows, 9 columns" */
+    Locator total() {
+        return page.locator("#export-total");
     }
 
     Locator tab(String name) {

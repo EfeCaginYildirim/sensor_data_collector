@@ -26,7 +26,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** The Data tab's API: previews, chart series, CSV export, manual exclusions and presets. */
+/** The Data tab's API: previews, strips, CSV export, manual exclusions and presets. */
 class DatasetApiTest {
 
     static final ObjectMapper JSON = new ObjectMapper();
@@ -67,6 +67,8 @@ class DatasetApiTest {
         assertTrue(body.get("truncated").asBoolean());
         JsonNode stats = body.get("stats");
         assertEquals(2 * 362, stats.get("read").asLong(), "two monitors, 90 days of 6-hourly samples");
+        assertEquals("2025-03-03T00:00:00Z", stats.get("first").asText());
+        assertEquals("2025-06-01T06:00:00Z", stats.get("last").asText());
         assertEquals(2 * 91, stats.get("afterSampling").asLong(), "one row per monitor and day");
         assertEquals(182, stats.get("written").asLong());
         assertEquals("2025-03-03T00:00:00Z", body.at("/rows/0/0").asText());
@@ -122,12 +124,21 @@ class DatasetApiTest {
     }
 
     @Test
-    void seriesFollowsTheFiltersForOneSelectedMonitor() throws Exception {
-        JsonNode s = JSON.readTree(post("/api/dataset/series", "{\"spec\":" + DAILY + ",\"monitorId\":1004,\"points\":40}").body());
-        assertEquals(List.of("KURTACCLX", "BPFO"), texts(s.get("features")));
-        assertEquals(91, s.get("sourceRows").asInt(), "daily rows, before downsampling");
-        assertTrue(s.get("times").size() <= 40);
-        assertEquals(400, post("/api/dataset/series", "{\"spec\":" + DAILY + ",\"monitorId\":1002}").statusCode(), "not selected");
+    void theStripsFollowTheFiltersForEverySelectedMonitor() throws Exception {
+        JsonNode strips = JSON.readTree(post("/api/dataset/strips", "{\"spec\":" + DAILY + ",\"feature\":\"BPFO\",\"points\":40}").body());
+        assertEquals(2, strips.size());
+        assertEquals(1004, strips.at("/1/monitorId").asInt());
+        assertEquals(91, strips.at("/1/sourceRows").asInt(), "daily rows, before averaging");
+        assertTrue(strips.at("/1/times").size() <= 40);
+
+        String none = DAILY.replace("}", ",\"to\":\"2024-12-31\"}"); // before the first sample
+        strips = JSON.readTree(post("/api/dataset/strips", "{\"spec\":" + none + ",\"feature\":\"BPFO\"}").body());
+        assertEquals(2, strips.size(), "a monitor without rows still has its strip");
+        assertEquals(0, strips.at("/1/times").size());
+
+        HttpResponse<String> notSelected = post("/api/dataset/strips", "{\"spec\":" + DAILY + ",\"feature\":\"LOAD\"}");
+        assertEquals(400, notSelected.statusCode());
+        assertEquals("column LOAD is not selected", JSON.readTree(notSelected.body()).get("error").asText());
     }
 
     @Test
@@ -138,23 +149,20 @@ class DatasetApiTest {
         assertTrue(preview.get("rows").toString().contains("null"));
         preview.get("rows").forEach(row -> assertEquals(preview.get("columns").size(), row.size(), row.toString()));
 
-        JsonNode series = JSON.readTree(post("/api/dataset/series", "{\"spec\":" + raw + ",\"monitorId\":1001,\"points\":5000}").body());
-        assertTrue(series.get("values").toString().contains("null"));
-        series.get("values").forEach(column -> assertEquals(series.get("times").size(), column.size()));
+        JsonNode strip = JSON.readTree(post("/api/dataset/strips", "{\"spec\":" + raw + ",\"feature\":\"BPFO\",\"points\":5000}").body()).get(0);
+        assertTrue(strip.get("values").toString().contains("null"));
+        assertEquals(strip.get("times").size(), strip.get("values").size());
     }
 
     @Test
-    void theChartKeepsExactlyTheRowsTheExportKeeps() throws Exception {
-        // the change filter looks at all four columns, the chart plots only one of them
+    void theStripsKeepExactlyTheRowsTheExportKeeps() throws Exception {
+        // the change filter looks at all four columns, the strips show only one of them
         String spec = "{\"monitorIds\":[1001],\"features\":[\"KURTACCLX\",\"BPFO\",\"RPM\",\"LOAD\"],"
             + "\"changeFilter\":{\"mode\":\"percent\",\"threshold\":15}}";
         long exported = post("/api/dataset/export", "{\"spec\":" + spec + "}").body().lines().count() - 1;
 
-        JsonNode s = JSON.readTree(post("/api/dataset/series", "{\"spec\":" + spec + ",\"monitorId\":1001,\"plot\":[\"LOAD\"],\"points\":5000}").body());
-
-        assertEquals(List.of("LOAD"), texts(s.get("features")));
-        assertEquals(exported, s.get("sourceRows").asLong());
-        assertEquals(400, post("/api/dataset/series", "{\"spec\":" + spec + ",\"monitorId\":1001,\"plot\":[\"VRMSX\"]}").statusCode());
+        JsonNode strips = JSON.readTree(post("/api/dataset/strips", "{\"spec\":" + spec + ",\"feature\":\"LOAD\"}").body());
+        assertEquals(exported, strips.at("/0/sourceRows").asLong());
     }
 
     @Test

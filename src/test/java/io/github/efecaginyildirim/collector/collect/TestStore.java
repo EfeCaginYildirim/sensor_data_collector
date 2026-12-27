@@ -30,6 +30,7 @@ final class TestStore implements MotorDataRepository, AutoCloseable {
 
     final JdbcMotorDataRepository delegate = H2Database.inMemory();
     private volatile Predicate<MonitorBatch> failWhen = b -> false;
+    private volatile Runnable beforeSave = () -> { };
 
     @Override
     public void initialize() {
@@ -43,6 +44,7 @@ final class TestStore implements MotorDataRepository, AutoCloseable {
 
     @Override
     public SaveResult save(MonitorBatch batch) {
+        beforeSave.run();
         if (failWhen.test(batch)) {
             throw new PersistenceException("injected failure for monitor " + batch.monitorId(), null);
         }
@@ -51,6 +53,10 @@ final class TestStore implements MotorDataRepository, AutoCloseable {
 
     void failSavesWhen(Predicate<MonitorBatch> condition) {
         this.failWhen = condition;
+    }
+
+    void beforeEachSave(Runnable action) {
+        this.beforeSave = action;
     }
 
     List<BasicFeature> basicFeatures(int monitorId) {

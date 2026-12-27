@@ -31,8 +31,8 @@ import java.util.Set;
  *
  * <p>Keys deliberately match the CLI configuration ({@code api.base-url}, {@code collection.monitor-ids}
  * …), so validation is shared with {@link ConfigLoader} and the same names appear in error
- * messages, the JSON API and the HTML form. A few keys exist only here: {@code ui.mode},
- * {@code ui.language}, {@code demo.*} and {@code schedule.enabled}.
+ * messages, the JSON API and the HTML form. A few keys exist only here: {@code ui.*},
+ * {@code demo.*} and {@code schedule.enabled}.
  *
  * <p>The API password is saved, as decided for this app, in plain text — but the file is written
  * with owner-only permissions on POSIX systems, and {@code %APPDATA%} is private to the user on
@@ -50,7 +50,7 @@ public final class SettingsStore {
 
     /** Every key the store accepts, in display order. */
     public static final List<String> KEYS = List.of(
-        "ui.mode", "ui.language",
+        "ui.mode", "ui.language", "ui.colors",
         "demo.monitors", "demo.history-days", "demo.seed", "demo.reference-time",
         "api.base-url", "api.username", "api.password", "api.max-concurrent-requests",
         "collection.plant-id", "collection.monitor-ids", "collection.initial-start-date",
@@ -59,6 +59,9 @@ public final class SettingsStore {
 
     /** Languages the browser UI is translated into; the first is the default. */
     public static final List<String> LANGUAGES = List.of("en", "fr");
+
+    /** Colours of the UI: like the system's, or always light or dark; the first is the default. */
+    public static final List<String> COLORS = List.of("system", "light", "dark");
 
     /** Keys whose values are never returned to clients. */
     public static final Set<String> SECRET_KEYS = Set.of("api.password");
@@ -241,6 +244,9 @@ public final class SettingsStore {
             problems.add("ui.mode must be 'demo' or 'api'");
         }
         problems.addAll(checkLanguage(s.getOrDefault("ui.language", "")));
+        if (!COLORS.contains(s.getOrDefault("ui.colors", ""))) {
+            problems.add("ui.colors must be 'system', 'light' or 'dark'");
+        }
         checkInt(s, "demo.monitors", 1, 100, problems);
         checkInt(s, "demo.history-days", 1, 3650, problems);
         try {
@@ -294,6 +300,7 @@ public final class SettingsStore {
         }
         d.put("ui.mode", "demo");
         d.put("ui.language", LANGUAGES.get(0));
+        d.put("ui.colors", COLORS.get(0));
         d.put("demo.monitors", "6");
         d.put("demo.history-days", "90");
         d.put("demo.seed", "42");

@@ -27,7 +27,7 @@ class WindowUiTest extends AbstractUiTest {
     void theSystemsDialogDecidesWhereAFileIsSaved() throws Exception {
         collect();
         open("Data");
-        assertThat(page.locator("#funnel")).containsText("2,172");
+        assertThat(total()).containsText("2,172");
         Path file = dir.resolve("pump.csv");
         window.saveAs = Optional.of(file);
         button("Save as CSV…").click();

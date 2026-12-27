@@ -118,6 +118,15 @@ class WindowApiTest {
     }
 
     @Test
+    void theWindowLearnsWhenTheColoursMayHaveChanged() throws Exception {
+        assertEquals(400, send(server, "PUT", "/api/settings", "{\"ui.colors\":\"pink\"}").statusCode());
+        assertEquals(0, window.colorChanges.get());
+
+        assertEquals(200, send(server, "PUT", "/api/settings", "{\"ui.colors\":\"dark\"}").statusCode());
+        assertEquals(1, window.colorChanges.get());
+    }
+
+    @Test
     void aDatasetIsSavedWhereTheUserChooses() throws Exception {
         collect();
         Path target = Files.createDirectory(dir.resolve("exports")).resolve("motor.csv");

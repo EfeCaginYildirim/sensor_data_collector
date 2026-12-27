@@ -5,13 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sensor Data Collector</title>
   <link rel="icon" href="/icon.ico">
-  <link rel="stylesheet" href="/vendor/uplot.min.css">
   <link rel="stylesheet" href="/app.css">
-  <script src="/vendor/uplot.min.js" defer></script>
-  <script src="/i18n.js" defer></script>
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="/dark.css" id="dark">
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
+  <!-- Symbols. Each state has its own shape, so that nobody has to tell the colours apart. -->
+  <svg hidden>
+    <symbol id="symbol-normal" viewBox="0 0 16 16"><circle class="outline" cx="8" cy="8" r="3.4"></circle></symbol>
+    <symbol id="symbol-elevated" viewBox="0 0 16 16"><path class="shape elevated" d="M8 .9 15.1 8 8 15.1.9 8Z"></path><path class="sign elevated" d="M5.2 9.2 8 6.4l2.8 2.8"></path></symbol>
+    <symbol id="symbol-caution" viewBox="0 0 16 16"><path class="shape caution" d="M8 1.2 15.3 14.4H.7Z"></path><path class="sign caution" d="M8 5.8v4M8 12.1h.01"></path></symbol>
+    <symbol id="symbol-warning" viewBox="0 0 16 16"><path class="shape warning" d="M5 .9h6L15.1 5v6L11 15.1H5L.9 11V5Z"></path><path class="sign warning" d="M8 4.2v4.4M8 11.6h.01"></path></symbol>
+    <symbol id="symbol-okay" viewBox="0 0 18 18"><circle class="outline" cx="9" cy="9" r="7.2"></circle><path class="outline" d="M5.8 9.3 8.1 11.6 12.4 6.6"></path></symbol>
+    <symbol id="symbol-busy" viewBox="0 0 18 18"><circle class="ring" cx="9" cy="9" r="7"></circle><path class="ring arc" d="M9 2a7 7 0 1 1-6.06 10.5"></path></symbol>
+    <symbol id="symbol-chevron" viewBox="0 0 12 12"><path class="outline" d="M4.5 2.5 8 6l-3.5 3.5"></path></symbol>
+  </svg>
+
   <header class="bar">
     <h1 class="brand">Sensor Data Collector</h1>
     <nav class="tabs" role="tablist" aria-label="Sections" data-i18n-aria-label="nav.sections">
@@ -20,12 +29,11 @@
       <button role="tab" id="tab-data" aria-controls="view-data" data-view="data" data-i18n="tab.data">Data</button>
       <button role="tab" id="tab-settings" aria-controls="view-settings" data-view="settings" data-i18n="tab.settings">Settings</button>
     </nav>
-    <p class="status" id="status" aria-live="polite"></p>
-    <label class="language"><span data-i18n="lang.label">Language</span>
-      <select id="language">
-        <option value="en" lang="en">English</option>
-        <option value="fr" lang="fr">Français</option>
-      </select></label>
+    <p class="source" id="status"></p>
+    <select class="language" id="language" aria-label="Language" data-i18n-aria-label="lang.label">
+      <option value="en" lang="en">English</option>
+      <option value="fr" lang="fr">Français</option>
+    </select>
   </header>
 
   <div class="notice" id="notice" role="alert" hidden></div>
@@ -33,255 +41,266 @@
   <main>
     <!-- Monitors -->
     <section class="view" id="view-monitors" role="tabpanel" aria-labelledby="tab-monitors" hidden>
-      <div class="view-head">
-        <h2 data-i18n="tab.monitors">Monitors</h2>
-        <p class="lede" id="monitors-lede"></p>
-      </div>
-
       <div class="empty" id="monitors-empty" hidden>
-        <p data-i18n="monitors.empty">No data yet. Collect once to fetch the history of every configured monitor.</p>
-        <button class="primary" type="button" data-action="collect" data-i18n="action.collect">Collect now</button>
+        <h2 class="title" data-i18n="monitors.emptyTitle">No data yet</h2>
+        <p data-i18n="monitors.empty">Collect once to fetch the history of every configured monitor.</p>
+        <button class="btn primary" type="button" data-action="collect" data-i18n="action.collect">Collect now</button>
       </div>
 
-      <div class="legend" id="legend" hidden>
-        <span class="legend-label" data-i18n="legend.label">Velocity against the monitor's thresholds:</span>
-        <span class="swatch zone-normal" data-i18n="zone.normal">Normal</span>
-        <span class="swatch zone-elevated" data-i18n="zone.elevated">Elevated</span>
-        <span class="swatch zone-caution" data-i18n="zone.caution">Caution</span>
-        <span class="swatch zone-warning" data-i18n="zone.warning">Warning</span>
-      </div>
-
-      <div id="machines"></div>
-
-      <section class="detail" id="detail" hidden aria-labelledby="detail-title">
-        <div class="detail-head">
-          <h3 id="detail-title"></h3>
-          <div class="pickers">
-            <label><span data-i18n="detail.left">Left axis</span> <select id="feature-a"></select></label>
-            <label><span data-i18n="detail.right">Right axis</span> <select id="feature-b"></select></label>
+      <div id="monitors-content" hidden>
+        <div class="head">
+          <div>
+            <h2 class="title" id="monitors-title"></h2>
+            <p class="meta" id="monitors-meta"></p>
+          </div>
+          <div class="tools">
+            <select id="measurement" aria-label="Measurement" data-i18n-aria-label="monitors.measurement"></select>
+            <fieldset class="segments">
+              <legend class="visually-hidden" data-i18n="range.label">Time range</legend>
+              <label><input type="radio" name="monitors-range" value="30"><span data-i18n="range.30">30 days</span></label>
+              <label><input type="radio" name="monitors-range" value="90" checked><span data-i18n="range.90">90 days</span></label>
+              <label><input type="radio" name="monitors-range" value="0"><span data-i18n="range.all">All</span></label>
+            </fieldset>
+            <button class="btn" type="button" data-action="collect" data-i18n="action.collect">Collect now</button>
           </div>
         </div>
-        <div class="chart" id="chart"></div>
-        <p class="footnote" id="chart-note"></p>
-      </section>
+        <div class="sheet" id="monitors-sheet"></div>
+      </div>
     </section>
 
     <!-- Collect -->
     <section class="view" id="view-collect" role="tabpanel" aria-labelledby="tab-collect" hidden>
-      <div class="view-head">
-        <h2 data-i18n="tab.collect">Collect</h2>
-        <p class="lede" data-i18n="collect.lede">Each run fetches everything since the last collected sample, plus a few days of overlap for late data.</p>
-      </div>
-
-      <div class="run-panel">
-        <button class="primary big" type="button" id="collect-button" data-action="collect" data-i18n="action.collect">Collect now</button>
-        <div class="run-state">
-          <p id="run-headline" data-i18n="collect.idle">Idle</p>
-          <div class="meter" id="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Collection progress" data-i18n-aria-label="collect.meter">
-            <div class="meter-fill" id="meter-fill"></div>
-          </div>
+      <div class="head">
+        <div>
+          <h2 class="title" id="collect-title"></h2>
+          <p class="meta" id="collect-meta"></p>
         </div>
+        <button class="btn primary" type="button" id="collect-button" data-action="collect" data-i18n="action.collect">Collect now</button>
       </div>
+      <p class="visually-hidden" role="status" id="collect-result"></p>
+      <div class="meter" id="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Collection progress" data-i18n-aria-label="collect.meter"><div></div></div>
+      <div class="sheet low" id="collect-sheet" hidden></div>
 
-      <table class="grid" id="run-monitors">
-        <caption data-i18n="collect.current">Current run</caption>
-        <thead><tr><th scope="col" data-i18n="col.monitor">Monitor</th><th scope="col" data-i18n="col.state">State</th><th scope="col" class="num" data-i18n="col.timeRanges">Time ranges</th><th scope="col" data-i18n="col.note">Note</th></tr></thead>
-        <tbody></tbody>
-      </table>
-
-      <details class="summary-box" id="summary-box" hidden>
+      <div class="below" id="runs" hidden>
+        <table class="grid">
+          <caption data-i18n="collect.earlier">Earlier runs</caption>
+          <thead><tr><th scope="col" data-i18n="col.started">Started</th><th scope="col" data-i18n="col.result">Result</th><th scope="col" class="num" data-i18n="col.duration">Duration</th><th scope="col" class="num" data-i18n="col.newRows">New rows</th><th scope="col" class="num" data-i18n="col.problems">Problems</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <details class="report" id="report" hidden>
         <summary data-i18n="collect.report">Report of the last run</summary>
-        <pre id="last-summary"></pre>
+        <pre></pre>
       </details>
-
-      <table class="grid" id="runs">
-        <caption data-i18n="collect.history">History</caption>
-        <thead><tr><th scope="col" data-i18n="col.started">Started</th><th scope="col" data-i18n="col.result">Result</th><th scope="col" class="num" data-i18n="col.duration">Duration</th><th scope="col" class="num" data-i18n="col.newRows">New rows</th><th scope="col" class="num" data-i18n="col.problems">Problems</th></tr></thead>
-        <tbody></tbody>
-      </table>
     </section>
 
     <!-- Data -->
     <section class="view" id="view-data" role="tabpanel" aria-labelledby="tab-data" hidden>
-      <div class="view-head data-head">
-        <div>
-          <h2 data-i18n="tab.data">Data</h2>
-          <p class="lede" data-i18n="data.lede">Choose the monitors, columns and rows to export. The collected data is never changed; filters apply to the preview and the CSV file only.</p>
-        </div>
-        <form class="presets" id="preset-form" novalidate>
-          <label><span data-i18n="presets.saved">Saved selections</span> <select id="preset-select"><option value="" data-i18n="presets.none">None saved</option></select></label>
-          <button type="button" id="preset-load" data-i18n="presets.load">Load</button>
-          <button type="button" class="quiet" id="preset-delete" data-i18n="presets.delete">Delete</button>
-          <label><span data-i18n="presets.saveAs">Save current as</span> <input id="preset-name" size="24" maxlength="60" placeholder="e.g. Pump 2 for MATLAB" data-i18n-placeholder="presets.placeholder"></label>
-          <button type="submit" data-i18n="presets.save">Save</button>
-        </form>
-      </div>
-
       <div class="empty" id="data-empty" hidden>
-        <p data-i18n="data.empty">No data yet. Collect once, then come back to choose what to export.</p>
-        <button class="primary" type="button" data-action="collect" data-i18n="action.collect">Collect now</button>
+        <h2 class="title" data-i18n="monitors.emptyTitle">No data yet</h2>
+        <p data-i18n="data.empty">Collect once, then choose here what to export.</p>
+        <button class="btn primary" type="button" data-action="collect" data-i18n="action.collect">Collect now</button>
       </div>
 
-      <div class="data-layout" id="data-layout">
-        <form class="filters" id="filters" novalidate>
-          <fieldset>
-            <legend data-i18n="filters.monitors">Monitors</legend>
-            <div class="checks" id="filter-monitors"></div>
-          </fieldset>
-
-          <fieldset>
-            <legend><span data-i18n="filters.range">Time range</span> <span class="hint" data-i18n="filters.rangeHint">UTC, both days included</span></legend>
-            <label><span data-i18n="filters.from">From</span> <input type="date" name="from" placeholder="YYYY-MM-DD" data-i18n-placeholder="field.date"></label>
-            <label><span data-i18n="filters.to">To</span> <input type="date" name="to" placeholder="YYYY-MM-DD" data-i18n-placeholder="field.date"></label>
-          </fieldset>
-
-          <fieldset class="columns">
-            <legend data-i18n="filters.columns">Columns</legend>
-            <table class="matrix" id="matrix">
-              <thead><tr><th scope="col"><span class="visually-hidden" data-i18n="filters.measurement">Measurement</span></th>
-                <th scope="col"><button type="button" class="axis-toggle" data-axis="X">X</button></th>
-                <th scope="col"><button type="button" class="axis-toggle" data-axis="Y">Y</button></th>
-                <th scope="col"><button type="button" class="axis-toggle" data-axis="Z">Z</button></th></tr></thead>
-              <tbody></tbody>
-            </table>
-            <div class="checks" id="single-columns"></div>
-            <p class="column-tools"><button type="button" class="link" id="columns-all" data-i18n="filters.all">Select all</button>
-              <button type="button" class="link" id="columns-none" data-i18n="filters.none">Clear</button></p>
-          </fieldset>
-
-          <fieldset class="rows">
-            <legend data-i18n="filters.rows">Rows</legend>
-            <div id="rules"></div>
-            <button type="button" class="link" id="add-rule" data-i18n="filters.addRule">Add an exclusion rule</button>
-            <label><span data-i18n="filters.sampling">Sampling</span>
-              <select name="sampling">
-                <option value="raw" data-i18n="sampling.raw">Every sample</option>
-                <option value="hourly" data-i18n="sampling.hourly">Hourly means</option>
-                <option value="daily" data-i18n="sampling.daily">Daily means</option>
-              </select></label>
-            <label class="check"><input type="checkbox" name="dropIncomplete"> <span data-i18n="filters.dropIncomplete">Drop rows with a missing value</span></label>
-            <label class="check"><input type="checkbox" name="changeOnly"> <span data-i18n="filters.changeOnly">Only keep rows that changed</span></label>
-            <div class="change" id="change-options">
-              <label><span data-i18n="filters.byMore">by more than</span> <input type="number" name="threshold" min="0" step="any" value="2"></label>
-              <label><span class="visually-hidden" data-i18n="filters.unit">Unit</span>
-                <select name="mode"><option value="percent" data-i18n="filters.percent">percent</option><option value="absolute" data-i18n="filters.absolute">in absolute value</option></select></label>
-              <p class="hint" data-i18n="filters.changeHint">In any column, since the last kept row. Each monitor's first and last rows are always kept.</p>
+      <div class="stack" id="data-content" hidden>
+        <h2 class="visually-hidden" data-i18n="tab.data">Data</h2>
+        <div class="choices" id="selection" role="group" aria-label="What to export" data-i18n-aria-label="data.what">
+          <form id="filters" novalidate>
+            <details class="choice">
+              <summary><span><span data-i18n="filters.monitors">Monitors</span> <strong id="chosen-monitors"></strong></span><svg class="symbol chevron" aria-hidden="true"><use href="#symbol-chevron"></use></svg></summary>
+              <div class="menu">
+                <div class="checks" id="filter-monitors"></div>
+                <div class="menu-end">
+                  <button class="link" type="button" data-check="monitor" data-i18n="filters.all">Select all</button>
+                  <button class="link" type="button" data-uncheck="monitor" data-i18n="filters.none">Clear</button>
+                  <button class="btn" type="button" data-done data-i18n="filters.done">Done</button>
+                </div>
+              </div>
+            </details>
+            <details class="choice">
+              <summary><span><span data-i18n="filters.range">Time range (UTC)</span> <strong id="chosen-range"></strong></span><svg class="symbol chevron" aria-hidden="true"><use href="#symbol-chevron"></use></svg></summary>
+              <div class="menu slim">
+                <div class="fields">
+                  <label><span data-i18n="filters.from">From</span> <input type="date" name="from" placeholder="YYYY-MM-DD" data-i18n-placeholder="field.date"></label>
+                  <label><span data-i18n="filters.to">To</span> <input type="date" name="to" placeholder="YYYY-MM-DD" data-i18n-placeholder="field.date"></label>
+                </div>
+                <p class="hint" data-i18n="filters.rangeHint">Both days are included. An empty field sets no limit.</p>
+                <div class="menu-end">
+                  <button class="link" type="button" id="any-day" data-i18n="range.all">All</button>
+                  <button class="btn" type="button" data-done data-i18n="filters.done">Done</button>
+                </div>
+              </div>
+            </details>
+            <details class="choice">
+              <summary><span><span data-i18n="filters.columns">Columns</span> <strong id="chosen-columns"></strong></span><svg class="symbol chevron" aria-hidden="true"><use href="#symbol-chevron"></use></svg></summary>
+              <div class="menu">
+                <div class="columns">
+                  <table id="matrix">
+                    <thead><tr><th scope="col"><span class="visually-hidden" data-i18n="filters.measurement">Measurement</span></th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                  <div id="single-columns"></div>
+                </div>
+                <div class="menu-end">
+                  <button class="link" type="button" data-check="column" data-i18n="filters.all">Select all</button>
+                  <button class="link" type="button" data-uncheck="column" data-i18n="filters.none">Clear</button>
+                  <button class="btn" type="button" data-done data-i18n="filters.done">Done</button>
+                </div>
+              </div>
+            </details>
+            <details class="choice">
+              <summary><span><span data-i18n="filters.rows">Rows</span> <strong id="chosen-rows"></strong></span><svg class="symbol chevron" aria-hidden="true"><use href="#symbol-chevron"></use></svg></summary>
+              <div class="menu steps">
+                <label class="check"><input type="checkbox" name="applyManualExclusions" checked> <span data-i18n="filters.manual">Leave out the time ranges marked by hand</span></label>
+                <div>
+                  <div id="rules"></div>
+                  <button class="link" type="button" id="add-rule" data-i18n="filters.addRule">Add a rule</button>
+                </div>
+                <label class="line"><span data-i18n="filters.sampling">Sampling</span>
+                  <select name="sampling">
+                    <option value="raw" data-i18n="sampling.raw">Every sample</option>
+                    <option value="hourly" data-i18n="sampling.hourly">Hourly means</option>
+                    <option value="daily" data-i18n="sampling.daily">Daily means</option>
+                  </select></label>
+                <label class="check"><input type="checkbox" name="dropIncomplete"> <span data-i18n="filters.dropIncomplete">Drop rows with a missing value</span></label>
+                <div>
+                  <label class="check"><input type="checkbox" name="changeOnly"> <span data-i18n="filters.changeOnly">Only keep rows that changed</span></label>
+                  <div class="more-options" id="change-options" hidden>
+                    <label class="line"><span data-i18n="filters.byMore">by more than</span> <input type="number" name="threshold" min="0" step="any" value="2"></label>
+                    <select name="mode" aria-label="Unit" data-i18n-aria-label="filters.unit"><option value="percent" data-i18n="filters.percent">percent</option><option value="absolute" data-i18n="filters.absolute">in absolute value</option></select>
+                    <p class="hint" data-i18n="filters.changeHint">In any column, since the last kept row. Each monitor's first and last rows are always kept.</p>
+                  </div>
+                </div>
+                <div class="menu-end">
+                  <p class="hint" data-i18n="filters.harmless">The collected data itself is never changed.</p>
+                  <button class="btn" type="button" data-done data-i18n="filters.done">Done</button>
+                </div>
+              </div>
+            </details>
+          </form>
+          <details class="choice">
+            <summary><span><span data-i18n="presets.saved">Saved selections</span> <strong id="chosen-preset"></strong></span><svg class="symbol chevron" aria-hidden="true"><use href="#symbol-chevron"></use></svg></summary>
+            <div class="menu slim">
+              <ul class="list" id="presets" role="list"></ul>
+              <form class="fields" id="preset-form" novalidate>
+                <label class="wide"><span data-i18n="presets.saveAs">Save current as</span> <input id="preset-name" maxlength="60" placeholder="e.g. Pump 2 for MATLAB" data-i18n-placeholder="presets.placeholder"></label>
+                <button class="btn" type="submit" data-i18n="presets.save">Save</button>
+              </form>
+              <p class="mistake" id="preset-problem" role="alert" hidden></p>
             </div>
-            <label class="check"><input type="checkbox" name="applyManualExclusions" checked> <span data-i18n="filters.manual">Leave out manually excluded ranges</span></label>
-          </fieldset>
+          </details>
+        </div>
+        <p class="trouble" id="data-problem" role="alert" hidden></p>
+
+        <div class="head">
+          <select class="lead" id="data-feature" aria-label="Column on the strips" data-i18n-aria-label="data.strips"></select>
+          <p class="meta" id="data-hint"></p>
+        </div>
+        <div class="sheet low" id="data-sheet"></div>
+        <form class="panel" id="exclude-form" novalidate hidden>
+          <ul class="list" id="ranges" role="list" aria-label="Time ranges left out" data-i18n-aria-label="exclusions.list"></ul>
+          <label><span data-i18n="exclude.from">Leave out from (UTC)</span> <input class="moment" id="exclude-from" autocomplete="off" placeholder="YYYY-MM-DD HH:MM" data-i18n-placeholder="exclude.time"></label>
+          <label><span data-i18n="exclude.to">Until (UTC)</span> <input class="moment" id="exclude-to" autocomplete="off" placeholder="YYYY-MM-DD HH:MM" data-i18n-placeholder="exclude.time"></label>
+          <label class="wide"><span data-i18n="exclude.reason">Reason</span> <input id="exclude-reason" maxlength="500" placeholder="e.g. Sensor remounted after maintenance" data-i18n-placeholder="exclude.placeholder"></label>
+          <div class="buttons">
+            <button class="btn primary" type="submit" data-i18n="exclude.submit">Leave out</button>
+            <button class="btn" type="button" id="exclude-cancel" data-i18n="exclude.cancel">Cancel</button>
+          </div>
+          <p class="mistake" id="exclude-problem" role="alert" hidden></p>
         </form>
 
-        <div class="results">
-          <div class="problems" id="data-problem" role="alert" hidden></div>
-
-          <section class="funnel" aria-labelledby="funnel-title">
-            <h3 id="funnel-title" data-i18n="funnel.title">What the export will contain</h3>
-            <ol id="funnel"></ol>
-          </section>
-
-          <section class="data-chart" aria-labelledby="data-chart-title">
-            <div class="detail-head">
-              <h3 id="data-chart-title" data-i18n="dataChart.title">Check the result on a chart</h3>
-              <div class="pickers">
-                <label><span data-i18n="dataChart.monitor">Monitor</span> <select id="chart-monitor"></select></label>
-                <label><span data-i18n="dataChart.column">Column</span> <select id="chart-feature"></select></label>
-              </div>
-            </div>
-            <div class="chart" id="data-chart"></div>
-            <p class="footnote" id="data-chart-note"></p>
-            <form class="exclude-form" id="exclude-form" novalidate hidden>
-              <p id="exclude-range"></p>
-              <label><span data-i18n="exclude.reason">Reason</span> <input id="exclude-reason" maxlength="500" required placeholder="e.g. Sensor remounted after maintenance" data-i18n-placeholder="exclude.placeholder"></label>
-              <button type="submit" class="primary" data-i18n="exclude.submit">Exclude these samples</button>
-              <button type="button" class="quiet" id="exclude-cancel" data-i18n="exclude.cancel">Cancel</button>
-            </form>
-          </section>
-
-          <table class="grid" id="exclusions">
-            <caption data-i18n="exclusions.caption">Manually excluded ranges</caption>
-            <thead><tr><th scope="col" data-i18n="col.monitor">Monitor</th><th scope="col" data-i18n="col.from">From</th><th scope="col" data-i18n="col.to">To</th><th scope="col" data-i18n="col.reason">Reason</th><th scope="col"><span class="visually-hidden" data-i18n="col.actions">Actions</span></th></tr></thead>
-            <tbody></tbody>
-          </table>
-
-          <section class="export" aria-labelledby="export-title">
-            <h3 id="export-title" data-i18n="export.title">Export</h3>
-            <form class="export-form" id="export-form">
-              <label><span data-i18n="export.format">Format</span>
-                <select id="export-format">
-                  <option value="comma" data-i18n="export.comma">Comma separated, decimal point</option>
-                  <option value="semicolon" data-i18n="export.semicolon">Semicolon separated, decimal comma (Excel in Turkish, French, German)</option>
-                  <option value="tab" data-i18n="export.tab">Tab separated, decimal point</option>
-                </select></label>
-              <button type="submit" class="primary" id="export-button" data-i18n="export.download">Download CSV</button>
-              <p class="result" id="export-result" aria-live="polite"></p>
-            </form>
-          </section>
-
-          <div class="preview">
-            <table class="grid" id="preview">
-              <caption id="preview-caption" data-i18n="preview.caption">Preview</caption>
+        <div class="below">
+          <h3 id="preview-title"></h3>
+          <div class="preview" tabindex="0" role="region" aria-labelledby="preview-title">
+            <table class="grid" id="preview" aria-labelledby="preview-title">
               <thead></thead>
               <tbody></tbody>
             </table>
           </div>
         </div>
+
+        <form class="dock" id="export-form">
+          <div>
+            <p class="total" id="export-total"></p>
+            <p class="meta" id="funnel"></p>
+            <p class="meta" id="export-result" role="status"></p>
+          </div>
+          <div class="tools">
+            <select id="export-format" aria-label="Format" data-i18n-aria-label="export.format">
+              <option value="comma" data-i18n="export.comma">Comma separated, decimal point</option>
+              <option value="semicolon" data-i18n="export.semicolon">Semicolon separated, decimal comma (Excel in Turkish, French, German)</option>
+              <option value="tab" data-i18n="export.tab">Tab separated, decimal point</option>
+            </select>
+            <button class="btn primary" type="submit" id="export-button" data-i18n="export.download">Download CSV</button>
+          </div>
+        </form>
       </div>
     </section>
 
     <!-- Settings -->
     <section class="view" id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
-      <div class="view-head">
-        <h2 data-i18n="tab.settings">Settings</h2>
-        <p class="lede" id="data-dir"></p>
-      </div>
+      <form class="stack" id="settings-form" novalidate>
+        <h2 class="visually-hidden" data-i18n="tab.settings">Settings</h2>
+        <div class="trouble" id="problems" role="alert" hidden></div>
 
-      <form id="settings-form" novalidate>
-        <div class="problems" id="problems" role="alert" hidden></div>
+        <div class="settings">
+          <fieldset>
+            <legend data-i18n="settings.source">Data source</legend>
+            <label class="mode"><input type="radio" name="ui.mode" value="demo">
+              <span><strong data-i18n="settings.demo">Demo</strong> <span data-i18n="settings.demoText">Synthetic motors served by a built-in fake vendor API. Nothing to configure.</span></span></label>
+            <div class="sixths" data-mode="demo" hidden>
+              <label><span data-i18n="settings.monitors">Monitors</span> <input name="demo.monitors" type="number" min="1" max="100" required></label>
+              <label><span data-i18n="settings.days">Days of history</span> <input name="demo.history-days" type="number" min="1" max="3650" required></label>
+              <label><span data-i18n="settings.seed">Random seed</span> <input name="demo.seed" type="number" required></label>
+            </div>
+            <label class="mode"><input type="radio" name="ui.mode" value="api">
+              <span><strong data-i18n="settings.api">Vendor API</strong> <span data-i18n="settings.apiText">Collect from your condition-monitoring account.</span></span></label>
+            <div class="sixths" data-mode="api" hidden>
+              <label class="full"><span data-i18n="settings.baseUrl">Base URL</span> <input name="api.base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="url"></label>
+              <label class="half"><span data-i18n="settings.username">Username</span> <input name="api.username" autocomplete="username"></label>
+              <label class="half"><span data-i18n="settings.password">Password</span> <input name="api.password" type="password" autocomplete="current-password"></label>
+              <label><span data-i18n="settings.plant">Plant id</span> <input name="collection.plant-id" type="number" min="1"></label>
+              <label class="wide"><span data-i18n="settings.monitorIds">Monitor ids</span> <input name="collection.monitor-ids" placeholder="11111, 22222, 33333"></label>
+              <label class="half"><span data-i18n="settings.firstDay">First day to collect</span> <input name="collection.initial-start-date" type="date" placeholder="YYYY-MM-DD" data-i18n-placeholder="field.date"></label>
+              <label class="half"><span data-i18n="settings.parallel">Parallel requests</span> <input name="api.max-concurrent-requests" type="number" min="1" max="64"></label>
+            </div>
+          </fieldset>
 
-        <fieldset class="modes">
-          <legend data-i18n="settings.source">Data source</legend>
-          <label class="mode"><input type="radio" name="ui.mode" value="demo">
-            <span><strong data-i18n="settings.demo">Demo</strong> <span data-i18n="settings.demoText">Synthetic motors served by a built-in fake vendor API. Nothing to configure.</span></span></label>
-          <label class="mode"><input type="radio" name="ui.mode" value="api">
-            <span><strong data-i18n="settings.api">Vendor API</strong> <span data-i18n="settings.apiText">Collect from your condition-monitoring account.</span></span></label>
-        </fieldset>
+          <div>
+            <fieldset>
+              <legend data-i18n="settings.schedule">Daily collection</legend>
+              <label class="check"><input name="schedule.enabled" type="checkbox"> <span data-i18n="settings.daily">Collect every day while the app is open</span></label>
+              <div class="sixths">
+                <label><span data-i18n="settings.time">Time</span> <input name="schedule.daily-time" type="time" placeholder="HH:MM" data-i18n-placeholder="field.time" required></label>
+                <label class="wide"><span data-i18n="settings.zone">Time zone</span> <select name="schedule.zone" required></select></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend data-i18n="settings.appearance">Appearance</legend>
+              <div class="segments">
+                <label><input type="radio" name="ui.colors" value="system"><span data-i18n="settings.system">Like the system</span></label>
+                <label><input type="radio" name="ui.colors" value="light"><span data-i18n="settings.light">Light</span></label>
+                <label><input type="radio" name="ui.colors" value="dark"><span data-i18n="settings.dark">Dark</span></label>
+              </div>
+            </fieldset>
+            <h3 data-i18n="settings.folder">Data folder</h3>
+            <p class="path" id="data-dir"></p>
+            <p class="meta" data-i18n="settings.folderText">Data and settings stay here when the app is closed.</p>
+          </div>
+        </div>
 
-        <fieldset data-mode="demo">
-          <legend data-i18n="settings.scenario">Demo scenario</legend>
-          <label><span data-i18n="settings.monitors">Monitors</span> <input name="demo.monitors" type="number" min="1" max="100" required></label>
-          <label><span data-i18n="settings.days">Days of history</span> <input name="demo.history-days" type="number" min="1" max="3650" required></label>
-          <label><span data-i18n="settings.seed">Random seed</span> <input name="demo.seed" type="number" required></label>
-        </fieldset>
-
-        <fieldset data-mode="api">
-          <legend data-i18n="settings.api">Vendor API</legend>
-          <label class="wide"><span data-i18n="settings.baseUrl">Base URL</span> <input name="api.base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="url"></label>
-          <label><span data-i18n="settings.username">Username</span> <input name="api.username" autocomplete="username"></label>
-          <label><span data-i18n="settings.password">Password</span> <input name="api.password" type="password" autocomplete="current-password"></label>
-          <label><span data-i18n="settings.plant">Plant id</span> <input name="collection.plant-id" type="number" min="1"></label>
-          <label class="wide"><span data-i18n="settings.monitorIds">Monitor ids</span> <input name="collection.monitor-ids" placeholder="11111, 22222, 33333"></label>
-          <label><span data-i18n="settings.firstDay">First day to collect</span> <input name="collection.initial-start-date" type="date" placeholder="YYYY-MM-DD" data-i18n-placeholder="field.date"></label>
-          <label><span data-i18n="settings.parallel">Parallel requests</span> <input name="api.max-concurrent-requests" type="number" min="1" max="64"></label>
-        </fieldset>
-
-        <fieldset>
-          <legend data-i18n="settings.schedule">Schedule</legend>
-          <label class="check"><input name="schedule.enabled" type="checkbox"> <span data-i18n="settings.daily">Collect every day while the app is open</span></label>
-          <label><span data-i18n="settings.time">Time</span> <input name="schedule.daily-time" type="time" placeholder="HH:MM" data-i18n-placeholder="field.time" required></label>
-          <label class="wide"><span data-i18n="settings.zone">Time zone</span> <select name="schedule.zone" required></select></label>
-        </fieldset>
-
-        <div class="actions">
-          <button class="primary" type="submit" data-i18n="settings.save">Save settings</button>
-          <button type="button" id="test-button" data-i18n="settings.test">Test connection</button>
-          <p class="result" id="settings-result" aria-live="polite"></p>
+        <div class="dock">
+          <div class="buttons">
+            <button class="btn primary" type="submit" data-i18n="settings.save">Save settings</button>
+            <button class="btn" type="button" id="test-button" data-i18n="settings.test">Test connection</button>
+            <p class="meta" id="settings-result" role="status"></p>
+          </div>
+          <div class="tools">
+            <p class="meta" id="version"></p>
+            <button class="btn" type="button" id="quit-button" data-i18n="quit.button">Quit app</button>
+          </div>
         </div>
       </form>
-
-      <div class="quit">
-        <p data-i18n="quit.text">Collection stops when the app is closed. Data and settings stay in the folder above.</p>
-        <button type="button" class="quiet" id="quit-button" data-i18n="quit.button">Quit app</button>
-      </div>
     </section>
   </main>
 

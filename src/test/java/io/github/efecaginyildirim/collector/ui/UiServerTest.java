@@ -150,6 +150,19 @@ class UiServerTest {
         assertEquals(404, rawStatus("GET /vendor/../../../etc/passwd HTTP/1.1", "127.0.0.1:" + server.baseUri().getPort()));
     }
 
+    @Test
+    void theDarkStylesAreForDarkSystemsUntilTheUserChooses() throws Exception {
+        String forDarkSystems = get("/dark.css", null).body();
+        assertTrue(forDarkSystems.startsWith("@media (prefers-color-scheme: dark) {"), forDarkSystems);
+
+        assertEquals(200, put("/api/settings", "{\"ui.colors\":\"dark\"}").statusCode());
+        String always = get("/dark.css", null).body();
+        assertTrue(always.contains("color-scheme: dark;") && !always.contains("@media"), always);
+
+        assertEquals(200, put("/api/settings", "{\"ui.colors\":\"light\"}").statusCode());
+        assertEquals("", get("/dark.css", null).body());
+    }
+
     // ─── API ─────────────────────────────────────────────────────────────────────
 
     @Test
@@ -174,6 +187,12 @@ class UiServerTest {
         assertEquals("SUCCESS", progress.get("lastStatus").asText(), progress.toString());
         assertEquals(progress.get("chunksTotal").asInt(), progress.get("chunksDone").asInt());
         assertEquals(6, progress.get("monitors").size());
+        JsonNode chunks = progress.at("/monitors/0/chunks");
+        assertEquals(4, chunks.size(), "90 days of history, 30 at a time, and the rest of the day");
+        assertEquals("2025-03-03T00:00:00Z", chunks.at("/0/from").asText());
+        assertEquals(chunks.at("/0/to"), chunks.at("/1/from"));
+        assertEquals("done", chunks.at("/3/state").asText());
+        assertEquals(453, progress.at("/monitors/0/newRows").asInt());
         assertEquals(progress.get("runId"), json(get("/api/status", cookie)).get("runId"));
 
         JsonNode monitors = json(get("/api/monitors", cookie));
@@ -184,12 +203,21 @@ class UiServerTest {
         assertTrue(first.at("/status/healthScore").isInt());
         assertEquals(2.8, first.at("/status/velocityX/operational").asDouble());
 
-        JsonNode series = json(get("/api/monitors/1001/series?features=kurtacclx,BPFO&points=20", cookie));
-        assertEquals("KURTACCLX", series.at("/features/0").asText());
-        assertTrue(series.get("times").size() <= 20);
-        assertEquals(series.get("times").size(), series.at("/values/1").size());
-        assertEquals(400, get("/api/monitors/1001/series?features=NOPE", cookie).statusCode());
-        assertEquals(400, get("/api/monitors/1001/series?points=1", cookie).statusCode());
+        JsonNode strips = json(get("/api/strips?feature=vrmsx&points=20", cookie));
+        assertEquals(6, strips.size(), "one per monitor");
+        assertEquals(1001, strips.at("/0/monitorId").asInt());
+        assertEquals(362, strips.at("/0/sourceRows").asInt());
+        assertTrue(strips.at("/0/times").size() <= 20);
+        assertEquals(strips.at("/0/times").size(), strips.at("/0/values").size());
+        assertTrue(strips.at("/3/change").asDouble() > 0, "1004 is wearing out");
+        assertEquals(0, strips.at("/1/change").asDouble(), "1002 is not");
+        JsonNode one = json(get("/api/strips?feature=TA&monitors=1004&from=2025-05-31T00:00:00Z", cookie));
+        assertEquals(1, one.size());
+        assertEquals(6, one.at("/0/times").size(), "four samples a day until 10:00");
+        assertEquals(one.at("/0/values/5").asDouble(), one.at("/0/latest").asDouble());
+        assertEquals(400, get("/api/strips?feature=NOPE", cookie).statusCode());
+        assertEquals(400, get("/api/strips?points=1", cookie).statusCode());
+        assertEquals(400, get("/api/strips?from=yesterday", cookie).statusCode());
 
         assertEquals(1, json(get("/api/monitors/1001/history", cookie)).size());
         JsonNode runs = json(get("/api/runs", cookie));

@@ -15,6 +15,7 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -255,10 +256,19 @@ final class DesktopApp {
 
         @Override
         public String language() {
+            return setting("ui.language", SettingsStore.LANGUAGES);
+        }
+
+        @Override
+        public String colors() {
+            return setting("ui.colors", SettingsStore.COLORS);
+        }
+
+        private String setting(String key, List<String> choices) {
             try {
-                return settings.load().get("ui.language");
+                return settings.load().get(key);
             } catch (RuntimeException e) { // unreadable settings are reported by the start itself
-                return SettingsStore.LANGUAGES.get(0);
+                return choices.get(0);
             }
         }
 

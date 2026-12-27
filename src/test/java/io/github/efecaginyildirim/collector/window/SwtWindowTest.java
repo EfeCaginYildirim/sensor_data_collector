@@ -54,6 +54,11 @@ class SwtWindowTest {
             }
 
             @Override
+            public String colors() {
+                return "system";
+            }
+
+            @Override
             public Path webViewFolder() {
                 return Path.of("webview");
             }

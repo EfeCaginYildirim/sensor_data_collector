@@ -23,16 +23,29 @@ public final class ProgressTracker implements RunListener {
     /**
      * Progress of one monitor.
      *
-     * @param monitorId    monitor id
-     * @param state        {@code waiting}, {@code fetching} or {@code done}
-     * @param chunksTotal  planned chunks (0 until planned)
-     * @param chunksDone   finished chunks, successful or not
-     * @param chunksFailed failed chunks
-     * @param outcome      final outcome once done
-     * @param error        error message of a failed or partial monitor
+     * @param monitorId monitor id
+     * @param state     {@code waiting}, {@code fetching} or {@code done}
+     * @param chunks    planned chunks, oldest first (none until planned)
+     * @param newRows   rows that did not exist before this run, once done
+     * @param outcome   final outcome once done
+     * @param error     error message of a failed or partial monitor
      */
-    public record MonitorProgress(int monitorId, String state, int chunksTotal, int chunksDone, int chunksFailed,
-                                  Optional<String> outcome, Optional<String> error) { }
+    public record MonitorProgress(int monitorId, String state, List<ChunkProgress> chunks, int newRows,
+                                  Optional<String> outcome, Optional<String> error) {
+
+        /** @return finished chunks, successful or not */
+        public int chunksDone() {
+            return (int) chunks.stream().filter(c -> c.state().equals("done") || c.state().equals("failed")).count();
+        }
+    }
+
+    /**
+     * Progress of one time range of a monitor.
+     *
+     * @param window the time range
+     * @param state  {@code waiting}, {@code fetching}, {@code done} or {@code failed}
+     */
+    public record ChunkProgress(TimeWindow window, String state) { }
 
     /**
      * A consistent snapshot.
@@ -49,7 +62,7 @@ public final class ProgressTracker implements RunListener {
 
         /** @return chunks planned so far over all monitors */
         public int chunksTotal() {
-            return monitors.stream().mapToInt(MonitorProgress::chunksTotal).sum();
+            return monitors.stream().mapToInt(m -> m.chunks().size()).sum();
         }
 
         /** @return chunks finished so far over all monitors */
@@ -60,9 +73,8 @@ public final class ProgressTracker implements RunListener {
 
     private static final class MonitorState {
         String state = "waiting";
-        int total;
-        int done;
-        int failed;
+        final Map<TimeWindow, String> chunks = new LinkedHashMap<>();
+        int newRows;
         String outcome;
         String error;
     }
@@ -84,25 +96,27 @@ public final class ProgressTracker implements RunListener {
     }
 
     @Override
-    public synchronized void monitorPlanned(int monitorId, TimeWindow window, int chunks) {
-        MonitorState s = monitors.computeIfAbsent(monitorId, k -> new MonitorState());
+    public synchronized void monitorPlanned(int monitorId, List<TimeWindow> chunks) {
+        chunks.forEach(chunk -> monitors.get(monitorId).chunks.put(chunk, "waiting"));
+    }
+
+    @Override
+    public synchronized void chunkStarted(int monitorId, TimeWindow chunk) {
+        MonitorState s = monitors.get(monitorId);
         s.state = "fetching";
-        s.total = chunks;
+        s.chunks.put(chunk, "fetching");
     }
 
     @Override
     public synchronized void chunkFinished(int monitorId, TimeWindow chunk, boolean ok) {
-        MonitorState s = monitors.computeIfAbsent(monitorId, k -> new MonitorState());
-        s.done++;
-        if (!ok) {
-            s.failed++;
-        }
+        monitors.get(monitorId).chunks.put(chunk, ok ? "done" : "failed");
     }
 
     @Override
     public synchronized void monitorFinished(MonitorOutcome outcome) {
-        MonitorState s = monitors.computeIfAbsent(outcome.monitorId(), k -> new MonitorState());
+        MonitorState s = monitors.get(outcome.monitorId());
         s.state = "done";
+        s.newRows = outcome.newRows();
         s.outcome = outcome.outcome().name();
         s.error = outcome.error().orElse(null);
     }
@@ -129,7 +143,8 @@ public final class ProgressTracker implements RunListener {
     /** @return the current snapshot */
     public synchronized Progress snapshot() {
         List<MonitorProgress> list = new ArrayList<>();
-        monitors.forEach((id, s) -> list.add(new MonitorProgress(id, s.state, s.total, s.done, s.failed,
+        monitors.forEach((id, s) -> list.add(new MonitorProgress(id, s.state,
+            s.chunks.entrySet().stream().map(c -> new ChunkProgress(c.getKey(), c.getValue())).toList(), s.newRows,
             Optional.ofNullable(s.outcome), Optional.ofNullable(s.error))));
         return new Progress(running, Optional.ofNullable(runId), Optional.ofNullable(startedAt), List.copyOf(list),
             Optional.ofNullable(lastStatus), Optional.ofNullable(lastSummary));

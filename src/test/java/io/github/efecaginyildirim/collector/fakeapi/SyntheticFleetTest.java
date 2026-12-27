@@ -75,6 +75,16 @@ class SyntheticFleetTest {
     }
 
     @Test
+    void theBearingsOfOneMotorTurnAtTheSameSpeed() {
+        for (long seed = 0; seed < 20; seed++) {
+            SyntheticFleet f = fleet(Options.defaults(seed, REF));
+            for (int i = 1; i < IDS.size(); i += 2) {
+                assertEquals(f.profile(IDS.get(i - 1)).nominalRpm(), f.profile(IDS.get(i)).nominalRpm(), "seed " + seed);
+            }
+        }
+    }
+
+    @Test
     void everyThirdMotorDegradesAndHealthyOnesDoNot() {
         SyntheticFleet f = fleet(Options.defaults(5, REF));
         SyntheticFleet.MotorProfile degrading = f.profile(101);

@@ -22,7 +22,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.random.RandomGenerator;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -40,6 +42,7 @@ class RunListenerTest {
     static final class Recorder implements RunListener {
         final List<String> events = Collections.synchronizedList(new ArrayList<>());
         final List<Integer> planned = Collections.synchronizedList(new ArrayList<>());
+        final Set<String> started = ConcurrentHashMap.newKeySet();
 
         @Override
         public void runStarted(String runId, Instant startedAt, List<Integer> monitorIds) {
@@ -47,14 +50,20 @@ class RunListenerTest {
         }
 
         @Override
-        public void monitorPlanned(int monitorId, TimeWindow window, int chunks) {
-            planned.add(chunks);
-            events.add("planned " + monitorId + " " + chunks);
+        public void monitorPlanned(int monitorId, List<TimeWindow> chunks) {
+            planned.add(chunks.size());
+            events.add("planned " + monitorId + " " + chunks.size());
+        }
+
+        @Override
+        public void chunkStarted(int monitorId, TimeWindow chunk) {
+            started.add(monitorId + " " + chunk);
         }
 
         @Override
         public void chunkFinished(int monitorId, TimeWindow chunk, boolean ok) {
-            events.add("chunk " + monitorId + " " + (ok ? "ok" : "failed"));
+            events.add("chunk " + monitorId + " " + (ok ? "ok" : "failed")
+                + (started.contains(monitorId + " " + chunk) ? "" : ", but never started"));
         }
 
         @Override
@@ -106,6 +115,7 @@ class RunListenerTest {
         assertTrue(r.events.contains("finished 999 FAILED"), "planning failures are reported too");
         assertTrue(r.events.stream().noneMatch(e -> e.startsWith("planned 999")));
         assertEquals(r.planned.stream().mapToInt(Integer::intValue).sum(), r.count("chunk "), "every chunk reports once");
+        assertEquals(0, r.events.stream().filter(e -> e.endsWith("never started")).count());
         for (int id : List.of(101, 102, 103)) {
             int planned = r.indexOf("planned " + id + " 4");
             int finished = r.indexOf("finished " + id + " COLLECTED");
@@ -135,6 +145,11 @@ class RunListenerTest {
         RunListener hostile = new RunListener() {
             @Override
             public void runStarted(String runId, Instant startedAt, List<Integer> monitorIds) {
+                throw new IllegalStateException("boom");
+            }
+
+            @Override
+            public void chunkStarted(int monitorId, TimeWindow chunk) {
                 throw new IllegalStateException("boom");
             }
 

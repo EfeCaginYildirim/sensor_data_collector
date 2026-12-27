@@ -92,18 +92,18 @@ final class UiJson {
         return a;
     }
 
-    static ObjectNode series(Series s) {
-        ObjectNode n = JSON.createObjectNode();
-        ArrayNode names = n.putArray("features");
-        s.features().forEach(f -> names.add(f.apiName()));
-        ArrayNode times = n.putArray("times");
-        s.times().forEach(times::add);
-        ArrayNode values = n.putArray("values");
-        for (List<Double> column : s.values()) {
-            column.forEach(values.addArray()::add); // a missing value becomes null
+    static ArrayNode strips(List<Strip> strips) {
+        ArrayNode a = JSON.createArrayNode();
+        for (Strip s : strips) {
+            ObjectNode n = a.addObject();
+            n.put("monitorId", s.monitorId());
+            s.times().forEach(n.putArray("times")::add);
+            s.values().forEach(n.putArray("values")::add); // a missing value becomes null
+            n.put("latest", s.latest().orElse(null));
+            n.put("sourceRows", s.sourceRows());
+            n.put("change", s.change().orElse(null));
         }
-        n.put("sourceRows", s.sourceRows());
-        return n;
+        return a;
     }
 
     static ArrayNode runs(List<RunRecord> runs) {
@@ -137,9 +137,10 @@ final class UiJson {
             ObjectNode mn = monitors.addObject();
             mn.put("monitorId", m.monitorId());
             mn.put("state", m.state());
-            mn.put("chunksTotal", m.chunksTotal());
-            mn.put("chunksDone", m.chunksDone());
-            mn.put("chunksFailed", m.chunksFailed());
+            ArrayNode chunks = mn.putArray("chunks");
+            m.chunks().forEach(c -> chunks.addObject().put("from", c.window().start().toString())
+                .put("to", c.window().end().toString()).put("state", c.state()));
+            mn.put("newRows", m.newRows());
             putOptional(mn, "outcome", m.outcome());
             putOptional(mn, "error", m.error());
         }
