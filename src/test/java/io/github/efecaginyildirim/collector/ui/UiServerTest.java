@@ -219,6 +219,9 @@ class UiServerTest {
         assertEquals(400, get("/api/strips?points=1", cookie).statusCode());
         assertEquals(400, get("/api/strips?from=yesterday", cookie).statusCode());
 
+        assertEquals(JSON.readTree("[{\"monitorId\": 1004, \"feature\": \"VRMSX\", \"limit\": \"warning\", \"from\": 3, \"to\": 7}]"),
+            json(get("/api/forecasts", cookie)), "only 1004 is getting worse");
+
         assertEquals(1, json(get("/api/monitors/1001/history", cookie)).size());
         JsonNode runs = json(get("/api/runs", cookie));
         assertEquals(1, runs.size());

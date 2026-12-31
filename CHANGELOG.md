@@ -3,6 +3,21 @@
 What changes for the people who use the app or the collector. Dates and downloads are on the
 [releases page](https://github.com/EfeCaginYildirim/sensor_data_collector/releases).
 
+## 2.3.0
+
+### Added
+
+- The Monitors tab says when the state of a monitor is going to get worse, for example “Reaches the
+  caution limit in about 3 to 5 weeks”. For this, the velocity or the temperature must have risen for
+  four weeks. Time ranges that you left out by hand do not count. This is an estimate, not a validated
+  model: the [README](https://github.com/EfeCaginYildirim/sensor_data_collector#forecast) says how it is
+  made and how often it was right on synthetic data.
+
+### Fixed
+
+- If the vendor does not report one of the limits of a measurement, the others count all the same.
+  Before, the Monitors tab ignored them, too, and could call a monitor normal that was above one.
+
 ## 2.2.0
 
 ### Added

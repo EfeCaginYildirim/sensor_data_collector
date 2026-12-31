@@ -1,7 +1,7 @@
 // The Monitors tab: how every monitor is doing, as a strip of one measurement, with two more below the open one.
 
 import { formatCount, formatMoment, formatNumber, formatShort, plural, t } from "./i18n.js";
-import { $, $$, api, el, featureName, monitorLabel, monitorName, nextCollection, seconds, setContent, setText, state, symbol } from "./page.js";
+import { $, $$, api, el, featureName, monitorLabel, monitorName, nextCollection, reportError, seconds, setContent, setText, state, symbol } from "./page.js";
 import { Sheet, Strip, valueScale } from "./strips.js";
 
 const DAY = 86400;
@@ -24,18 +24,17 @@ let shownRun = null;
 const readingOf = (monitor, feature) => (monitor.status && monitor.status[READINGS[feature]]) || {};
 const isNumber = (v) => typeof v === "number";
 
-/** Where the zones of a measurement start, in ascending order, or nothing if it has no limits. */
+/** Where the zones of a measurement start, in ascending order, without the limits that are not known. */
 function limitsOf(monitor, feature) {
   const { operational, caution, warning } = readingOf(monitor, feature);
-  return [operational, caution, warning].every(isNumber)
-    ? [operational, caution, warning].map((value, i) => ({ zone: ZONES[i + 1], value })) : [];
+  return [operational, caution, warning].map((value, i) => ({ zone: ZONES[i + 1], value })).filter((limit) => isNumber(limit.value));
 }
 
-/** How many limits a reading has reached, or null if that cannot be said. */
+/** The zone a reading is in, as its place in ZONES, or null if that cannot be said. */
 function levelOf(monitor, feature) {
   const { value } = readingOf(monitor, feature);
   const limits = limitsOf(monitor, feature);
-  return isNumber(value) && limits.length ? limits.filter((limit) => value >= limit.value).length : null;
+  return isNumber(value) && limits.length ? Math.max(0, ...limits.map((limit) => (value >= limit.value ? ZONES.indexOf(limit.zone) : 0))) : null;
 }
 
 /** The measurement that is closest to trouble: { feature, level }, or null without any reading. */
@@ -47,8 +46,16 @@ function worstOf(monitor) {
 const level = (monitor) => (monitor.worst ? monitor.worst.level : 0);
 const health = (monitor) => (monitor.status && monitor.status.healthScore) ?? 101;
 
+/** "Reaches the caution limit in about 3 to 5 weeks", with the name of the measurement if the strip shows another one. */
+function forecastText({ feature, limit, from, to }, shown) {
+  const params = { limit: t(`limit.${limit}`), from: formatCount(from), to: formatCount(to) };
+  const text = from ? t("forecast.between", params) : plural("forecast.within", to, params);
+  return feature === shown ? text : t("monitor.reading", { name: featureName(feature), value: text.charAt(0).toLowerCase() + text.slice(1) });
+}
+
 /** Those that need attention come first, the worst at the top. The others stay in the order of the machines. */
-const inOrder = (all) => all.map((m) => ({ ...m, worst: worstOf(m) }))
+const inOrder = (all, forecasts) => all
+  .map((m) => ({ ...m, worst: worstOf(m), forecast: forecasts.find((f) => f.monitorId === m.monitorId) }))
   .sort((a, b) => level(b) - level(a) || (level(a) ? health(a) - health(b) : 0));
 
 // ── Loading ──────────────────────────────────────────────────────────────
@@ -56,14 +63,25 @@ const inOrder = (all) => all.map((m) => ({ ...m, worst: worstOf(m) }))
 /** Shows what has been collected by now. */
 export async function open() {
   shownRun = state.runId;
-  state.monitors = await api("/api/monitors");
-  monitors = inOrder(state.monitors);
+  const [all, forecasts] = await Promise.all([api("/api/monitors"), loadForecasts()]);
+  state.monitors = all;
+  monitors = inOrder(all, forecasts);
   $("#monitors-empty").hidden = monitors.length > 0;
   $("#monitors-content").hidden = monitors.length === 0;
   if (!monitors.length) return;
   if (openId !== null && !monitors.some((m) => m.monitorId === openId)) openId = monitors[0].monitorId;
   showHead();
   await loadStrips();
+}
+
+/** The forecasts, or none if there is an error: how the monitors are doing now is more important. */
+async function loadForecasts() {
+  try {
+    return await api("/api/forecasts");
+  } catch (e) {
+    reportError(e);
+    return [];
+  }
 }
 
 export async function look() {
@@ -181,7 +199,7 @@ function prepareRow(row, monitor) {
 /** Writes the name and the reading next to a monitor's strip. */
 function describe(monitor, feature, line, scale, isOpen) {
   const { name, reading, strip } = rowOf(monitor.monitorId);
-  const { status, worst } = monitor;
+  const { status, worst, forecast } = monitor;
   const text = (className, content) => el("span", { className, textContent: content });
   strip.element.className = `strip${isOpen ? " open" : ""}${level(monitor) ? " alert" : ""}`;
 
@@ -198,7 +216,7 @@ function describe(monitor, feature, line, scale, isOpen) {
   if (line.change) {
     const change = t("change.by", { change: (line.change > 0 ? "+" : "−") + formatNumber(Math.abs(line.change), scale.digits) });
     about.push(text("detail", elsewhere ? t("monitor.reading", { name: featureName(feature), value: change }) : change));
-  } else if (level(monitor) && !elsewhere && line.change === 0) {
+  } else if (level(monitor) && !elsewhere && !forecast && line.change === 0) {
     about.push(text("detail", t("change.none")));
   }
   const facts = [];
@@ -218,6 +236,7 @@ function describe(monitor, feature, line, scale, isOpen) {
     facts.push(text("detail", t("monitor.notYet")));
   }
   setContent(reading, strip.value, el("span", { className: "about" }, ...(worst ? [symbol(ZONES[worst.level])] : []), el("span", {}, ...about)),
+    ...(forecast ? [text("forecast", forecastText(forecast, feature))] : []),
     ...(facts.length ? [el("span", { className: "facts" }, ...facts)] : []));
 }
 

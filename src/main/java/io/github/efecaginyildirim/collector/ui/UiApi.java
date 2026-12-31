@@ -76,6 +76,7 @@ final class UiApi {
                 DatasetJson.feature(Http.queryParam(ex, "feature").orElse("VRMSX")),
                 Http.queryParam(ex, "from").map(from -> timestamp(from, "from")).orElse(Instant.EPOCH),
                 Http.intParam(ex, "points", 400, 10, 5000))));
+            case "GET /api/forecasts" -> Http.sendJson(ex, 200, UiJson.forecasts(service.forecasts()));
             case "GET /api/runs" -> Http.sendJson(ex, 200, UiJson.runs(service.runs(Http.intParam(ex, "limit", 20, 1, 500))));
             case "POST /api/runs" -> startRun(ex);
             case "GET /api/progress" -> Http.sendJson(ex, 200, UiJson.progress(service.progress()));

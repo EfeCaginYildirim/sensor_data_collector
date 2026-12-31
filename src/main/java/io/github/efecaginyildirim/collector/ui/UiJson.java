@@ -3,6 +3,7 @@ package io.github.efecaginyildirim.collector.ui;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.efecaginyildirim.collector.forecast.MonitorForecast;
 import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.model.MonitorInfo.MonitorStatus;
 import io.github.efecaginyildirim.collector.model.MonitorInfo.Reading;
@@ -103,6 +104,13 @@ final class UiJson {
             n.put("sourceRows", s.sourceRows());
             n.put("change", s.change().orElse(null));
         }
+        return a;
+    }
+
+    static ArrayNode forecasts(List<MonitorForecast> forecasts) {
+        ArrayNode a = JSON.createArrayNode();
+        forecasts.forEach(f -> a.addObject().put("monitorId", f.monitorId()).put("feature", f.feature().apiName())
+            .put("limit", f.limit().name().toLowerCase(Locale.ROOT)).put("from", f.weeks().from()).put("to", f.weeks().to()));
         return a;
     }
 

@@ -6,6 +6,8 @@ import com.microsoft.playwright.Route;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.BoundingBox;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -60,6 +62,18 @@ class MonitorsUiTest extends AbstractUiTest {
     }
 
     @Test
+    void ifALimitIsNotKnownTheOthersCountAllTheSame() throws Exception {
+        collect();
+        page.route("**/api/monitors", route -> route.fulfill(new Route.FulfillOptions()
+            .setBody(route.fetch().text().replace("\"caution\":4.5", "\"caution\":null"))));
+        open("Monitors");
+
+        assertThat(page.locator("#monitors-title")).hasText("2 of 6 monitors need attention");
+        assertThat(page.locator(".state")).hasText(new String[] {"Elevated", "Elevated", "Normal", "Normal", "Normal", "Normal"});
+        assertThat(open().locator(".limit")).hasText(new String[] {"Warning 7.1", "Elevated 2.8"});
+    }
+
+    @Test
     void aMonitorOpensAndClosesWithAClick() throws Exception {
         collect();
         open("Monitors");
@@ -96,6 +110,81 @@ class MonitorsUiTest extends AbstractUiTest {
         page.getByRole(AriaRole.COMBOBOX, new Page.GetByRoleOptions().setName("Further measurement")).last().selectOption("VRMSY");
         assertThat(page.locator(".more").last()).containsText("RMS velocity Y, mm/s0 to 8");
         assertThat(page.locator(".more").last().locator(".num")).hasText(Pattern.compile("\\d\\.\\d\\d"));
+    }
+
+    @Test
+    void aMonitorThatIsGettingWorseTellsWhenItReachesTheNextLimit() throws Exception {
+        collect();
+        open("Monitors");
+        Locator forecast = page.locator(".strip", new Page.LocatorOptions().setHas(monitor("Motor M-02 Bearing NDE"))).locator(".forecast");
+
+        assertThat(forecast).hasText("Reaches the warning limit in about 3 to 7 weeks");
+        assertThat(page.locator(".forecast")).hasCount(1); // the others are steady
+
+        for (String range : List.of("30 days", "All")) {
+            page.waitForResponse("**/api/strips?*", () -> field(range).check());
+            assertThat(forecast).hasText("Reaches the warning limit in about 3 to 7 weeks");
+        }
+        choose("Measurement", "Temperature");
+        assertThat(forecast).hasText("RMS velocity X: reaches the warning limit in about 3 to 7 weeks");
+
+        time().focus();
+        page.keyboard().press("Home"); // it is about today
+        assertThat(forecast).isHidden();
+    }
+
+    @ParameterizedTest(name = "{0}, {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+        en | 1001 | VRMSX | elevated | 0 | 1 | Reaches the elevated limit within a week
+        en | 1002 | VRMSX | caution  | 0 | 2 | Reaches the caution limit within 2 weeks
+        en | 1003 | VRMSX | warning  | 1 | 2 | Reaches the warning limit in about 1 to 2 weeks
+        en | 1001 | TA    | elevated | 3 | 5 | Temperature: reaches the elevated limit in about 3 to 5 weeks
+        fr | 1001 | VRMSX | elevated | 0 | 1 | Atteindra le seuil élevé d'ici une semaine
+        fr | 1002 | VRMSX | caution  | 0 | 2 | Atteindra le seuil de vigilance d'ici 2 semaines
+        fr | 1003 | VRMSX | warning  | 1 | 2 | Atteindra le seuil d'alerte dans environ 1 à 2 semaines
+        fr | 1001 | TA    | elevated | 3 | 5 | Température : atteindra le seuil élevé dans environ 3 à 5 semaines
+        """)
+    void aForecastNamesTheLimitAndTheRange(String language, int monitor, String feature, String limit, int from, int to, String text) throws Exception {
+        assertEquals(List.of(), service.setLanguage(language));
+        collect();
+        forecast(monitor, feature, limit, from, to);
+
+        page.navigate(server.newLink().toString());
+
+        assertThat(page.locator(".forecast")).hasText(text);
+    }
+
+    @Test
+    void theForecastEndsWhenTheTimeBeforeARepairIsLeftOut() throws Exception {
+        collect();
+        open("Monitors");
+        assertThat(page.locator(".forecast")).hasCount(1);
+
+        tab("Data").click();
+        monitor("Motor M-02 Bearing NDE").press("Enter");
+        field("Leave out from (UTC)").fill("2025-03-01 00:00");
+        field("Until (UTC)").fill("2025-05-20 00:00");
+        field("Reason").fill("Bearing replaced");
+        field("Reason").press("Enter");
+        assertThat(page.locator("#data-sheet .note")).hasText("Bearing replaced");
+        tab("Monitors").click();
+
+        assertThat(page.locator(".forecast")).hasCount(0);
+    }
+
+    @Test
+    void aMonitorWithAForecastIsNotCalledSteady() throws Exception {
+        collect();
+        page.route("**/api/strips?*", route -> route.fulfill(new Route.FulfillOptions()
+            .setBody("[{\"monitorId\": 1001, \"times\": [1748764800], \"values\": [5.05], \"latest\": 5.05, \"sourceRows\": 1, \"change\": 0}]")));
+        open("Monitors");
+        assertThat(open().locator(".about")).hasText("Cautionsteady for 30 days");
+
+        forecast(1001, "VRMSX", "warning", 3, 5);
+        tab("Monitors").click();
+
+        assertThat(open().locator(".about")).hasText("Caution");
+        assertThat(open().locator(".forecast")).hasText("Reaches the warning limit in about 3 to 5 weeks");
     }
 
     @Test
@@ -205,6 +294,11 @@ class MonitorsUiTest extends AbstractUiTest {
         assertThat(open().locator(".num")).hasText("–");
         assertThat(open().locator(".state")).hasText("No reading");
         assertThat(open().locator(".pen")).isHidden();
+    }
+
+    private void forecast(int monitor, String feature, String limit, int from, int to) {
+        page.route("**/api/forecasts", route -> route.fulfill(new Route.FulfillOptions().setBody(
+            "[{\"monitorId\": %d, \"feature\": \"%s\", \"limit\": \"%s\", \"from\": %d, \"to\": %d}]".formatted(monitor, feature, limit, from, to))));
     }
 
     /** The names of the monitors, from top to bottom. */
