@@ -249,29 +249,20 @@ class UpdateCheckTest {
 
     @Test
     void looksByItselfOnceItIsStarted() throws Exception {
-        CountDownLatch looked = new CountDownLatch(1);
-        github = () -> {
-            looked.countDown();
-            return version("2.4.0");
-        };
-
         open("2.3.0").start();
 
-        looked.await();
+        awaitLook();
+        assertEquals(1, asked.get());
     }
 
     @Test
     void looksAtOnceWhenTheUserAgrees() throws Exception {
-        CountDownLatch looked = new CountDownLatch(1);
-        github = () -> {
-            looked.countDown();
-            return version("2.4.0");
-        };
         open("2.3.0");
 
         updates.answered();
 
-        looked.await();
+        awaitLook();
+        assertEquals(1, asked.get());
     }
 
     @Test
@@ -304,6 +295,13 @@ class UpdateCheckTest {
         updates.close();
 
         givenUp.await();
+    }
+
+    /** Returns when a look in the background has also written down what came out. */
+    private void awaitLook() throws InterruptedException {
+        while (updates.status().lookedAt().isEmpty()) {
+            Thread.sleep(5);
+        }
     }
 
     private UpdateCheck open(String ownVersion) {
