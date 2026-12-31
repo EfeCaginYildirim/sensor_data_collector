@@ -33,6 +33,18 @@ class ErrorUiTest extends AbstractUiTest {
     }
 
     @Test
+    void theStateOfTheMonitorsIsThereEvenWithoutTheForecasts() throws Exception {
+        collect();
+        breakRequests("forecasts");
+
+        open("Monitors");
+
+        assertThat(page.locator("#monitors-title")).hasText("2 of 6 monitors need attention");
+        assertThat(message()).hasText(DISK_FULL);
+        expectFailedRequests();
+    }
+
+    @Test
     void theMessageGoesByItselfWhenTheAppHasRecovered() {
         open("Settings");
         breakRequests("status"); // the page asks for it every second

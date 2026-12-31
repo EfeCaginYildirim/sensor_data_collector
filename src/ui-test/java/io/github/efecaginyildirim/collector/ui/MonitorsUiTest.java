@@ -143,6 +143,24 @@ class MonitorsUiTest extends AbstractUiTest {
     }
 
     @Test
+    void theForecastEndsWhenTheTimeBeforeARepairIsLeftOut() throws Exception {
+        collect();
+        open("Monitors");
+        assertThat(page.locator(".forecast")).hasCount(1);
+
+        tab("Data").click();
+        monitor("Motor M-02 Bearing NDE").press("Enter");
+        field("Leave out from (UTC)").fill("2025-03-01 00:00");
+        field("Until (UTC)").fill("2025-05-20 00:00");
+        field("Reason").fill("Bearing replaced");
+        field("Reason").press("Enter");
+        assertThat(page.locator("#data-sheet .note")).hasText("Bearing replaced");
+        tab("Monitors").click();
+
+        assertThat(page.locator(".forecast")).hasCount(0);
+    }
+
+    @Test
     void aMonitorWithAForecastIsNotCalledSteady() throws Exception {
         collect();
         page.route("**/api/strips?*", route -> route.fulfill(new Route.FulfillOptions()

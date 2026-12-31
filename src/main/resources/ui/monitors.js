@@ -1,7 +1,7 @@
 // The Monitors tab: how every monitor is doing, as a strip of one measurement, with two more below the open one.
 
 import { formatCount, formatMoment, formatNumber, formatShort, plural, t } from "./i18n.js";
-import { $, $$, api, el, featureName, monitorLabel, monitorName, nextCollection, seconds, setContent, setText, state, symbol } from "./page.js";
+import { $, $$, api, el, featureName, monitorLabel, monitorName, nextCollection, reportError, seconds, setContent, setText, state, symbol } from "./page.js";
 import { Sheet, Strip, valueScale } from "./strips.js";
 
 const DAY = 86400;
@@ -64,7 +64,7 @@ const inOrder = (all, forecasts) => all
 /** Shows what has been collected by now. */
 export async function open() {
   shownRun = state.runId;
-  const [all, forecasts] = await Promise.all([api("/api/monitors"), api("/api/forecasts")]);
+  const [all, forecasts] = await Promise.all([api("/api/monitors"), loadForecasts()]);
   state.monitors = all;
   monitors = inOrder(all, forecasts);
   $("#monitors-empty").hidden = monitors.length > 0;
@@ -73,6 +73,16 @@ export async function open() {
   if (openId !== null && !monitors.some((m) => m.monitorId === openId)) openId = monitors[0].monitorId;
   showHead();
   await loadStrips();
+}
+
+/** The forecasts, or none if there is an error: how the monitors are doing now is more important. */
+async function loadForecasts() {
+  try {
+    return await api("/api/forecasts");
+  } catch (e) {
+    reportError(e);
+    return [];
+  }
 }
 
 export async function look() {
