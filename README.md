@@ -31,9 +31,10 @@ The app opens in a window of its own. In Settings, you switch from the demo data
 
 - **Monitors** — every sensor as a strip on one time axis, like the paper of a chart recorder. Those
   that need attention come first; what is above one of the vendor's own thresholds (elevated, caution,
-  warning) is in colour, and a text says how much the measurement has changed in 30 days. A click opens
-  two more strips and the details, such as the health score. The demo fleet includes two motors with a
-  developing bearing defect.
+  warning) is in colour, and a text says how much the measurement has changed in 30 days. For a monitor
+  that is getting worse, it also says when the next threshold will be reached (see
+  [Forecast](#forecast)). A click opens two more strips and the details, such as the health score. The
+  demo fleet includes two motors with a developing bearing defect.
 - **Collect** — run a collection, see on the same strips which time ranges are waiting, being fetched
   or missing, and read the run history.
 - **Data** — choose what goes into a CSV file without touching the collected data (see below).
@@ -66,6 +67,46 @@ export, so they show exactly the rows the file will contain. Selections can be s
 Files are written as UTF-8 CSV, comma-separated with a decimal point or semicolon-separated with a
 decimal comma for Excel in Turkish, French or German. Nothing is deleted from the database:
 filters apply at export time, and manual exclusions are stored separately with their reasons.
+
+### Forecast
+
+If the RMS velocity or the temperature of a monitor keeps rising, the Monitors tab says when its state
+will get worse, for example *Reaches the caution limit in about 3 to 5 weeks*. It compares the last
+four weeks. The typical value of a week is the median of its daily medians, so daily and weekly cycles,
+outliers and gaps hardly matter. The range covers two ways to go on:
+
+- **at the latest**, the value goes on by the smallest amount that it rose from one week to the next;
+- **at the earliest**, it goes on by the largest percentage that it rose from one week to the next,
+  starting from the highest day of the last week.
+
+There is no forecast if a week was not higher than the one before, if one of the weeks has values on
+fewer than four days, if the newest value is more than a week old, or if the limit is reached already
+or more than eight weeks away. Limits that the vendor does not report are skipped. The time range on
+the screen makes no difference, but time ranges that you left out by hand do not count. So after a
+repair, leave out the time before it, and the forecast starts afresh.
+
+**How often is it right?** `LimitForecastBacktestTest` makes forecasts from the data up to a day and
+then looks up when the limit was really reached, here for the velocity of 100 synthetic motors that
+wear out:
+
+| Range ends after | Forecasts | Limit reached in the range | Earlier | Later | Never |
+|---|---:|---:|---:|---:|---:|
+| 1 or 2 weeks | 1,024 | 84 % | 0 % | 3 % | 13 % |
+| 3 or 4 weeks | 1,018 | 72 % | 0 % | 1 % | 27 % |
+| 5 or 6 weeks | 890 | 65 % | 0 % | 1 % | 34 % |
+| 7 or 8 weeks | 635 | 63 % | 2 % | 0 % | 34 % |
+| All | 3,567 | 72 % | 1 % | 1 % | 26 % |
+
+- *Never* is that frequent because the wear of a synthetic motor stops at 100 %, often below the next
+  limit. In the demo, too, a motor heads for a warning limit that it will not reach.
+- One to four weeks before a limit was reached, there was a forecast on 77 % of the days.
+- The temperature of the synthetic motors hardly ever reaches its limits of 60, 70 and 80 °C, so it was
+  tested with 48, 51 and 54 °C. The limit was then reached in the range in 99 % of the cases, but there
+  was a forecast on only 30 % of the days, because the temperature rises slowly.
+- Healthy motors had no forecast at all.
+
+These are **synthetic data**. The forecast extends a trend; it is **not a validated model of the
+remaining useful life**, and real machines wear out less regularly.
 
 ### Download and run
 
@@ -186,6 +227,7 @@ flowchart LR
 | **Daily scheduler that recomputes the next local run time** | A fixed 24 h period drifts by an hour across DST, and `scheduleAtFixedRate` silently stops after one uncaught exception. |
 | **`run` as a one-shot command with exit codes** next to `daemon` | Lets cron / Windows Task Scheduler own scheduling, retries and alerting. |
 | **Two databases, one code path:** SQL Server for production, embedded **H2** for the desktop, the demo and tests | H2 runs in MSSQLServer mode, so inserts, deletes and selects are shared; only the DDL and two upserts differ (`SqlDialect`). The embedded store is a single file and needs no server. |
+| Forecast from **weekly medians, as a range of weeks**, instead of a regression line and a date | In a prototype, a least-squares line was slightly better on clean data. But outliers cost it a tenth of its forecasts, for a motor that stands still at weekends it had none, and it took a sudden step for a trend more often. A single date would look more certain than it is. |
 | **Local web UI in a native window** (SWT) instead of Swing/JavaFX or Electron | One UI for the window and the browser: the JDK's HTTP server and plain HTML/JS. The window uses the web engine the system already has (WebKit or WebView2), so it adds less than 3 MB to the download, and the packaged runtime does not need `java.desktop`. |
 | No connection pool, no logging framework, no Mockito | One writer and a few connections per day do not need a pool; `System.Logger` + JUL is enough; hand-written fakes test more than mocks. The only runtime dependencies are Jackson, the SQL Server driver and H2, plus SWT for the window. |
 
@@ -227,10 +269,10 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 407 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+The suite has 447 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
 95 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
 tries it out in the finished package.
-Another 94 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
+Another 105 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
 the engine of the app's window on macOS and Linux, and in Chromium, the one on Windows: the first
 collection, strips, filters, leaving out a range by dragging or by keyboard, CSV export, saved
 selections, settings, errors, light and dark colours, both languages and narrow windows. They also
@@ -243,6 +285,7 @@ fail if the page logs an error. Examples of what the tests pin down:
 - a daemon stopped during a run finishes that run first, tested with a real process and SIGTERM;
 - a misspelled option or configuration key is an error, not a silent default;
 - a CSV file has exactly the rows that the page announced;
+- the forecasts come true as often as this file says;
 - the change filter never drops a monitor's first or last row;
 - the open strips belong to the monitor clicked last, however late the answer for an earlier one arrives;
 - English and French have the same texts with the same placeholders, and no English is left in French;
@@ -327,6 +370,7 @@ src/main/java/io/github/efecaginyildirim/collector/
 ├── app/          CLI, DesktopApp (life cycle), logging
 ├── window/       AppWindow, SwtWindow, WindowPlace, WindowText
 ├── ui/           UiServer, UiApi, CollectorService, SettingsStore, PresetStore, ProgressTracker, SingleInstance
+├── forecast/     LimitForecast, MonitorForecast
 ├── dataset/      DatasetSpec, DatasetPipeline, ExcludeRule, ChangeFilter, Sampling, CsvWriter
 ├── collect/      CollectionJob, RunListener, DailyScheduler, WindowPlanner, RunReport
 ├── api/          MonitoringApi, HttpMonitoringApi, RetryPolicy, ApiJsonMapper
@@ -361,6 +405,10 @@ version in `pom.xml` and starts a new section in the changelog.
   on Linux.
 - The synthetic signal model is intentionally simple — good enough to exercise the pipeline and
   show a degrading bearing, not a physical simulation.
+- The [forecast](#forecast) was only ever tested on that model. It takes every rise for wear, also that
+  of the temperature in spring. By chance, four weeks are in rising order in 1 of 24 cases, so a value
+  that only scatters right below a limit can get a forecast, too. A weak trend can make the forecast
+  come and go from day to day.
 
 ## License
 
