@@ -13,7 +13,8 @@
 # file through the system's dialog, to close the window with the mouse and to answer the question that
 # comes up while a collection is running. Elsewhere it does not: the keys would go to whatever window
 # you are using, and macOS asks for a permission first. Only there does it save a password, too, because
-# that goes to the credential store of whoever runs this.
+# that goes to the credential store of whoever runs this, and look for a new version, because GitHub sees
+# who asks.
 #
 # Usage: packaging/smoke-test.sh <unpacked-app-dir> <expected-version> [<screenshot.png>]
 set -euo pipefail
@@ -231,6 +232,18 @@ if [ "${CI:-}" = true ]; then
   api -X PUT -d '{"api.base-url":""}' "${base}api/settings" > /dev/null || fail "forget the password"
 fi
 echo "place for a password: $store"
+
+status=$(api "${base}api/status") || fail "status"
+[[ "$status" == *'"question":true'* ]] || fail "the app does not ask whether it may look for new versions: $status"
+if [ "${CI:-}" = true ]; then
+  api -X PUT -d '{"enabled":"true"}' "${base}api/updates" > /dev/null || fail "agree to look for new versions"
+  looked() { status=$(api "${base}api/status"); [[ "$status" == *'"lookedAt":"'* ]]; }
+  wait_for 30 looked || fail "the app did not look for a new version: $status"
+  # a refusal shows as well that the app reaches GitHub, whose hourly limit is shared by many build servers
+  [[ "$status" == *'"failed":false'* ]] || grep -q 'the latest: the answer is HTTP 4' "$data/logs/collector-0.log" ||
+    fail "GitHub could not be reached"
+  echo "look for a new version: ${status#*'"updates":'}"
+fi
 
 if [ "$window" = true ] && [ "${CI:-}" = true ]; then
   api -X POST -d "{\"spec\":$spec,\"format\":{\"separator\":\"comma\",\"decimal\":\".\"}}" "${base}api/dataset/save" \

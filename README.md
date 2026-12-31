@@ -149,8 +149,9 @@ of Windows. Stop it with **Settings > Quit app** or Ctrl+C.
 
 The packages are built and tested on GitHub's Windows, macOS and Ubuntu runners: each one is opened
 like a double-click would, its window has to show the UI, a demo collection runs, a dataset is saved
-through the system's dialog, a password has to go to the system's credential store, and closing the
-window has to end the app (`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
+through the system's dialog, a password has to go to the system's credential store, the look for a new
+version has to reach GitHub, and closing the window has to end the app (`packaging/smoke-test.sh`).
+To build one yourself on the target OS, with a JDK 21:
 `mvn package -DskipTests && packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist`.
 
 ### Inside the app
