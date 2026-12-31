@@ -13,6 +13,11 @@ What changes for the people who use the app or the collector. Dates and download
   model: the [README](https://github.com/EfeCaginYildirim/sensor_data_collector#forecast) says how it is
   made and how often it was right on synthetic data.
 
+### Fixed
+
+- If the vendor does not report one of the limits of a measurement, the others count all the same.
+  Before, the Monitors tab ignored them, too, and could call a monitor normal that was above one.
+
 ## 2.2.0
 
 ### Added

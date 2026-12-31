@@ -62,6 +62,18 @@ class MonitorsUiTest extends AbstractUiTest {
     }
 
     @Test
+    void ifALimitIsNotKnownTheOthersCountAllTheSame() throws Exception {
+        collect();
+        page.route("**/api/monitors", route -> route.fulfill(new Route.FulfillOptions()
+            .setBody(route.fetch().text().replace("\"caution\":4.5", "\"caution\":null"))));
+        open("Monitors");
+
+        assertThat(page.locator("#monitors-title")).hasText("2 of 6 monitors need attention");
+        assertThat(page.locator(".state")).hasText(new String[] {"Elevated", "Elevated", "Normal", "Normal", "Normal", "Normal"});
+        assertThat(open().locator(".limit")).hasText(new String[] {"Warning 7.1", "Elevated 2.8"});
+    }
+
+    @Test
     void aMonitorOpensAndClosesWithAClick() throws Exception {
         collect();
         open("Monitors");

@@ -24,18 +24,17 @@ let shownRun = null;
 const readingOf = (monitor, feature) => (monitor.status && monitor.status[READINGS[feature]]) || {};
 const isNumber = (v) => typeof v === "number";
 
-/** Where the zones of a measurement start, in ascending order, or nothing if it has no limits. */
+/** Where the zones of a measurement start, in ascending order, without the limits that are not known. */
 function limitsOf(monitor, feature) {
   const { operational, caution, warning } = readingOf(monitor, feature);
-  return [operational, caution, warning].every(isNumber)
-    ? [operational, caution, warning].map((value, i) => ({ zone: ZONES[i + 1], value })) : [];
+  return [operational, caution, warning].map((value, i) => ({ zone: ZONES[i + 1], value })).filter((limit) => isNumber(limit.value));
 }
 
-/** How many limits a reading has reached, or null if that cannot be said. */
+/** The zone a reading is in, as its place in ZONES, or null if that cannot be said. */
 function levelOf(monitor, feature) {
   const { value } = readingOf(monitor, feature);
   const limits = limitsOf(monitor, feature);
-  return isNumber(value) && limits.length ? limits.filter((limit) => value >= limit.value).length : null;
+  return isNumber(value) && limits.length ? Math.max(0, ...limits.map((limit) => (value >= limit.value ? ZONES.indexOf(limit.zone) : 0))) : null;
 }
 
 /** The measurement that is closest to trouble: { feature, level }, or null without any reading. */
