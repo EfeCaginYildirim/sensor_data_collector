@@ -73,10 +73,10 @@ filters apply at export time, and manual exclusions are stored separately with t
 If the RMS velocity or the temperature of a monitor keeps rising, the Monitors tab says when its state
 will get worse, for example *Reaches the caution limit in about 3 to 5 weeks*. It compares the last
 four weeks. The typical value of a week is the median of its daily medians, so daily and weekly cycles,
-outliers and gaps hardly matter. The range covers two ways to go on:
+outliers and gaps hardly matter. The range covers two ways in which it can go on:
 
-- **at the latest**, the value goes on by the smallest amount that it rose from one week to the next;
-- **at the earliest**, it goes on by the largest percentage that it rose from one week to the next,
+- **at the latest**, the value keeps rising by the smallest amount that it rose from one week to the next;
+- **at the earliest**, it keeps rising by the largest percentage that it rose from one week to the next,
   starting from the highest day of the last week.
 
 There is no forecast if a week was not higher than the one before, if one of the weeks has values on
@@ -86,8 +86,8 @@ the screen makes no difference, but time ranges that you left out by hand do not
 repair, leave out the time before it, and the forecast starts afresh.
 
 **How often is it right?** `LimitForecastBacktestTest` makes forecasts from the data up to a day and
-then looks up when the limit was really reached, here for the velocity of 100 synthetic motors that
-wear out:
+then looks up when the limit was really reached, which is the first day whose median is not below it.
+These are the results for the velocity of 100 synthetic motors that wear out:
 
 | Range ends after | Forecasts | Limit reached in the range | Earlier | Later | Never |
 |---|---:|---:|---:|---:|---:|
@@ -269,10 +269,10 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 447 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+The suite has 443 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
 95 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
 tries it out in the finished package.
-Another 105 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
+Another 108 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
 the engine of the app's window on macOS and Linux, and in Chromium, the one on Windows: the first
 collection, strips, filters, leaving out a range by dragging or by keyboard, CSV export, saved
 selections, settings, errors, light and dark colours, both languages and narrow windows. They also
@@ -408,7 +408,8 @@ version in `pom.xml` and starts a new section in the changelog.
 - The [forecast](#forecast) was only ever tested on that model. It takes every rise for wear, also that
   of the temperature in spring. By chance, four weeks are in rising order in 1 of 24 cases, so a value
   that only scatters right below a limit can get a forecast, too. A weak trend can make the forecast
-  come and go from day to day.
+  come and go from day to day. No forecast does not mean that all is well: a measurement that rises
+  unevenly has none, and it can reach a limit before the one that is announced.
 
 ## License
 

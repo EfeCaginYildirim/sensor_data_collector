@@ -17,7 +17,8 @@ import java.util.stream.Stream;
 
 /**
  * The next limit that makes the state of a monitor worse, and when it is reached. The state is that of the
- * worst measurement, so this is about the measurement that gets there first.
+ * worst measurement, so one of them is enough: this is the one whose range ends first. Another one with a
+ * wider range, or without a forecast, can still get there sooner.
  *
  * @param monitorId monitor id
  * @param feature   the measurement
