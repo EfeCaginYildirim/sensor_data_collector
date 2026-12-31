@@ -1,16 +1,18 @@
 package io.github.efecaginyildirim.collector.ui;
 
+import io.github.efecaginyildirim.collector.update.UpdateCheck;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.options.BoundingBox;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.IOException;
 import java.util.List;
+import java.util.Optional;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LayoutUiTest extends AbstractUiTest {
 
@@ -31,6 +33,11 @@ class LayoutUiTest extends AbstractUiTest {
           const { left, top } = element.getBoundingClientRect();
           return element.contains(document.elementFromPoint(left + 9, top + 2));
         }""";
+
+    @Override
+    Optional<UpdateCheck> updates() throws IOException {
+        return aNewVersion(); // which adds a line to every tab
+    }
 
     @ParameterizedTest(name = "everyTabFitsIntoTheWidthOfThePage, {0}")
     @ValueSource(strings = {"en", "fr"}) // French texts are longer
@@ -67,8 +74,11 @@ class LayoutUiTest extends AbstractUiTest {
 
         page.locator("#selection summary").nth(2).click();
 
-        BoundingBox menu = page.locator(".menu >> visible=true").boundingBox();
-        assertTrue(menu.y + menu.height <= 452, "the menu ends at " + (menu.y + menu.height));
+        Locator menu = page.locator(".menu >> visible=true");
+        page.waitForCondition(() -> { // the page scrolls a moment later
+            BoundingBox box = menu.boundingBox();
+            return box.y >= 0 && box.y + box.height <= 452;
+        });
     }
 
     @Test

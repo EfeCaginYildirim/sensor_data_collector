@@ -141,7 +141,11 @@ function startMenus() {
   $$("summary", bar).forEach((summary) => summary.addEventListener("click", () => placeMenu(summary.parentElement)));
   $$("[data-done]", bar).forEach((button) => button.addEventListener("click", closeMenu));
   bar.addEventListener("focusout", (event) => leaveFor(event.relatedTarget));
-  bar.addEventListener("toggle", placeProblem, true); // this event does not bubble
+  bar.addEventListener("toggle", () => {
+    placeProblem();
+    const menu = openMenu();
+    if (menu) $(".menu", menu).scrollIntoView({ block: "nearest" }); // a line above the bar can push it out of a small window
+  }, true); // this event does not bubble
   document.addEventListener("pointerdown", (event) => leaveFor(event.target));
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeMenu(); }); // WebKit does not focus a clicked button
 }

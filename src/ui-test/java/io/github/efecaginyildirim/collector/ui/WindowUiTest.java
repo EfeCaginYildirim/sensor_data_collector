@@ -1,11 +1,18 @@
 package io.github.efecaginyildirim.collector.ui;
 
+import com.microsoft.playwright.Locator;
+import com.microsoft.playwright.Page;
+import com.microsoft.playwright.options.AriaRole;
+import io.github.efecaginyildirim.collector.update.UpdateCheck;
 import io.github.efecaginyildirim.collector.window.AppWindow;
 import io.github.efecaginyildirim.collector.window.FakeWindow;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -21,6 +28,30 @@ class WindowUiTest extends AbstractUiTest {
     @Override
     Optional<AppWindow> window() {
         return Optional.of(window);
+    }
+
+    @Override
+    Optional<UpdateCheck> updates() throws IOException {
+        return aNewVersion();
+    }
+
+    @Test
+    void theBrowserShowsWhatIsNewAndTheWindowStaysWhereItIs() {
+        open("Settings");
+        String address = page.url();
+
+        Locator links = page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("See what's new"));
+        assertThat(links).hasCount(2); // under the tabs and in the settings
+        for (Locator link : links.all()) {
+            window.openedInBrowser.clear();
+            link.click();
+            page.waitForCondition(() -> !window.openedInBrowser.isEmpty());
+            assertEquals(List.of(URI.create("https://github.com/EfeCaginYildirim/sensor_data_collector/releases/tag/v2.4.0")),
+                window.openedInBrowser);
+        }
+
+        assertEquals(address, page.url());
+        assertEquals(1, page.context().pages().size());
     }
 
     @Test
