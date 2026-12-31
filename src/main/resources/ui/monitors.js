@@ -47,8 +47,16 @@ function worstOf(monitor) {
 const level = (monitor) => (monitor.worst ? monitor.worst.level : 0);
 const health = (monitor) => (monitor.status && monitor.status.healthScore) ?? 101;
 
+/** "Reaches the caution limit in about 3 to 5 weeks", with the name of the measurement if the strip shows another one. */
+function forecastText({ feature, limit, from, to }, shown) {
+  const params = { limit: t(`limit.${limit}`), from: formatCount(from), to: formatCount(to) };
+  const text = from ? t("forecast.between", params) : plural("forecast.within", to, params);
+  return feature === shown ? text : t("monitor.reading", { name: featureName(feature), value: text.charAt(0).toLowerCase() + text.slice(1) });
+}
+
 /** Those that need attention come first, the worst at the top. The others stay in the order of the machines. */
-const inOrder = (all) => all.map((m) => ({ ...m, worst: worstOf(m) }))
+const inOrder = (all, forecasts) => all
+  .map((m) => ({ ...m, worst: worstOf(m), forecast: forecasts.find((f) => f.monitorId === m.monitorId) }))
   .sort((a, b) => level(b) - level(a) || (level(a) ? health(a) - health(b) : 0));
 
 // ── Loading ──────────────────────────────────────────────────────────────
@@ -56,8 +64,9 @@ const inOrder = (all) => all.map((m) => ({ ...m, worst: worstOf(m) }))
 /** Shows what has been collected by now. */
 export async function open() {
   shownRun = state.runId;
-  state.monitors = await api("/api/monitors");
-  monitors = inOrder(state.monitors);
+  const [all, forecasts] = await Promise.all([api("/api/monitors"), api("/api/forecasts")]);
+  state.monitors = all;
+  monitors = inOrder(all, forecasts);
   $("#monitors-empty").hidden = monitors.length > 0;
   $("#monitors-content").hidden = monitors.length === 0;
   if (!monitors.length) return;
@@ -181,7 +190,7 @@ function prepareRow(row, monitor) {
 /** Writes the name and the reading next to a monitor's strip. */
 function describe(monitor, feature, line, scale, isOpen) {
   const { name, reading, strip } = rowOf(monitor.monitorId);
-  const { status, worst } = monitor;
+  const { status, worst, forecast } = monitor;
   const text = (className, content) => el("span", { className, textContent: content });
   strip.element.className = `strip${isOpen ? " open" : ""}${level(monitor) ? " alert" : ""}`;
 
@@ -198,7 +207,7 @@ function describe(monitor, feature, line, scale, isOpen) {
   if (line.change) {
     const change = t("change.by", { change: (line.change > 0 ? "+" : "−") + formatNumber(Math.abs(line.change), scale.digits) });
     about.push(text("detail", elsewhere ? t("monitor.reading", { name: featureName(feature), value: change }) : change));
-  } else if (level(monitor) && !elsewhere && line.change === 0) {
+  } else if (level(monitor) && !elsewhere && !forecast && line.change === 0) {
     about.push(text("detail", t("change.none")));
   }
   const facts = [];
@@ -218,6 +227,7 @@ function describe(monitor, feature, line, scale, isOpen) {
     facts.push(text("detail", t("monitor.notYet")));
   }
   setContent(reading, strip.value, el("span", { className: "about" }, ...(worst ? [symbol(ZONES[worst.level])] : []), el("span", {}, ...about)),
+    ...(forecast ? [text("forecast", forecastText(forecast, feature))] : []),
     ...(facts.length ? [el("span", { className: "facts" }, ...facts)] : []));
 }
 

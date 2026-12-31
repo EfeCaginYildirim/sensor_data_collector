@@ -23,7 +23,7 @@ class TranslationsTest {
 
     static final Pattern ENTRY = Pattern.compile("\\s*\"([^\"]+)\": \"((?:[^\"\\\\]|\\\\.)+)\",");
     /** Texts that a script looks up by a computed key, such as {@code t(`zone.${name}`)}. */
-    static final Pattern COMPUTED = Pattern.compile("(feature|unit|zone|result)\\..+|funnel\\.(hourly|daily)\\..+");
+    static final Pattern COMPUTED = Pattern.compile("(feature|unit|zone|limit|result)\\..+|funnel\\.(hourly|daily)\\..+");
     /** Texts that really are the same in both languages. */
     static final Set<String> SAME = Set.of("nav.sections", "zone.normal",
         "runs.seconds", "export.format", "field.time", "settings.version", "feature.KURTACCL", "feature.FTF",
