@@ -16,6 +16,8 @@ import io.github.efecaginyildirim.collector.dataset.DatasetPipeline;
 import io.github.efecaginyildirim.collector.dataset.DatasetSpec;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
+import io.github.efecaginyildirim.collector.forecast.LimitForecast;
+import io.github.efecaginyildirim.collector.forecast.MonitorForecast;
 import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.model.Plant;
 import io.github.efecaginyildirim.collector.persistence.DatasetQuery;
@@ -46,12 +48,15 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -251,6 +256,37 @@ public final class CollectorService implements AutoCloseable {
 
     private static void addSample(Map<Integer, Strip.Samples> samples, DatasetRow row, int column) {
         samples.computeIfAbsent(row.monitorId(), id -> new Strip.Samples()).add(row.time(), row.values().get(column));
+    }
+
+    /**
+     * Forecasts for all monitors, always from the last weeks. Samples that were left out by hand do not
+     * count, so that a sensor fault is not taken for wear, nor the time before a repair for that after it.
+     *
+     * @return for each monitor whose state is going to get worse soon, when and why
+     */
+    public List<MonitorForecast> forecasts() {
+        JdbcMotorDataRepository store = reader();
+        Instant now = clock.instant();
+        return store.monitors().stream().flatMap(monitor -> monitor.latestStatus().flatMap(latest ->
+            MonitorForecast.of(monitor.monitorId(), latest.status(), histories(store, monitor.monitorId(), now), now)).stream()).toList();
+    }
+
+    /** The recent values of the measurements that have limits, by time. */
+    private static Map<ComputedFeature, NavigableMap<Instant, Double>> histories(JdbcMotorDataRepository store, int monitorId, Instant now) {
+        Map<ComputedFeature, NavigableMap<Instant, Double>> histories = new EnumMap<>(ComputedFeature.class);
+        MonitorForecast.FEATURES.forEach(feature -> histories.put(feature, new TreeMap<>()));
+        List<SampleExclusion> exclusions = store.exclusions(List.of(monitorId));
+        TimeWindow window = new TimeWindow(now.minus(LimitForecast.LEAD), now.plus(Duration.ofDays(1)));
+        store.query(new DatasetQuery(List.of(monitorId), window, MonitorForecast.FEATURES), row -> {
+            if (exclusions.stream().noneMatch(exclusion -> exclusion.covers(monitorId, row.time()))) {
+                for (int i = 0; i < row.values().size(); i++) {
+                    if (row.values().get(i) != null) {
+                        histories.get(MonitorForecast.FEATURES.get(i)).put(row.time(), row.values().get(i));
+                    }
+                }
+            }
+        });
+        return histories;
     }
 
     // ─── Datasets ────────────────────────────────────────────────────────────────

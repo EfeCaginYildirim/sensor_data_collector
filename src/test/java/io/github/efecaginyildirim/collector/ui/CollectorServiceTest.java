@@ -2,8 +2,12 @@ package io.github.efecaginyildirim.collector.ui;
 
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
+import io.github.efecaginyildirim.collector.forecast.LimitForecast;
+import io.github.efecaginyildirim.collector.forecast.MonitorForecast;
+import io.github.efecaginyildirim.collector.forecast.MonitorForecast.Limit;
 import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.persistence.MotorDataReader.MonitorSummary;
+import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.ui.CollectorService.ConnectionCheck;
 import io.github.efecaginyildirim.collector.ui.CollectorService.StartResult;
 import org.junit.jupiter.api.AfterEach;
@@ -165,6 +169,41 @@ class CollectorServiceTest {
             assertTrue(changes.get(1).isPresent());
             assertEquals(changes.get(1), changes.get(0));
         }
+    }
+
+    @Test
+    void aMonitorThatIsWearingOutHasAForecast() throws Exception {
+        service = new CollectorService(dir, CLOCK);
+        assertEquals(List.of(), service.forecasts(), "nothing has been collected yet");
+        service.startRun();
+        awaitIdle(service);
+
+        assertEquals(List.of(new MonitorForecast(1004, ComputedFeature.VRMSX, Limit.WARNING, new LimitForecast(3, 7))), service.forecasts());
+    }
+
+    @Test
+    void theForecastDoesNotUseWhatIsLeftOutByHand() throws Exception {
+        service = new CollectorService(dir, CLOCK);
+        service.startRun();
+        awaitIdle(service);
+        List<MonitorForecast> all = service.forecasts();
+        assertEquals(1, all.size());
+
+        service.addExclusion(1001, lastDays(35, 0), "another monitor");
+        service.addExclusion(1004, lastDays(12, 9), "three days of a week");
+        assertEquals(List.of(1004), service.forecasts().stream().map(MonitorForecast::monitorId).toList());
+
+        long repair = service.addExclusion(1004, lastDays(35, 14), "before the repair").id();
+        assertEquals(List.of(), service.forecasts(), "two weeks are not enough");
+
+        service.removeExclusion(repair);
+        assertEquals(1, service.forecasts().size());
+        service.addExclusion(1004, lastDays(8, 0), "sensor fault");
+        assertEquals(List.of(), service.forecasts(), "the newest value that is left is too old");
+    }
+
+    private static TimeWindow lastDays(int from, int to) {
+        return new TimeWindow(NOW.minus(Duration.ofDays(from)), NOW.minus(Duration.ofDays(to)).plusSeconds(1));
     }
 
     @Test
