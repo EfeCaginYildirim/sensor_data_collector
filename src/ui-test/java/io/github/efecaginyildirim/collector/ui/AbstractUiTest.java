@@ -9,6 +9,7 @@ import com.microsoft.playwright.assertions.PlaywrightAssertions;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.BoundingBox;
 import com.microsoft.playwright.options.SelectOption;
+import io.github.efecaginyildirim.collector.credential.CredentialStore;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
 import io.github.efecaginyildirim.collector.window.AppWindow;
@@ -78,7 +79,7 @@ abstract class AbstractUiTest {
 
     @BeforeEach
     void start() throws Exception {
-        service = new CollectorService(dir.resolve("app"), CollectorServiceTest.CLOCK);
+        service = new CollectorService(dir.resolve("app"), CollectorServiceTest.CLOCK, credentials());
         server = UiServer.start(service, 0, quit::countDown, window());
         // a language that the app does not have, and a time zone in which its UTC times look different
         page = Engine.BROWSER.newPage(new Browser.NewPageOptions().setLocale("de-DE").setTimezoneId("Asia/Tokyo"));
@@ -100,6 +101,11 @@ abstract class AbstractUiTest {
 
     /** @return the app's window, for tests of the page inside it; by default the page is in a browser */
     Optional<AppWindow> window() {
+        return Optional.empty();
+    }
+
+    /** @return the credential store of the system; by default there is none */
+    Optional<CredentialStore> credentials() {
         return Optional.empty();
     }
 

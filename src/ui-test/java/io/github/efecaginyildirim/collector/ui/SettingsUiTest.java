@@ -3,12 +3,15 @@ package io.github.efecaginyildirim.collector.ui;
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.options.ColorScheme;
+import io.github.efecaginyildirim.collector.credential.CredentialStore;
+import io.github.efecaginyildirim.collector.credential.FakeCredentialStore;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
+import java.util.Optional;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
@@ -17,6 +20,13 @@ class SettingsUiTest extends AbstractUiTest {
 
     static final String LIGHT = "rgb(252, 253, 251)";
     static final String DARK = "rgb(19, 26, 22)";
+
+    final FakeCredentialStore keychain = new FakeCredentialStore();
+
+    @Override
+    Optional<CredentialStore> credentials() {
+        return Optional.of(keychain);
+    }
 
     @ParameterizedTest(name = "problemsAreNamedLikeTheFieldsOnThePage, {0}")
     @CsvSource({"Save settings, Not saved.", "Test connection, ''"})
@@ -51,6 +61,53 @@ class SettingsUiTest extends AbstractUiTest {
             assertThat(field("Password")).hasAttribute("placeholder", "Saved. Leave empty to keep it");
             button("Test connection").click();
             assertThat(page.locator("#settings-result")).hasText("Connected to plant 1 (Demo Plant): 2 of 2 monitors found");
+        }
+    }
+
+    @Test
+    void thePageSaysWhereThePasswordIsKept() throws Exception {
+        try (FakeMonitoringServer vendor = vendor(11, 12)) {
+            open("Settings");
+            fillIn(vendor);
+            Locator result = page.locator("#settings-result");
+            assertThat(page.locator("#password-place")).hasText("The password is kept in the macOS Keychain.");
+            assertThat(field("Password")).hasAccessibleDescription("The password is kept in the macOS Keychain.");
+
+            FakeCredentialStore.Lock lock = keychain.lock();
+            button("Save settings").click();
+            assertThat(result).hasText("Saving…"); // the system asks the user to unlock the Keychain
+            lock.unlock();
+            assertThat(result).hasText("Settings saved.");
+
+            keychain.refuse();
+            button("Test connection").click();
+            assertThat(result).hasText("The password could not be read from the macOS Keychain; try again, or enter it again in the settings.");
+            field("Password").fill("secret");
+            button("Save settings").click();
+            assertThat(result).hasText("Settings saved.");
+            assertThat(page.locator("#password-place")).hasText("The password is kept as plain text in the settings file "
+                + "as long as the system's password store cannot be used.");
+            button("Test connection").click();
+            assertThat(result).hasText("Connected to plant 1 (Demo Plant): 2 of 2 monitors found");
+        }
+    }
+
+    @Test
+    void whatThePageSaysAboutThePasswordIsTranslated() throws Exception {
+        try (FakeMonitoringServer vendor = vendor(11, 12)) {
+            useVendor(vendor);
+            assertEquals(List.of(), service.setLanguage("fr"));
+            keychain.refuse();
+            open("Paramètres");
+            assertThat(page.locator("#password-place")).hasText("Le mot de passe est conservé dans le trousseau de macOS.");
+            String reason = "e mot de passe n'a pas pu être lu dans le trousseau de macOS ; réessayez, ou saisissez-le à nouveau dans les paramètres.";
+
+            button("Tester la connexion").click();
+            assertThat(page.locator("#settings-result")).hasText("L" + reason);
+
+            tab("Collecte").click();
+            button("Collecter maintenant").click();
+            assertThat(page.locator("#collect-meta")).containsText("La récupération du site 1 a échoué : l" + reason);
         }
     }
 

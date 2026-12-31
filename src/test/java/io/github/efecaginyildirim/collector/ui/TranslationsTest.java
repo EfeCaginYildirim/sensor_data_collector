@@ -1,5 +1,6 @@
 package io.github.efecaginyildirim.collector.ui;
 
+import io.github.efecaginyildirim.collector.credential.CredentialStore;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -8,6 +9,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -23,7 +25,7 @@ class TranslationsTest {
 
     static final Pattern ENTRY = Pattern.compile("\\s*\"([^\"]+)\": \"((?:[^\"\\\\]|\\\\.)+)\",");
     /** Texts that a script looks up by a computed key, such as {@code t(`zone.${name}`)}. */
-    static final Pattern COMPUTED = Pattern.compile("(feature|unit|zone|limit|result)\\..+|funnel\\.(hourly|daily)\\..+");
+    static final Pattern COMPUTED = Pattern.compile("(feature|unit|zone|limit|result|kept)\\..+|funnel\\.(hourly|daily)\\..+");
     /** Texts that really are the same in both languages. */
     static final Set<String> SAME = Set.of("nav.sections", "zone.normal",
         "runs.seconds", "export.format", "field.time", "settings.version", "feature.KURTACCL", "feature.FTF",
@@ -75,6 +77,16 @@ class TranslationsTest {
             .forEach(m -> assertEquals(english.get(m.group(1)), m.group(2), m.group(1)));
     }
 
+    @Test
+    void thePageCanNameEveryPlaceOfThePassword() {
+        Set<String> places = new TreeSet<>(Set.of("file"));
+        for (CredentialStore.Kind store : CredentialStore.Kind.values()) {
+            places.add(store.name().toLowerCase(Locale.ROOT));
+            assertTrue(read("i18n.js").contains("  [/" + store.label() + "/, "), "its name in messages needs a translation: " + store);
+        }
+        assertEquals(places, find("^kept\\.(.+)", String.join("\n", english.keySet())));
+    }
+
     /** One language's table. Every line must be understood, so that nothing escapes the checks above. */
     private static Map<String, String> texts(String language) {
         List<String> lines = read("i18n.js").lines()
@@ -96,7 +108,7 @@ class TranslationsTest {
     }
 
     private static Set<String> find(String regex, String text) {
-        return Pattern.compile(regex).matcher(text).results().map(m -> m.group(1)).collect(Collectors.toCollection(TreeSet::new));
+        return Pattern.compile(regex, Pattern.MULTILINE).matcher(text).results().map(m -> m.group(1)).collect(Collectors.toCollection(TreeSet::new));
     }
 
     private static Set<String> without(Set<String> keys, Set<String> others) {
