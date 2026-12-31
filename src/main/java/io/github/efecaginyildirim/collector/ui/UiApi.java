@@ -12,6 +12,9 @@ import io.github.efecaginyildirim.collector.persistence.SampleExclusion;
 import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.time.Timestamps;
 import io.github.efecaginyildirim.collector.ui.CollectorService.StartResult;
+import io.github.efecaginyildirim.collector.update.GitHubReleases;
+import io.github.efecaginyildirim.collector.update.UpdateCheck;
+import io.github.efecaginyildirim.collector.update.Version;
 import io.github.efecaginyildirim.collector.window.AppWindow;
 
 import java.io.IOException;
@@ -45,13 +48,16 @@ final class UiApi {
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm").withZone(ZoneOffset.UTC);
 
     private final CollectorService service;
+    private final Optional<UpdateCheck> updates;
     private final Runnable onShutdownRequest;
     private final Optional<AppWindow> window;
     private final Supplier<String> newLinkToken;
     private final Set<String> knownClients = ConcurrentHashMap.newKeySet();
 
-    UiApi(CollectorService service, Runnable onShutdownRequest, Optional<AppWindow> window, Supplier<String> newLinkToken) {
+    UiApi(CollectorService service, Optional<UpdateCheck> updates, Runnable onShutdownRequest, Optional<AppWindow> window,
+          Supplier<String> newLinkToken) {
         this.service = service;
+        this.updates = updates;
         this.onShutdownRequest = onShutdownRequest;
         this.window = window;
         this.newLinkToken = newLinkToken;
@@ -66,7 +72,7 @@ final class UiApi {
         switch (route) {
             case "GET /api/status" -> {
                 logClient(ex.getRequestHeaders().getFirst("User-Agent"));
-                Http.sendJson(ex, 200, UiJson.status(service.status(), VERSION, service.language(), window.isPresent()));
+                Http.sendJson(ex, 200, status());
             }
             case "GET /api/features" -> Http.sendJson(ex, 200, UiJson.features());
             case "GET /api/monitors" -> Http.sendJson(ex, 200, UiJson.monitors(service.monitors()));
@@ -83,6 +89,12 @@ final class UiApi {
             case "GET /api/settings" -> Http.sendJson(ex, 200, UiJson.settings(service.settingsForDisplay()));
             case "PUT /api/settings" -> saveSettings(ex);
             case "PUT /api/language" -> saveLanguage(ex);
+            case "PUT /api/updates" -> decideOnUpdates(ex);
+            case "POST /api/updates/hide" -> {
+                updateCheck().hide();
+                Http.sendJson(ex, 200, status());
+            }
+            case "POST /api/updates/open" -> openReleasePage(ex);
             case "POST /api/settings/test" -> Http.sendJson(ex, 200, UiJson.connectionCheck(service.testConnection(Http.readStringMap(ex))));
             case "POST /api/dataset/preview" -> datasetPreview(ex);
             case "POST /api/dataset/strips" -> datasetStrips(ex);
@@ -118,6 +130,42 @@ final class UiApi {
 
     // ─── Endpoints ───────────────────────────────────────────────────────────────
 
+    private ObjectNode status() {
+        ObjectNode n = UiJson.status(service.status(), VERSION, service.language(), window.isPresent());
+        updates.map(UpdateCheck::status).ifPresent(news -> n.set("updates",
+            UiJson.updates(news, news.undecided() && hasData()))); // the question can wait until there is something to see
+        return n;
+    }
+
+    /** Whether a collection has brought something lately. The page asks every second, too often for counting the samples. */
+    private boolean hasData() {
+        return service.runs(20).stream().anyMatch(run -> run.newRows() > 0);
+    }
+
+    /** The answer to the question whether the app may look for new versions. */
+    private void decideOnUpdates(HttpExchange ex) throws IOException {
+        UpdateCheck check = updateCheck();
+        String answer = Http.readStringMap(ex).getOrDefault("enabled", "");
+        if (!List.of("true", "false").contains(answer)) {
+            throw new HttpError(400, "enabled must be true or false");
+        }
+        service.wantUpdates(Boolean.parseBoolean(answer));
+        check.answered();
+        Http.sendJson(ex, 200, status());
+    }
+
+    /** The app's window shows no other pages, so the browser has to. Which page it is does not depend on the request. */
+    private void openReleasePage(HttpExchange ex) throws IOException {
+        AppWindow shown = window.orElseThrow(() -> new HttpError(409, "the app is running in the browser, without a window"));
+        Version newer = updateCheck().status().newer().orElseThrow(() -> new HttpError(409, "there is no newer version"));
+        shown.openInBrowser(GitHubReleases.page(newer));
+        Http.sendJson(ex, 200, JSON.createObjectNode().put("opened", true));
+    }
+
+    private UpdateCheck updateCheck() {
+        return updates.orElseThrow(() -> new HttpError(404, "this app does not know its version"));
+    }
+
     private void startRun(HttpExchange ex) throws IOException {
         StartResult result = service.startRun();
         ObjectNode n = JSON.createObjectNode().put("result", result.name());
@@ -144,6 +192,7 @@ final class UiApi {
         List<String> problems = service.updateSettings(Http.readStringMap(ex));
         if (problems.isEmpty()) {
             window.ifPresent(AppWindow::colorsChanged);
+            updates.ifPresent(UpdateCheck::lookSoon);
             ObjectNode n = UiJson.settings(service.settingsForDisplay());
             n.put("saved", true);
             Http.sendJson(ex, 200, n);

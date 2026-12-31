@@ -49,7 +49,7 @@ class UiServerTest {
     @BeforeEach
     void start() throws Exception {
         service = new CollectorService(dir, CLOCK);
-        server = UiServer.start(service, 0, shutdownRequested::countDown, Optional.empty());
+        server = UiServer.start(service, Optional.empty(), 0, shutdownRequested::countDown, Optional.empty());
         HttpResponse<String> login = http.send(HttpRequest.newBuilder(server.newLink()).build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(303, login.statusCode());
         cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];

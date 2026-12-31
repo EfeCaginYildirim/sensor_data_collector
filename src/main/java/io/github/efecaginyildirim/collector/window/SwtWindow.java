@@ -204,6 +204,11 @@ final class SwtWindow implements AppWindow {
     }
 
     @Override
+    public void openInBrowser(URI address) {
+        later(() -> Program.launch(address.toString()));
+    }
+
+    @Override
     public Optional<Path> chooseSaveFile(String suggestedName) {
         CompletableFuture<Optional<Path>> answer = new CompletableFuture<>();
         boolean asked = later(() -> {

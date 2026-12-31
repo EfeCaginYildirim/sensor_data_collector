@@ -37,7 +37,7 @@ import java.util.UUID;
  * <p>Keys deliberately match the CLI configuration ({@code api.base-url}, {@code collection.monitor-ids}
  * …), so validation is shared with {@link ConfigLoader} and the same names appear in error
  * messages, the JSON API and the HTML form. A few keys exist only here: {@code ui.*},
- * {@code demo.*} and {@code schedule.enabled}.
+ * {@code demo.*}, {@code schedule.enabled} and {@code updates.enabled}.
  *
  * <p>The API password goes to the credential store of the system, and the file only says which entry it is. The name of
  * the entry contains the server that the password was entered for, so that no other server can get it. Where there is
@@ -61,6 +61,9 @@ public final class SettingsStore {
     /** The random part of the name that the password has in the credential store; empty if it is not there. */
     static final String PASSWORD_ENTRY = "ui.password-entry";
 
+    /** Whether the app may look for new versions. */
+    static final String UPDATES = "updates.enabled";
+
     /** Every key the store accepts, in display order. */
     public static final List<String> KEYS = List.of(
         "ui.mode", "ui.language", "ui.colors", PASSWORD_ENTRY,
@@ -68,7 +71,7 @@ public final class SettingsStore {
         "api.base-url", "api.username", "api.password", "api.max-concurrent-requests",
         "collection.plant-id", "collection.monitor-ids", "collection.initial-start-date",
         "collection.overlap", "collection.chunk",
-        "schedule.enabled", "schedule.daily-time", "schedule.zone");
+        "schedule.enabled", "schedule.daily-time", "schedule.zone", UPDATES);
 
     /** Languages the browser UI is translated into; the first is the default. */
     public static final List<String> LANGUAGES = List.of("en", "fr");
@@ -409,9 +412,10 @@ public final class SettingsStore {
         } catch (NumberFormatException e) {
             problems.add("demo.seed must be an integer");
         }
-        String enabled = s.getOrDefault("schedule.enabled", "");
-        if (!enabled.equals("true") && !enabled.equals("false")) {
-            problems.add("schedule.enabled must be true or false");
+        for (String key : List.of("schedule.enabled", UPDATES)) {
+            if (!List.of("true", "false").contains(s.getOrDefault(key, ""))) {
+                problems.add(key + " must be true or false");
+            }
         }
         try {
             LocalTime.parse(s.getOrDefault("schedule.daily-time", ""));
@@ -463,6 +467,7 @@ public final class SettingsStore {
         d.put("collection.overlap", "P3D");
         d.put("collection.chunk", "P30D");
         d.put("schedule.enabled", "false");
+        d.put(UPDATES, "false");
         d.put("schedule.daily-time", "09:00");
         d.put("schedule.zone", defaultZone.getId());
         return d;
