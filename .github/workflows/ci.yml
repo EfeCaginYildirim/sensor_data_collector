@@ -65,6 +65,41 @@ jobs:
       - name: Build and test
         run: mvn -B verify
 
+  credential-store:
+    name: Credential store (${{ matrix.os }})
+    needs: build # which leaves its downloads in the cache
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      TEST: mvn -B -ntp test -Dtest=SystemCredentialStoreIT -Dreal-store=true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-read-only: true
+
+      - name: Test the Keychain or the Credential Manager
+        if: runner.os != 'Linux'
+        run: $TEST
+
+      - name: Test a keyring
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq --no-install-recommends dbus-daemon gnome-keyring libsecret-tools
+          dbus-run-session -- bash -c "printf test | gnome-keyring-daemon --unlock --components=secrets; $TEST"
+
   sql-server:
     name: SQL Server tests
     needs: build # which leaves its downloads in the cache
