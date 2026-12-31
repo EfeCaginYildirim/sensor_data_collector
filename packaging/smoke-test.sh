@@ -12,7 +12,8 @@
 # On the build server (CI=true) it also presses keys and buttons: to use the menu shortcuts, to save a
 # file through the system's dialog, to close the window with the mouse and to answer the question that
 # comes up while a collection is running. Elsewhere it does not: the keys would go to whatever window
-# you are using, and macOS asks for a permission first.
+# you are using, and macOS asks for a permission first. Only there does it save a password, too, because
+# that goes to the credential store of whoever runs this.
 #
 # Usage: packaging/smoke-test.sh <unpacked-app-dir> <expected-version> [<screenshot.png>]
 set -euo pipefail
@@ -29,6 +30,7 @@ place=$'x=100\ny=80\nwidth=900\nheight=600\nmaximized=false'
 printf '#\n%s\n' "$place" > "$data/window.properties" # the app writes the file without this comment
 window=true
 
+# store             where the app has to keep a password
 # launch            starts the app and returns when it has ended
 # window_on_screen  true if the app's window is open and not minimized
 # stop_app          ends the app after a failure
@@ -41,6 +43,7 @@ window=true
 # try_to_close      closes the window with the keyboard, which an open dialog must prevent
 case "$(uname -s)" in
   Darwin)
+    store=keychain
     # Launch Services, as Finder does; -n starts this copy even if you have the app open yourself
     launch() { exec open -n -W --env SDC_DATA_DIR="$data" "$dir/$name.app"; }
     app() {
@@ -84,6 +87,7 @@ case "$(uname -s)" in
     take_screenshot() { screencapture -x "$1"; }
     ;;
   MINGW*|MSYS*|CYGWIN*)
+    store=credential_manager
     launch() { SDC_DATA_DIR="$(cygpath -w "$data")" exec "$dir/$name/$name.exe"; }
     # the .exe starts a second process of the same name; the one with the server has the window
     app() {
@@ -120,6 +124,8 @@ case "$(uname -s)" in
     }
     ;;
   *)
+    store=file
+    ! command -v secret-tool > /dev/null || store=keyring
     launch() { SDC_DATA_DIR="$data" exec "$dir/$name/bin/$name"; }
     stop_app() { kill "$first"; }
     if [ -n "${DISPLAY:-}" ]; then
@@ -214,6 +220,17 @@ preview=$(api -X POST -d "{\"spec\":$spec,\"limit\":5}" "${base}api/dataset/prev
 written=$(printf '%s' "$preview" | sed -E 's/.*"written":([0-9]+).*/\1/')
 [ "$written" -gt 0 ] || fail "dataset preview is empty: $preview"
 echo "dataset preview: $written daily rows"
+
+kept_in() { [[ "$(api "${base}api/settings")" == *"\"api.password-place\":\"$1\""* ]]; }
+kept_in "$store" || fail "the app does not see the credential store: $store"
+if [ "${CI:-}" = true ]; then
+  api -X PUT -d '{"api.base-url":"https://api.example.com/v1","api.password":"s3cret"}' "${base}api/settings" > /dev/null ||
+    fail "save a password"
+  kept_in "$store" || fail "the credential store does not work: $store"
+  [ "$store" = file ] || ! grep s3cret "$data/settings.properties" || fail "the password is in the settings file"
+  api -X PUT -d '{"api.base-url":""}' "${base}api/settings" > /dev/null || fail "forget the password"
+fi
+echo "place for a password: $store"
 
 if [ "$window" = true ] && [ "${CI:-}" = true ]; then
   api -X POST -d "{\"spec\":$spec,\"format\":{\"separator\":\"comma\",\"decimal\":\".\"}}" "${base}api/dataset/save" \

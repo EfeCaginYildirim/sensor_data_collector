@@ -39,8 +39,10 @@ The app opens in a window of its own. In Settings, you switch from the demo data
   or missing, and read the run history.
 - **Data** — choose what goes into a CSV file without touching the collected data (see below).
 - **Settings** — demo or vendor API, credentials, an optional daily schedule, and light or dark
-  colours, unless they should follow the system. The password is saved in your user folder and never
-  sent back to the page. If the base URL changes to a different server, the app asks for it again.
+  colours, unless they should follow the system. The password goes to the macOS Keychain, the Windows
+  Credential Manager or the keyring of a Linux desktop, and is never sent back to the page. If none of
+  them can be used, it is in a file in your user folder, and the tab says so. If the base URL changes
+  to a different server, the app asks for the password again.
 - **Language** — English or French, chosen in the top bar and remembered with the settings
   (English on first launch). Numbers and dates follow the chosen language rather than the computer's
   or the browser's: `2,80` and `8 nov. 2026, 13:30` in French. Console and log output always use a
@@ -128,7 +130,8 @@ to download, up to 60 MB unpacked). The [changelog](CHANGELOG.md) says what is n
   `sudo apt install ./SensorDataCollector-*-linux-x64.deb` and open *Sensor Data Collector* from
   the menu. On other systems, unpack the `.tar.gz` and start `SensorDataCollector/bin/SensorDataCollector`.
   Its window needs glibc 2.34, GTK 3 and WebKitGTK (`webkit2gtk4.1` on Fedora); without them, the app
-  opens in your browser.
+  opens in your browser. To keep the password in the keyring, it needs the command `secret-tool`
+  (`libsecret` on Fedora), which the `.deb` installs by itself.
 - **Intel Macs**: there is no package, but the jar runs there too, as shown at the top.
 
 Closing the window quits the app, and with it the daily schedule; if a collection is running, the
@@ -136,13 +139,13 @@ app asks first. Double-clicking the app again while it runs brings its window ba
 where you left it. Logs are in the `logs` folder of the data folder shown in Settings.
 
 Started from the jar (`java -jar … ui`), the app opens in your browser instead: one jar runs on
-every system, but the window needs a library made for each of them. Stop it with
-**Settings > Quit app** or Ctrl+C.
+every system, but the window needs a library made for each of them, and so does the Credential Manager
+of Windows. Stop it with **Settings > Quit app** or Ctrl+C.
 
 The packages are built and tested on GitHub's Windows, macOS and Ubuntu runners: each one is opened
 like a double-click would, its window has to show the UI, a demo collection runs, a dataset is saved
-through the system's dialog, and closing the window has to end the app
-(`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
+through the system's dialog, a password has to go to the system's credential store, and closing the
+window has to end the app (`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
 `mvn package -DskipTests && packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist`.
 
 ### Inside the app
@@ -150,7 +153,8 @@ through the system's dialog, and closing the window has to end the app
 It is deliberately light: no framework, no library and no build step for the front end. Data and
 settings live in the platform's app-data folder (`%APPDATA%\SensorDataCollector` on Windows,
 `~/Library/Application Support/SensorDataCollector` on macOS, `~/.local/share/sensor-data-collector`
-on Linux), in one embedded H2 file per mode.
+on Linux), in one embedded H2 file per mode. Only the password is somewhere else, see
+[SECURITY.md](SECURITY.md).
 
 The page comes from a small web server inside the app that only listens on `127.0.0.1`. The link
 the app opens works only once: its random 256-bit token is exchanged for an `HttpOnly`,
@@ -229,7 +233,8 @@ flowchart LR
 | **Two databases, one code path:** SQL Server for production, embedded **H2** for the desktop, the demo and tests | H2 runs in MSSQLServer mode, so inserts, deletes and selects are shared; only the DDL and two upserts differ (`SqlDialect`). The embedded store is a single file and needs no server. |
 | Forecast from **weekly medians, as a range of weeks**, instead of a regression line and a date | In a prototype, a least-squares line was slightly better on clean data. But outliers cost it a tenth of its forecasts, for a motor that stands still at weekends it had none, and it took a sudden step for a trend more often. A single date would look more certain than it is. |
 | **Local web UI in a native window** (SWT) instead of Swing/JavaFX or Electron | One UI for the window and the browser: the JDK's HTTP server and plain HTML/JS. The window uses the web engine the system already has (WebKit or WebView2), so it adds less than 3 MB to the download, and the packaged runtime does not need `java.desktop`. |
-| No connection pool, no logging framework, no Mockito | One writer and a few connections per day do not need a pool; `System.Logger` + JUL is enough; hand-written fakes test more than mocks. The only runtime dependencies are Jackson, the SQL Server driver and H2, plus SWT for the window. |
+| API password in the **system's credential store**, through the commands `security` and `secret-tool`, and JNA on Windows | A settings file also ends up in backups and synced folders. An app without a certificate from Apple loses its own Keychain entries with every update, but not those of the command. No command of Windows gives a saved password back, so JNA calls the system's functions there, which adds 0.3 MB to that package only. The command line still takes the password from the environment: on a server, nobody can unlock a keyring. |
+| No connection pool, no logging framework, no Mockito | One writer and a few connections per day do not need a pool; `System.Logger` + JUL is enough; hand-written fakes test more than mocks. The only runtime dependencies are Jackson, the SQL Server driver and H2, plus SWT for the window and JNA on Windows. |
 
 ## Benchmark
 
@@ -269,10 +274,10 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 443 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+The suite has 547 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
 95 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
 tries it out in the finished package.
-Another 108 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
+Another 110 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
 the engine of the app's window on macOS and Linux, and in Chromium, the one on Windows: the first
 collection, strips, filters, leaving out a range by dragging or by keyboard, CSV export, saved
 selections, settings, errors, light and dark colours, both languages and narrow windows. They also
@@ -287,6 +292,8 @@ fail if the page logs an error. Examples of what the tests pin down:
 - a CSV file has exactly the rows that the page announced;
 - the forecasts come true as often as this file says;
 - the change filter never drops a monitor's first or last row;
+- the password is never an argument of a command, where other programs could see it, does not follow a
+  redirect to another server, and only leaves the settings file once the credential store has given it back;
 - the open strips belong to the monitor clicked last, however late the answer for an earlier one arrives;
 - English and French have the same texts with the same placeholders, and no English is left in French;
 - the UI API refuses foreign `Host` headers, cross-site writes, missing sessions and path traversal;
@@ -303,6 +310,7 @@ mvn -Pui-tests test                         # UI tests in WebKit; the first run 
 mvn -Pui-tests test -Dui.browser=chromium   # the same in Chromium
 docker compose up --detach --wait db        # a SQL Server for the next line
 mvn test -Dtest='SqlServer*IT'              # the repository's tests on SQL Server
+mvn test -Dtest=SystemCredentialStoreIT -Dreal-store=true   # the credential store of this computer
 mvn javadoc:javadoc                         # API docs in target/site/apidocs
 ```
 
@@ -370,6 +378,7 @@ src/main/java/io/github/efecaginyildirim/collector/
 ├── app/          CLI, DesktopApp (life cycle), logging
 ├── window/       AppWindow, SwtWindow, WindowPlace, WindowText
 ├── ui/           UiServer, UiApi, CollectorService, SettingsStore, PresetStore, ProgressTracker, SingleInstance
+├── credential/   CredentialStore, MacKeychain, WindowsCredentialManager, SecretService, SystemTool
 ├── forecast/     LimitForecast, MonitorForecast
 ├── dataset/      DatasetSpec, DatasetPipeline, ExcludeRule, ChangeFilter, Sampling, CsvWriter
 ├── collect/      CollectionJob, RunListener, DailyScheduler, WindowPlanner, RunReport
@@ -410,6 +419,7 @@ version in `pom.xml` and starts a new section in the changelog.
   that only scatters right below a limit can get a forecast, too. A weak trend can make the forecast
   come and go from day to day. No forecast does not mean that all is well: a measurement that rises
   unevenly has none, and it can reach a limit before the one that is announced.
+- On Linux, the password was only tried with the keyring of GNOME, not with the one of KDE.
 
 ## License
 

@@ -1,5 +1,6 @@
 package io.github.efecaginyildirim.collector.app;
 
+import io.github.efecaginyildirim.collector.credential.FakeCredentialStore;
 import io.github.efecaginyildirim.collector.ui.SingleInstance;
 import io.github.efecaginyildirim.collector.window.AppWindow;
 import io.github.efecaginyildirim.collector.window.FakeWindow;
@@ -46,6 +47,7 @@ class DesktopAppTest {
     @TempDir
     Path dir;
     final FakeWindow window = new FakeWindow();
+    final FakeCredentialStore keychain = new FakeCredentialStore();
     final CompletableFuture<URI> browser = new CompletableFuture<>();
     final ByteArrayOutputStream console = new ByteArrayOutputStream();
     final List<CompletableFuture<Integer>> apps = new ArrayList<>();
@@ -105,6 +107,18 @@ class DesktopAppTest {
 
         assertTrue(ready.get(20, TimeUnit.SECONDS), "the start is quicker if neither waits for the other");
         assertEquals(303, get(window.awaitPage()).statusCode());
+    }
+
+    @Test
+    void thePasswordOfAnOlderVersionMovesToTheCredentialStore() throws Exception {
+        Files.writeString(dir.resolve("settings.properties"), "api.password=s3cret");
+
+        launchInWindow();
+        while (keychain.entries.isEmpty()) {
+            Thread.sleep(10);
+        }
+
+        assertEquals(List.of("s3cret"), List.copyOf(keychain.entries.values()));
     }
 
     @Test
@@ -234,11 +248,11 @@ class DesktopAppTest {
             Files.writeString(dir.resolve("settings.properties"), "ui.language=fr");
             Duration patience = Duration.ofMillis(300);
 
-            CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), window, uri -> true, patience));
+            CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), Optional.empty(), window, uri -> true, patience));
             assertEquals(1, app.get(20, TimeUnit.SECONDS));
             assertTrue(window.failure.get().contains("ne répond pas"), window.failure.get());
 
-            DesktopApp inBrowser = new DesktopApp(dir, 0, out(), WindowToolkit.NONE, uri -> true, patience);
+            DesktopApp inBrowser = new DesktopApp(dir, 0, out(), Optional.empty(), WindowToolkit.NONE, uri -> true, patience);
             assertTrue(assertThrows(IOException.class, inBrowser::run).getMessage().contains("ne répond pas"));
         }
     }
@@ -331,7 +345,7 @@ class DesktopAppTest {
     @Test
     void whenNoBrowserOpensTheLinkIsPrinted() throws Exception {
         CountDownLatch asked = new CountDownLatch(1);
-        CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), WindowToolkit.NONE, uri -> {
+        CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), Optional.empty(), WindowToolkit.NONE, uri -> {
             asked.countDown();
             return false;
         }));
@@ -351,7 +365,7 @@ class DesktopAppTest {
         URI page = browser.get(20, TimeUnit.SECONDS);
         CompletableFuture<URI> reopened = new CompletableFuture<>();
 
-        assertEquals(0, new DesktopApp(dir, 0, out(), h -> fail("the running instance has no window"), reopened::complete).run());
+        assertEquals(0, new DesktopApp(dir, 0, out(), Optional.empty(), h -> fail("the running instance has no window"), reopened::complete).run());
 
         assertNotEquals(page, reopened.get(), "the first link may have been used already");
         assertEquals(202, post(reopened.get(), "/api/shutdown", "{}").statusCode());
@@ -391,7 +405,7 @@ class DesktopAppTest {
     }
 
     private DesktopApp app(WindowToolkit toolkit) {
-        return new DesktopApp(dir, 0, out(), toolkit, uri -> {
+        return new DesktopApp(dir, 0, out(), Optional.of(keychain), toolkit, uri -> {
             browser.complete(uri);
             return true;
         });

@@ -1,6 +1,7 @@
 package io.github.efecaginyildirim.collector.api;
 
 import io.github.efecaginyildirim.collector.api.MonitoringApi.ApiPage;
+import io.github.efecaginyildirim.collector.config.AppConfig.ApiConfig;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer.Fault;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
@@ -13,7 +14,11 @@ import io.github.efecaginyildirim.collector.model.Plant;
 import io.github.efecaginyildirim.collector.time.TimeWindow;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -24,8 +29,11 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Collections;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -52,6 +60,10 @@ class HttpMonitoringApiTest {
     }
 
     HttpMonitoringApi client(URI base, String password, Duration requestTimeout) {
+        return client(base, () -> password, requestTimeout);
+    }
+
+    HttpMonitoringApi client(URI base, Supplier<String> password, Duration requestTimeout) {
         return new HttpMonitoringApi(base, "demo", password, HttpClient.newHttpClient(), requestTimeout,
             RetryPolicy.defaults(3), sleeps::add, RandomGenerator.of("L64X128MixRandom"));
     }
@@ -220,7 +232,7 @@ class HttpMonitoringApiTest {
         ApiException e = assertThrows(ApiException.class, () -> client().fetchPlant(1));
         assertEquals(0, e.statusCode());
         assertFalse(e.retryable());
-        assertTrue(e.getMessage().contains("not valid JSON"), e.getMessage());
+        assertTrue(e.getMessage().contains("not valid JSON: <html>gateway error</html>"), e.getMessage());
         assertEquals(1, server.requestCount("/plants/1"));
     }
 
@@ -257,8 +269,77 @@ class HttpMonitoringApiTest {
             () -> client(server.baseUri(), "wrong", Duration.ofSeconds(5)).fetchPlant(1));
         assertEquals("/login", e.endpoint());
         assertEquals(401, e.statusCode());
+        assertEquals("/login: HTTP 401, username or password not accepted (after 1 attempt)", e.getMessage());
         assertEquals(1, server.requestCount("/login"));
         assertEquals(0, server.requestCount("/plants/1"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 200})
+    void whatAServerSaysToALoginIsNotRepeatedBecauseThePasswordMayBeInThere(int status) throws Exception {
+        start(Options.defaults(1, NOW));
+        server.inject("/login", new Fault(status, Map.of(), "s3cret is not the password of demo", Duration.ZERO), 1);
+
+        ApiException e = assertThrows(ApiException.class,
+            () -> client(server.baseUri(), "s3cret", Duration.ofSeconds(5)).fetchPlant(1));
+
+        StringWriter everything = new StringWriter();
+        e.printStackTrace(new PrintWriter(everything));
+        assertFalse(everything.toString().contains("s3cret"), everything.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {302, 307, 308}) // with the last two, the password would go along
+    void aRedirectIsNotFollowedBecauseItCouldLeadToAnotherServer(int status) throws Exception {
+        String elsewhere = start(Options.defaults(1, NOW)).baseUri() + "/login";
+        try (FakeMonitoringServer first = FakeMonitoringServer.start(SyntheticFleet.create(1, List.of(101), Options.defaults(1, NOW)),
+                Clock.fixed(NOW, ZoneOffset.UTC), "demo", "pw")) {
+            first.inject("/login", new Fault(status, Map.of("Location", elsewhere + "?user=demo"), "", Duration.ZERO), 1);
+            HttpMonitoringApi api = HttpMonitoringApi.create(
+                new ApiConfig(first.baseUri(), "demo", "pw", Duration.ofSeconds(5), Duration.ofSeconds(5), 3, 8));
+
+            ApiException e = assertThrows(ApiException.class, () -> api.fetchPlant(1));
+
+            assertEquals(List.of(), server.requests());
+            assertEquals("/login: HTTP " + status + ", a redirect to " + elsewhere
+                + ", which is not followed; check the base URL (after 1 attempt)", e.getMessage());
+        }
+    }
+
+    @Test
+    void thePasswordIsAskedForAtTheFirstLoginAndOnlyThen() throws Exception {
+        start(Options.defaults(1, NOW));
+        AtomicInteger asked = new AtomicInteger();
+        HttpMonitoringApi api = client(server.baseUri(), () -> {
+            asked.incrementAndGet();
+            return "pw";
+        }, Duration.ofSeconds(5));
+        assertEquals(0, asked.get(), "the answer may take a while");
+
+        api.fetchPlant(1);
+        server.expireTokens();
+        api.fetchPlant(1);
+
+        assertEquals(2, server.requestCount("/login"));
+        assertEquals(1, asked.get(), "it may have been changed since then, but a collection ends as it began");
+    }
+
+    @Test
+    void withoutAPasswordNothingIsSentAndTheNextRequestAsksAgain() throws Exception {
+        start(Options.defaults(1, NOW));
+        IllegalStateException locked = new IllegalStateException("locked");
+        AtomicInteger asked = new AtomicInteger();
+        HttpMonitoringApi api = client(server.baseUri(), () -> {
+            if (asked.getAndIncrement() == 0) {
+                throw locked;
+            }
+            return "pw";
+        }, Duration.ofSeconds(5));
+
+        assertSame(locked, assertThrows(IllegalStateException.class, () -> api.fetchPlant(1)));
+        assertEquals(List.of(), server.requests());
+
+        assertEquals(1, api.fetchPlant(1).id());
     }
 
     @Test

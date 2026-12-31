@@ -28,6 +28,8 @@ All other endpoints require `Authorization: Bearer <accessToken>`.
 - **Assumption:** an expired or revoked token yields `401`. The client re-authenticates once
   and repeats the request.
 - **Assumption:** `429 Too Many Requests` may carry `Retry-After` in seconds.
+- **Assumption:** the service does not redirect. The original client did not follow redirects, and this
+  one does not either, because a redirect could take the password or the token to another server.
 
 ## Plant hierarchy
 

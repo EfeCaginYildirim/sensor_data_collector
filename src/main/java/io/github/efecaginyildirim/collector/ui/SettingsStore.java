@@ -3,6 +3,8 @@ package io.github.efecaginyildirim.collector.ui;
 import io.github.efecaginyildirim.collector.config.AppConfig;
 import io.github.efecaginyildirim.collector.config.ConfigException;
 import io.github.efecaginyildirim.collector.config.ConfigLoader;
+import io.github.efecaginyildirim.collector.credential.CredentialException;
+import io.github.efecaginyildirim.collector.credential.CredentialStore;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -22,9 +24,12 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * The desktop app's settings, stored as a UTF-8 properties file in the user's data directory.
@@ -34,9 +39,14 @@ import java.util.Set;
  * messages, the JSON API and the HTML form. A few keys exist only here: {@code ui.*},
  * {@code demo.*} and {@code schedule.enabled}.
  *
- * <p>The API password is saved, as decided for this app, in plain text — but the file is written
- * with owner-only permissions on POSIX systems, and {@code %APPDATA%} is private to the user on
- * Windows. The password is never sent back to the browser.
+ * <p>The API password goes to the credential store of the system, and the file only says which entry it is. The name of
+ * the entry contains the server that the password was entered for, so that no other server can get it. Where there is
+ * no store, or one that does not work, the password is in the file in plain text. The file is written with owner-only
+ * permissions on POSIX systems, and {@code %APPDATA%} is private to the user on Windows. The password is never sent back
+ * to the browser.
+ *
+ * <p>The system may ask the user to unlock its store. Nothing else has to wait for that: the settings can be read and
+ * changed meanwhile.
  */
 public final class SettingsStore {
 
@@ -48,9 +58,12 @@ public final class SettingsStore {
         API
     }
 
+    /** The random part of the name that the password has in the credential store; empty if it is not there. */
+    static final String PASSWORD_ENTRY = "ui.password-entry";
+
     /** Every key the store accepts, in display order. */
     public static final List<String> KEYS = List.of(
-        "ui.mode", "ui.language", "ui.colors",
+        "ui.mode", "ui.language", "ui.colors", PASSWORD_ENTRY,
         "demo.monitors", "demo.history-days", "demo.seed", "demo.reference-time",
         "api.base-url", "api.username", "api.password", "api.max-concurrent-requests",
         "collection.plant-id", "collection.monitor-ids", "collection.initial-start-date",
@@ -63,30 +76,44 @@ public final class SettingsStore {
     /** Colours of the UI: like the system's, or always light or dark; the first is the default. */
     public static final List<String> COLORS = List.of("system", "light", "dark");
 
-    /** Keys whose values are never returned to clients. */
-    public static final Set<String> SECRET_KEYS = Set.of("api.password");
-
     /** Keys managed by the app itself, not editable through {@link #update(Map)}. */
-    static final Set<String> INTERNAL_KEYS = Set.of("demo.reference-time");
+    static final Set<String> INTERNAL_KEYS = Set.of("demo.reference-time", PASSWORD_ENTRY);
+
+    private static final String ENTER_AGAIN = "api.password must be entered again, because the base URL has changed";
+    private static final System.Logger LOG = System.getLogger(SettingsStore.class.getName());
 
     private final Path file;
     private final ZoneId defaultZone;
+    private final Optional<PasswordKeeper> keeper;
 
     /**
+     * Settings with the password in their file.
+     *
      * @param file        settings file; created on first save
      * @param defaultZone time zone proposed for the schedule until the user picks one
      */
     public SettingsStore(Path file, ZoneId defaultZone) {
+        this(file, defaultZone, Optional.empty());
+    }
+
+    /**
+     * @param file        settings file; created on first save
+     * @param defaultZone time zone proposed for the schedule until the user picks one
+     * @param credentials the credential store of the system, if it has one
+     */
+    public SettingsStore(Path file, ZoneId defaultZone, Optional<CredentialStore> credentials) {
         this.file = file;
         this.defaultZone = defaultZone;
+        this.keeper = credentials.map(PasswordKeeper::new);
     }
 
     /**
      * @param dataDirectory the app's data folder
+     * @param credentials   the credential store of the system, if it has one
      * @return the settings kept there
      */
-    public static SettingsStore in(Path dataDirectory) {
-        return new SettingsStore(dataDirectory.resolve("settings.properties"), ZoneId.systemDefault());
+    public static SettingsStore in(Path dataDirectory, Optional<CredentialStore> credentials) {
+        return new SettingsStore(dataDirectory.resolve("settings.properties"), ZoneId.systemDefault(), credentials);
     }
 
     /** @return the settings file */
@@ -95,11 +122,20 @@ public final class SettingsStore {
     }
 
     /**
-     * Reads the settings, filling in defaults for missing keys.
+     * Reads the settings, filling in defaults for missing keys. If the password is in the credential store, only
+     * {@link #password} has it.
      *
      * @return all {@link #KEYS} in display order
      */
     public synchronized Map<String, String> load() {
+        Map<String, String> values = read();
+        if (keeper.isEmpty()) {
+            values.put(PASSWORD_ENTRY, ""); // nothing can read it, so the password has to be entered again
+        }
+        return values;
+    }
+
+    private Map<String, String> read() {
         Map<String, String> values = defaults();
         if (Files.exists(file)) {
             Properties p = new Properties();
@@ -119,18 +155,132 @@ public final class SettingsStore {
     }
 
     /**
-     * Validates and saves user changes, see {@link #merge}.
+     * Reads the settings for display.
+     *
+     * @return the settings without the password; {@code api.password-set} says whether there is one, and
+     *         {@code api.password-place} where it is or is going to be: {@code file}, or which credential store
+     */
+    public Map<String, String> forDisplay() {
+        Map<String, String> s = load();
+        boolean inStore = !s.remove(PASSWORD_ENTRY).isEmpty();
+        boolean inFile = !s.put("api.password", "").isEmpty();
+        s.put("api.password-set", String.valueOf(inStore || inFile));
+        s.put("api.password-place", keeper.filter(k -> !inFile).map(k -> k.kind().name().toLowerCase(Locale.ROOT)).orElse("file"));
+        return s;
+    }
+
+    /**
+     * Validates and saves user changes, see {@link #merge}. A new password goes to the credential store first, and only
+     * if that does not work, into the file.
      *
      * @param changes keys and new values; unknown and internal keys are rejected
      * @return problems found; empty if the settings were saved
      */
-    public synchronized List<String> update(Map<String, String> changes) {
+    public List<String> update(Map<String, String> changes) {
         List<String> problems = new ArrayList<>();
-        Map<String, String> merged = merge(changes, problems);
-        if (problems.isEmpty()) {
-            save(merged);
+        Map<String, String> wanted = merge(changes, problems);
+        if (!problems.isEmpty()) {
+            return problems;
+        }
+        String address = wanted.get("api.base-url");
+        boolean entered = !Optional.ofNullable(changes.get("api.password")).orElse("").isBlank();
+        String entry = entered ? handOver(wanted) : "";
+        if (entered && entry.isEmpty() && Thread.currentThread().isInterrupted()) { // the store did not refuse: no reason for plain text
+            return List.of("api.password was not saved, because the app is closing");
+        }
+        Optional<String> unused = passwordName(address, entry);
+        try {
+            synchronized (this) {
+                Map<String, String> before = load();
+                Map<String, String> after = merge(changes, problems); // again: something else may have been saved meanwhile
+                if (entered && !after.get("api.base-url").equals(address)) {
+                    problems.add(ENTER_AGAIN);
+                }
+                if (problems.isEmpty()) {
+                    if (!entry.isEmpty()) {
+                        after.put("api.password", "");
+                        after.put(PASSWORD_ENTRY, entry);
+                    }
+                    save(after);
+                    unused = passwordName(before).filter(name -> !passwordName(after).equals(Optional.of(name)));
+                }
+            }
+        } finally {
+            unused.ifPresent(this::forget);
         }
         return problems;
+    }
+
+    /**
+     * Moves a password that is still in the file, because an older version saved it, to the credential store. If that
+     * does not work, the file stays as it is.
+     */
+    void movePassword() {
+        Map<String, String> old = load();
+        String entry = old.get("api.password").isEmpty() ? "" : handOver(old);
+        if (entry.isEmpty()) {
+            return;
+        }
+        Optional<String> unused = passwordName(old.get("api.base-url"), entry);
+        try {
+            synchronized (this) {
+                Map<String, String> now = load();
+                if (now.get("api.password").equals(old.get("api.password")) && now.get("api.base-url").equals(old.get("api.base-url"))) {
+                    Optional<String> replaced = passwordName(now);
+                    now.put("api.password", "");
+                    now.put(PASSWORD_ENTRY, entry);
+                    save(now);
+                    unused = replaced;
+                }
+            }
+        } catch (UncheckedIOException e) {
+            LOG.log(System.Logger.Level.WARNING, "the password stays in the settings file", e);
+        } finally {
+            unused.ifPresent(this::forget);
+        }
+    }
+
+    /**
+     * The API password of these settings. If it is not among them but in the credential store, this can take a while.
+     *
+     * @param settings loaded or merged settings
+     * @return the password
+     * @throws CredentialException if the credential store does not give it, with a message for the user
+     */
+    public String password(Map<String, String> settings) {
+        String inFile = settings.get("api.password");
+        return passwordName(settings).filter(name -> inFile.isEmpty()).map(name -> keeper.orElseThrow().read(name)).orElse(inFile);
+    }
+
+    /** @return the entry that the credential store has for the password of these settings now; empty if it has none */
+    private String handOver(Map<String, String> settings) {
+        String entry = UUID.randomUUID().toString();
+        String name = passwordName(settings.get("api.base-url"), entry).orElseThrow();
+        return keeper.filter(k -> k.keep(name, settings.get("api.password"))).map(k -> entry).orElse("");
+    }
+
+    private void forget(String name) {
+        keeper.orElseThrow().forget(name);
+    }
+
+    private static Optional<String> passwordName(Map<String, String> settings) {
+        return passwordName(settings.get("api.base-url"), settings.get(PASSWORD_ENTRY));
+    }
+
+    /** @return what the password for this server is called in the credential store; empty without an entry */
+    private static Optional<String> passwordName(String address, String entry) {
+        return entry.isEmpty() ? Optional.empty() : Optional.of((origin(address) + " " + entry).strip());
+    }
+
+    /** @return scheme, host and port, which say where a password goes; empty if the address does not have them */
+    private static String origin(String address) {
+        try {
+            URI uri = URI.create(address);
+            return uri.getHost() == null ? "" : (uri.getScheme() + "://" + uri.getHost()
+                + (uri.getPort() < 0 ? "" : ":" + uri.getPort())).toLowerCase(Locale.ROOT);
+        } catch (IllegalArgumentException e) {
+            return "";
+        }
     }
 
     /**
@@ -155,13 +305,14 @@ public final class SettingsStore {
         boolean sameServer = sameServer(saved.get("api.base-url"), merged.get("api.base-url"));
         if (merged.get("api.password").isEmpty() && sameServer) {
             merged.put("api.password", saved.get("api.password"));
+        } else {
+            merged.put(PASSWORD_ENTRY, "");
         }
         if (problems.isEmpty()) {
             problems.addAll(validate(merged));
         }
-        if (!sameServer && !saved.get("api.password").isEmpty()) {
-            problems.replaceAll(p -> p.startsWith("api.password is required")
-                ? "api.password must be entered again, because the base URL has changed" : p);
+        if (!sameServer && !(saved.get("api.password") + saved.get(PASSWORD_ENTRY)).isEmpty()) {
+            problems.replaceAll(p -> p.startsWith("api.password is required") ? ENTER_AGAIN : p);
         }
         return merged;
     }
@@ -214,7 +365,8 @@ public final class SettingsStore {
     }
 
     /**
-     * Builds the collector configuration for API mode.
+     * Builds the collector configuration for API mode. If the password is in the credential store, the one in the
+     * configuration only stands for it, and {@link #password} has the real one.
      *
      * @param settings loaded settings
      * @return the validated configuration
@@ -228,6 +380,9 @@ public final class SettingsStore {
                 p.setProperty(k, v);
             }
         });
+        if (!settings.getOrDefault(PASSWORD_ENTRY, "").isEmpty()) {
+            p.setProperty("api.password", "(in the credential store)");
+        }
         return ConfigLoader.fromProperties(p, Map.of());
     }
 
@@ -322,8 +477,14 @@ public final class SettingsStore {
                 restrictToOwner(temp);
                 Properties p = new Properties();
                 values.forEach(p::setProperty);
+                if (keeper.isEmpty()) { // the next start may have the store again
+                    Map<String, String> saved = read();
+                    boolean sameServer = sameServer(saved.get("api.base-url"), values.get("api.base-url"));
+                    p.setProperty(PASSWORD_ENTRY, sameServer ? saved.get(PASSWORD_ENTRY) : "");
+                }
                 try (Writer w = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
-                    p.store(w, "Sensor Data Collector settings - contains the API password, keep private");
+                    p.store(w, "Sensor Data Collector settings"
+                        + (values.get("api.password").isEmpty() ? "" : " - contains the API password, keep private"));
                 }
                 try {
                     Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

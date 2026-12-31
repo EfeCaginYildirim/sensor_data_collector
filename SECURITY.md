@@ -3,9 +3,28 @@
 - **Secrets never go into Git.** `config/collector.properties` is ignored; commit only
   `config/collector.example.properties`. In containers and CI, pass secrets as environment
   variables (`SDC_API_PASSWORD`, `SDC_DB_PASSWORD`, …) instead of files.
-- The desktop app saves the API password in `settings.properties` in the user's app-data folder,
-  written with owner-only permissions on macOS/Linux (Windows keeps `%APPDATA%` private to the
-  user). It is never returned by the local API. Delete the file to forget it.
+- The desktop app keeps the API password in the credential store of the system: the Keychain on
+  macOS, the Credential Manager on Windows, or the keyring of a Linux desktop. `settings.properties`
+  in the user's app-data folder then only says which entry it is. The name of the entry contains the
+  server that the password was entered for, so the app does not send it to another one, not even if
+  somebody changes the address in the file.
+- This protects the password in files: on the disk, in backups and in synced folders. It does not
+  protect it from other programs that run under the same account, because they can ask the store, too.
+  A Linux keyring with an empty password, which some people use together with automatic login, is not
+  encrypted.
+- If there is no such store, or it does not work, the password is in plain text in
+  `settings.properties`, with owner-only permissions on macOS/Linux (Windows keeps `%APPDATA%` private
+  to the user). The Settings tab says so, and the app tries again at every start. Until then, the app
+  does not notice if somebody changes the address in the file.
+- Version 2.2.0 and older always kept it in that file. A newer version moves it, but backups of the
+  file still have it. If other people can read them, change the password at the vendor.
+- The password is never returned by the local API, written to a log or passed to a command as an
+  argument, where other programs could see it. The app does not follow redirects, which could take the
+  password to another server; it only says where they lead. It does not repeat anything else that a
+  server answers to a login, because the password may be in there.
+- To forget the password, delete the entry *Sensor Data Collector* in Keychain Access, in the Credential
+  Manager of the Control Panel, or with `secret-tool clear service "Sensor Data Collector"`; if it is in
+  the file, delete that. Removing the app does not delete it.
 - The desktop UI listens on `127.0.0.1` only and requires the per-launch session token; see the
   "Desktop app" section of the README for the full list of protections.
 - The app's window only loads pages from that server. Links to other addresses and pop-ups are

@@ -90,7 +90,7 @@ class RunListenerTest {
         SyntheticFleet fleet = SyntheticFleet.create(1, List.of(101, 102, 103),
             SyntheticFleet.Options.defaults(3, NOW));
         server = FakeMonitoringServer.start(fleet, clock, "demo", "pw");
-        HttpMonitoringApi api = new HttpMonitoringApi(server.baseUri(), "demo", "pw", HttpClient.newHttpClient(),
+        HttpMonitoringApi api = new HttpMonitoringApi(server.baseUri(), "demo", () -> "pw", HttpClient.newHttpClient(),
             Duration.ofSeconds(5), RetryPolicy.defaults(1), d -> { }, RandomGenerator.of("L64X128MixRandom"));
         CollectionConfig config = new CollectionConfig(1, List.of(101, 102, 103, 999), LocalDate.of(2025, 3, 1),
             Duration.ofDays(3), Duration.ofDays(30), Duration.ofSeconds(30));

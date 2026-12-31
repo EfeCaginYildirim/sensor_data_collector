@@ -11,6 +11,8 @@ import io.github.efecaginyildirim.collector.collect.RunListener;
 import io.github.efecaginyildirim.collector.config.AppConfig;
 import io.github.efecaginyildirim.collector.config.AppConfig.CollectionConfig;
 import io.github.efecaginyildirim.collector.config.ConfigException;
+import io.github.efecaginyildirim.collector.credential.CredentialException;
+import io.github.efecaginyildirim.collector.credential.CredentialStore;
 import io.github.efecaginyildirim.collector.dataset.CsvWriter;
 import io.github.efecaginyildirim.collector.dataset.DatasetPipeline;
 import io.github.efecaginyildirim.collector.dataset.DatasetSpec;
@@ -50,7 +52,6 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -126,6 +127,7 @@ public final class CollectorService implements AutoCloseable {
     private final Clock clock;
     private final ProgressTracker progress = new ProgressTracker();
     private final ExecutorService runner = Executors.newSingleThreadExecutor(r -> new Thread(r, "collection-run"));
+    private final Thread passwordMove;
     final Object lock = new Object(); // not private, because a test has to hold it
 
     private boolean busy;
@@ -138,18 +140,31 @@ public final class CollectorService implements AutoCloseable {
     private DailyScheduler scheduler;
 
     /**
+     * A service that keeps the API password in the settings file.
+     *
      * @param dataDirectory where settings and databases are kept; created if missing
      * @param clock         source of "now" for collection and the demo scenario
      */
     public CollectorService(Path dataDirectory, Clock clock) {
+        this(dataDirectory, clock, Optional.empty());
+    }
+
+    /**
+     * @param dataDirectory where settings and databases are kept; created if missing
+     * @param clock         source of "now" for collection and the demo scenario
+     * @param credentials   the credential store of the system for the API password, if it has one
+     */
+    public CollectorService(Path dataDirectory, Clock clock, Optional<CredentialStore> credentials) {
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.settings = SettingsStore.in(dataDirectory);
+        this.settings = SettingsStore.in(dataDirectory, credentials);
         this.presets = new PresetStore(dataDirectory.resolve("presets.json"));
         synchronized (lock) {
             repositoryFor(SettingsStore.mode(settings.load()));
         }
         applySchedule();
+        // in the background, because the system may ask the user to unlock its store
+        this.passwordMove = Thread.ofPlatform().daemon().name("password-move").start(settings::movePassword);
     }
 
     // ─── Runs ────────────────────────────────────────────────────────────────────
@@ -431,13 +446,7 @@ public final class CollectorService implements AutoCloseable {
      * @return settings in display order
      */
     public Map<String, String> settingsForDisplay() {
-        Map<String, String> s = new LinkedHashMap<>(settings.load());
-        for (String key : SettingsStore.SECRET_KEYS) {
-            boolean set = !s.getOrDefault(key, "").isEmpty();
-            s.put(key, "");
-            s.put(key + "-set", String.valueOf(set));
-        }
-        return s;
+        return settings.forDisplay();
     }
 
     /**
@@ -496,7 +505,7 @@ public final class CollectorService implements AutoCloseable {
                 }
             } else {
                 AppConfig app = SettingsStore.apiConfig(s);
-                api = HttpMonitoringApi.create(app.api());
+                api = HttpMonitoringApi.create(app.api(), () -> settings.password(s));
                 config = app.collection();
             }
             Plant plant = api.fetchPlant(config.plantId());
@@ -506,7 +515,7 @@ public final class CollectorService implements AutoCloseable {
                 + ": " + found.size() + " of " + config.monitorIds().size() + " monitors found"
                 + (missing.isEmpty() ? "" : ", missing " + missing);
             return new ConnectionCheck(missing.isEmpty(), message, found, missing, List.of());
-        } catch (ApiException e) {
+        } catch (ApiException | CredentialException e) {
             return new ConnectionCheck(false, e.getMessage(), List.of(), List.of(), List.of());
         }
     }
@@ -537,7 +546,7 @@ public final class CollectorService implements AutoCloseable {
             return new CollectionJob(demoApi(s), repo, demoConfig(s), 8, clock, Optional.empty());
         }
         AppConfig app = SettingsStore.apiConfig(s);
-        return new CollectionJob(HttpMonitoringApi.create(app.api()), repo, app.collection(),
+        return new CollectionJob(HttpMonitoringApi.create(app.api(), () -> settings.password(s)), repo, app.collection(),
             app.api().maxConcurrentRequests(), clock, Optional.empty());
     }
 
@@ -559,7 +568,7 @@ public final class CollectorService implements AutoCloseable {
             }
             demoKey = key;
         }
-        return new HttpMonitoringApi(demoServer.baseUri(), "demo", "demo", HttpClient.newHttpClient(),
+        return new HttpMonitoringApi(demoServer.baseUri(), "demo", () -> "demo", HttpClient.newHttpClient(),
             Duration.ofSeconds(30), RetryPolicy.defaults(3), Thread::sleep, RetryPolicy.jitter());
     }
 
@@ -620,8 +629,12 @@ public final class CollectorService implements AutoCloseable {
             if (!runner.awaitTermination(30, TimeUnit.SECONDS)) { // normally immediate: only a database write may still run
                 runner.shutdownNow();
             }
+            if (!passwordMove.join(Duration.ofSeconds(2))) { // longer than it takes, unless the system waits for the user
+                passwordMove.interrupt();
+            }
         } catch (InterruptedException e) {
             runner.shutdownNow();
+            passwordMove.interrupt();
             Thread.currentThread().interrupt();
         }
         synchronized (lock) {

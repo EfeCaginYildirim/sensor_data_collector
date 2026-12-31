@@ -1,7 +1,7 @@
 // The Settings tab.
 
 import { serverText, t } from "./i18n.js";
-import { $, $$, api, el, loadStatus, reportError, setText, state } from "./page.js";
+import { $, $$, api, el, loadStatus, reportError, sentence, setText, state } from "./page.js";
 
 const inputs = () => $$("#settings-form [name]");
 const input = (name) => inputs().find((i) => i.name === name);
@@ -46,6 +46,7 @@ export async function open() {
   const password = input("api.password");
   password.value = "";
   password.placeholder = s["api.password-set"] === "true" ? t("settings.passwordSaved") : "";
+  setText($("#password-place"), t(`kept.${s["api.password-place"]}`));
   applyMode(s["ui.mode"]);
   showProblems([]);
   say("");
@@ -81,6 +82,7 @@ function readableProblem(problem, key, field) {
 
 async function saveSettings(event) {
   event.preventDefault();
+  say(t("settings.saving"));
   try {
     const values = formValues();
     await api("/api/settings", { method: "PUT", body: values });
@@ -99,8 +101,9 @@ async function testConnection() {
   say(t("settings.testing"));
   try {
     const r = await api("/api/settings/test", { method: "POST", body: formValues() });
+    const message = serverText(r.message); // empty if there are problems
     showProblems(r.problems);
-    say(serverText(r.message), !r.ok);
+    say(r.ok || !message ? message : sentence(message), !r.ok);
   } catch (e) {
     say(serverText(e.message), true);
   }

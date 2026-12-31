@@ -13,8 +13,25 @@ What changes for the people who use the app or the collector. Dates and download
   model: the [README](https://github.com/EfeCaginYildirim/sensor_data_collector#forecast) says how it is
   made and how often it was right on synthetic data.
 
+### Changed
+
+- The password for the vendor's API is no longer in plain text in the settings file, but in the macOS
+  Keychain, the Windows Credential Manager or the keyring of a Linux desktop. A password that is saved
+  already moves there by itself when the app starts. If the system has no such store, everything stays
+  as it was, and the Settings tab says so. [SECURITY.md](https://github.com/EfeCaginYildirim/sensor_data_collector/blob/main/SECURITY.md)
+  says what this protects against and what it does not. If you go back to an older version, you have to
+  enter the password again.
+- The Debian package installs `libsecret-tools`, too. With the `.tar.gz` for Linux, the app needs the
+  command `secret-tool` to use the keyring.
+- The app and the command line no longer follow redirects of the vendor's API. If there is one, the
+  message says where it leads to, so that you can enter the right base URL.
+
 ### Fixed
 
+- The password for the vendor's API only goes to the server that you enter. Before, that server could
+  redirect the login to another one, and the password went along.
+- If a login fails, the message no longer has the server's answer in it. A server can repeat the
+  password there, and the message also goes to the log and the run history.
 - If the vendor does not report one of the limits of a measurement, the others count all the same.
   Before, the Monitors tab ignored them, too, and could call a monitor normal that was above one.
 
