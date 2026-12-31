@@ -6,11 +6,14 @@ import com.microsoft.playwright.options.ColorScheme;
 import io.github.efecaginyildirim.collector.credential.CredentialStore;
 import io.github.efecaginyildirim.collector.credential.FakeCredentialStore;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
+import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer.Fault;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
@@ -97,13 +100,22 @@ class SettingsUiTest extends AbstractUiTest {
         try (FakeMonitoringServer vendor = vendor(11, 12)) {
             useVendor(vendor);
             assertEquals(List.of(), service.setLanguage("fr"));
-            keychain.refuse();
             open("Paramètres");
             assertThat(page.locator("#password-place")).hasText("Le mot de passe est conservé dans le trousseau de macOS.");
-            String reason = "e mot de passe n'a pas pu être lu dans le trousseau de macOS ; réessayez, ou saisissez-le à nouveau dans les paramètres.";
-
+            Locator result = page.locator("#settings-result");
+            field("Mot de passe").fill("wrong");
             button("Tester la connexion").click();
-            assertThat(page.locator("#settings-result")).hasText("L" + reason);
+            assertThat(result).hasText("/login: HTTP 401, nom d'utilisateur ou mot de passe refusé (après 1 tentative).");
+            vendor.inject("/login", new Fault(308, Map.of("Location", "https://api.example.org/login"), "", Duration.ZERO), 1);
+            button("Tester la connexion").click();
+            assertThat(result).hasText("/login: HTTP 308, une redirection vers https://api.example.org/login, qui n'est pas suivie ; "
+                + "vérifiez l'URL de base (après 1 tentative).");
+
+            keychain.refuse();
+            field("Mot de passe").fill("");
+            button("Tester la connexion").click();
+            String reason = "e mot de passe n'a pas pu être lu dans le trousseau de macOS ; réessayez, ou saisissez-le à nouveau dans les paramètres.";
+            assertThat(result).hasText("L" + reason);
 
             tab("Collecte").click();
             button("Collecter maintenant").click();

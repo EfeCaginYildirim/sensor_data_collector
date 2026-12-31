@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -37,6 +38,7 @@ import java.util.random.RandomGenerator;
  *   <li>A {@code 401} on a data request is treated as an expired token: the client logs in again
  *       once and repeats the request. This does not consume a retry attempt.</li>
  *   <li>A body that is not valid JSON fails immediately with status {@code 0}.</li>
+ *   <li>Redirects are not followed, because they could take the password or the token to another server.</li>
  * </ul>
  *
  * <h2>Thread safety</h2>
@@ -57,6 +59,7 @@ public final class HttpMonitoringApi implements MonitoringApi {
 
     private static final System.Logger LOG = System.getLogger(HttpMonitoringApi.class.getName());
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String LOGIN = "/login";
 
     private final URI baseUri;
     private final String username;
@@ -115,7 +118,7 @@ public final class HttpMonitoringApi implements MonitoringApi {
     public static HttpMonitoringApi create(ApiConfig config, Supplier<String> password) {
         HttpClient http = HttpClient.newBuilder()
             .connectTimeout(config.connectTimeout())
-            .followRedirects(HttpClient.Redirect.NORMAL)
+            .followRedirects(HttpClient.Redirect.NEVER)
             .build();
         return new HttpMonitoringApi(config.baseUri(), config.username(), password, http,
             config.requestTimeout(), RetryPolicy.defaults(config.maxAttempts()), Thread::sleep,
@@ -178,13 +181,13 @@ public final class HttpMonitoringApi implements MonitoringApi {
                 knownPassword = password.get();
             }
             String body = JSON.createObjectNode().put("username", username).put("password", knownPassword).toString();
-            String response = execute("/login", () -> HttpRequest.newBuilder(uri("/login"))
+            String response = execute(LOGIN, () -> HttpRequest.newBuilder(uri(LOGIN))
                 .timeout(requestTimeout)
                 .header("Accept", "application/json")
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build(), false);
-            String fresh = parse("/login", response, root -> {
+            String fresh = parse(LOGIN, response, root -> {
                 JsonNode tokenNode = root.get("accessToken");
                 if (tokenNode == null || !tokenNode.isTextual() || tokenNode.asText().isBlank()) {
                     throw new IllegalArgumentException("login response has no accessToken");
@@ -236,8 +239,7 @@ public final class HttpMonitoringApi implements MonitoringApi {
                 }
                 boolean retryable = RetryPolicy.isRetryableStatus(status);
                 if (!retryable || attempt >= retryPolicy.maxAttempts()) {
-                    throw new ApiException(endpoint, status, retryable, attempt,
-                        "HTTP " + status + " " + abbreviate(response.body()), null);
+                    throw new ApiException(endpoint, status, retryable, attempt, "HTTP " + status + reason(endpoint, response), null);
                 }
                 Duration delay = status == 429
                     ? retryPolicy.retryAfter(response.headers().firstValue("Retry-After").orElse(null))
@@ -276,6 +278,21 @@ public final class HttpMonitoringApi implements MonitoringApi {
         }
     }
 
+    /** Why a request failed, to follow its status. */
+    private static String reason(String endpoint, HttpResponse<String> response) {
+        Optional<String> redirect = response.headers().firstValue("Location").filter(target -> response.statusCode() / 100 == 3);
+        if (redirect.isPresent()) {
+            return ", a redirect to " + abbreviate(redirect.get().replaceFirst("[?#].*", "")) + ", which is not followed; check the base URL";
+        }
+        return endpoint.equals(LOGIN) && response.statusCode() == 401 ? ", username or password not accepted"
+            : quote(endpoint, " ", response.body());
+    }
+
+    /** What the server said, for a message; nothing of its answer to a login, which may repeat the password. */
+    private static String quote(String endpoint, String separator, String body) {
+        return endpoint.equals(LOGIN) ? "" : separator + abbreviate(body);
+    }
+
     private static <T> T parse(String endpoint, String body, Function<JsonNode, T> mapper) {
         try {
             JsonNode root = JSON.readTree(body);
@@ -284,7 +301,8 @@ public final class HttpMonitoringApi implements MonitoringApi {
             }
             return mapper.apply(root);
         } catch (JacksonException e) {
-            throw new ApiException(endpoint, 0, false, 1, "response is not valid JSON: " + abbreviate(body), e);
+            Throwable cause = endpoint.equals(LOGIN) ? null : e; // it quotes the body, too
+            throw new ApiException(endpoint, 0, false, 1, "response is not valid JSON" + quote(endpoint, ": ", body), cause);
         } catch (IllegalArgumentException e) {
             throw new ApiException(endpoint, 0, false, 1, "unexpected response: " + e.getMessage(), e);
         }
