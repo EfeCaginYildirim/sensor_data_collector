@@ -21,6 +21,9 @@ class SystemToolTest {
 
     private static final SystemTool PATIENT = SystemTool.withTimeLimit(Duration.ofSeconds(20));
 
+    /** What this Java has started before the test; on Windows, its console can be one of them. */
+    private final List<ProcessHandle> others = children();
+
     /** Repeats its input, warns, and ends with exit code 3. */
     static final class Repeater {
         public static void main(String[] args) throws IOException {
@@ -85,13 +88,17 @@ class SystemToolTest {
     }
 
     /** A tool that has been given up must not stay behind. */
-    private static void awaitTheEndOfTheTool() throws InterruptedException {
+    private void awaitTheEndOfTheTool() throws InterruptedException {
         while (!tools().isEmpty()) {
             Thread.sleep(5);
         }
     }
 
-    private static List<ProcessHandle> tools() {
+    private List<ProcessHandle> tools() {
+        return children().stream().filter(child -> !others.contains(child)).toList();
+    }
+
+    private static List<ProcessHandle> children() {
         return ProcessHandle.current().children().filter(ProcessHandle::isAlive).toList();
     }
 
