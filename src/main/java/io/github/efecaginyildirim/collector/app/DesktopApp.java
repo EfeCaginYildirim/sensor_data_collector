@@ -1,5 +1,6 @@
 package io.github.efecaginyildirim.collector.app;
 
+import io.github.efecaginyildirim.collector.credential.CredentialStore;
 import io.github.efecaginyildirim.collector.ui.CollectorService;
 import io.github.efecaginyildirim.collector.ui.RunningInstance;
 import io.github.efecaginyildirim.collector.ui.SettingsStore;
@@ -38,6 +39,7 @@ final class DesktopApp {
     private final Path dataDirectory;
     private final int port;
     private final PrintStream out;
+    private final Optional<CredentialStore> credentials;
     private final WindowToolkit toolkit;
     private final Predicate<URI> browser;
     private final Duration patience;
@@ -51,19 +53,22 @@ final class DesktopApp {
      * @param dataDirectory where settings, databases and logs are kept
      * @param port          port of the local UI server, 0 for any free one
      * @param out           where messages for a terminal go
+     * @param credentials   the credential store of the system, if it has one
      * @param toolkit       opens the app's window
      * @param browser       opens a link in the user's browser, where there is no window, and tells whether that worked
      */
-    DesktopApp(Path dataDirectory, int port, PrintStream out, WindowToolkit toolkit, Predicate<URI> browser) {
-        this(dataDirectory, port, out, toolkit, browser, HANDOVER_PATIENCE);
+    DesktopApp(Path dataDirectory, int port, PrintStream out, Optional<CredentialStore> credentials, WindowToolkit toolkit,
+               Predicate<URI> browser) {
+        this(dataDirectory, port, out, credentials, toolkit, browser, HANDOVER_PATIENCE);
     }
 
     /** With a different time to wait for a running instance that does not answer; for tests. */
-    DesktopApp(Path dataDirectory, int port, PrintStream out, WindowToolkit toolkit, Predicate<URI> browser,
-               Duration patience) {
+    DesktopApp(Path dataDirectory, int port, PrintStream out, Optional<CredentialStore> credentials, WindowToolkit toolkit,
+               Predicate<URI> browser, Duration patience) {
         this.dataDirectory = dataDirectory;
         this.port = port;
         this.out = out;
+        this.credentials = credentials;
         this.toolkit = toolkit;
         this.browser = browser;
         this.patience = patience;
@@ -219,7 +224,7 @@ final class DesktopApp {
     private final class Backend implements WindowToolkit.Host, AutoCloseable {
 
         private final Optional<SingleInstance> instance;
-        private final SettingsStore settings = SettingsStore.in(dataDirectory);
+        private final SettingsStore settings = SettingsStore.in(dataDirectory, credentials);
         private volatile CollectorService service;
         private UiServer server;
         private boolean closed;
@@ -239,7 +244,7 @@ final class DesktopApp {
 
         private void openDatabase() throws IOException {
             if (service == null && !closed) {
-                service = new CollectorService(dataDirectory, Clock.systemUTC());
+                service = new CollectorService(dataDirectory, Clock.systemUTC(), credentials);
             }
         }
 

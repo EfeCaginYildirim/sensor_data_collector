@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Collections;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -52,6 +54,10 @@ class HttpMonitoringApiTest {
     }
 
     HttpMonitoringApi client(URI base, String password, Duration requestTimeout) {
+        return client(base, () -> password, requestTimeout);
+    }
+
+    HttpMonitoringApi client(URI base, Supplier<String> password, Duration requestTimeout) {
         return new HttpMonitoringApi(base, "demo", password, HttpClient.newHttpClient(), requestTimeout,
             RetryPolicy.defaults(3), sleeps::add, RandomGenerator.of("L64X128MixRandom"));
     }
@@ -259,6 +265,42 @@ class HttpMonitoringApiTest {
         assertEquals(401, e.statusCode());
         assertEquals(1, server.requestCount("/login"));
         assertEquals(0, server.requestCount("/plants/1"));
+    }
+
+    @Test
+    void thePasswordIsAskedForAtTheFirstLoginAndOnlyThen() throws Exception {
+        start(Options.defaults(1, NOW));
+        AtomicInteger asked = new AtomicInteger();
+        HttpMonitoringApi api = client(server.baseUri(), () -> {
+            asked.incrementAndGet();
+            return "pw";
+        }, Duration.ofSeconds(5));
+        assertEquals(0, asked.get(), "the answer may take a while");
+
+        api.fetchPlant(1);
+        server.expireTokens();
+        api.fetchPlant(1);
+
+        assertEquals(2, server.requestCount("/login"));
+        assertEquals(1, asked.get(), "it may have been changed since then, but a collection ends as it began");
+    }
+
+    @Test
+    void withoutAPasswordNothingIsSentAndTheNextRequestAsksAgain() throws Exception {
+        start(Options.defaults(1, NOW));
+        IllegalStateException locked = new IllegalStateException("locked");
+        AtomicInteger asked = new AtomicInteger();
+        HttpMonitoringApi api = client(server.baseUri(), () -> {
+            if (asked.getAndIncrement() == 0) {
+                throw locked;
+            }
+            return "pw";
+        }, Duration.ofSeconds(5));
+
+        assertSame(locked, assertThrows(IllegalStateException.class, () -> api.fetchPlant(1)));
+        assertEquals(List.of(), server.requests());
+
+        assertEquals(1, api.fetchPlant(1).id());
     }
 
     @Test

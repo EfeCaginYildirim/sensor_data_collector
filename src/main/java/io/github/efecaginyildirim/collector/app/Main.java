@@ -11,6 +11,7 @@ import io.github.efecaginyildirim.collector.config.AppConfig;
 import io.github.efecaginyildirim.collector.config.AppConfig.CollectionConfig;
 import io.github.efecaginyildirim.collector.config.ConfigException;
 import io.github.efecaginyildirim.collector.config.ConfigLoader;
+import io.github.efecaginyildirim.collector.credential.CredentialStore;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
 import io.github.efecaginyildirim.collector.collect.RunHistoryListener;
@@ -269,7 +270,7 @@ public final class Main {
             out.println("warning: " + e.getMessage());
         }
         boolean headless = o.flag("no-browser");
-        DesktopApp app = new DesktopApp(dataDirectory, o.intOption("port", 0), out,
+        DesktopApp app = new DesktopApp(dataDirectory, o.intOption("port", 0), out, CredentialStore.find(),
             headless ? WindowToolkit.NONE : WindowToolkit.find(), headless ? link -> false : Browser::open);
         Runtime.getRuntime().addShutdownHook(new Thread(app::stop, "shutdown"));
         return app.run();
@@ -306,7 +307,7 @@ public final class Main {
     }
 
     private static MonitoringApi demoApi(FakeMonitoringServer server) {
-        return new HttpMonitoringApi(server.baseUri(), "demo", "demo", HttpClient.newHttpClient(), Duration.ofSeconds(30),
+        return new HttpMonitoringApi(server.baseUri(), "demo", () -> "demo", HttpClient.newHttpClient(), Duration.ofSeconds(30),
             RetryPolicy.defaults(3), Thread::sleep, RetryPolicy.jitter());
     }
 

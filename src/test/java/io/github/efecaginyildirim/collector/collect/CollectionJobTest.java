@@ -56,7 +56,7 @@ class CollectionJobTest {
         SyntheticFleet fleet = SyntheticFleet.create(1, MONITORS,
             new SyntheticFleet.Options(11, NOW, Duration.ofHours(6), 0.02, 0.01));
         server = FakeMonitoringServer.start(fleet, clock, "demo", "pw");
-        api = new HttpMonitoringApi(server.baseUri(), "demo", "pw", HttpClient.newHttpClient(),
+        api = new HttpMonitoringApi(server.baseUri(), "demo", () -> "pw", HttpClient.newHttpClient(),
             Duration.ofSeconds(5), RetryPolicy.defaults(2), d -> { }, RandomGenerator.of("L64X128MixRandom"));
     }
 

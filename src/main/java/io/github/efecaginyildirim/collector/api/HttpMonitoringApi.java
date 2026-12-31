@@ -23,6 +23,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 
 /**
@@ -59,13 +60,14 @@ public final class HttpMonitoringApi implements MonitoringApi {
 
     private final URI baseUri;
     private final String username;
-    private final String password;
+    private final Supplier<String> password;
     private final HttpClient http;
     private final Duration requestTimeout;
     private final RetryPolicy retryPolicy;
     private final Sleeper sleeper;
     private final RandomGenerator random;
     private final ReentrantLock loginLock = new ReentrantLock();
+    private String knownPassword; // only with loginLock
     private volatile String token;
 
     /**
@@ -73,14 +75,15 @@ public final class HttpMonitoringApi implements MonitoringApi {
      *
      * @param baseUri        API base URI without trailing slash
      * @param username       API username
-     * @param password       API password
+     * @param password       gives the API password; only asked at the first login, because that can take a while, and
+     *                       what it throws goes to the caller
      * @param http           HTTP client to use (shared, thread-safe)
      * @param requestTimeout timeout of one HTTP request
      * @param retryPolicy    retry behaviour
      * @param sleeper        how to wait between attempts
      * @param random         jitter source
      */
-    public HttpMonitoringApi(URI baseUri, String username, String password, HttpClient http,
+    public HttpMonitoringApi(URI baseUri, String username, Supplier<String> password, HttpClient http,
                              Duration requestTimeout, RetryPolicy retryPolicy, Sleeper sleeper, RandomGenerator random) {
         this.baseUri = Objects.requireNonNull(baseUri, "baseUri");
         this.username = Objects.requireNonNull(username, "username");
@@ -99,11 +102,22 @@ public final class HttpMonitoringApi implements MonitoringApi {
      * @return the client
      */
     public static HttpMonitoringApi create(ApiConfig config) {
+        return create(config, config::password);
+    }
+
+    /**
+     * Creates a production client that gets the password from somewhere else.
+     *
+     * @param config   API configuration
+     * @param password gives the password, instead of the one in the configuration
+     * @return the client
+     */
+    public static HttpMonitoringApi create(ApiConfig config, Supplier<String> password) {
         HttpClient http = HttpClient.newBuilder()
             .connectTimeout(config.connectTimeout())
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
-        return new HttpMonitoringApi(config.baseUri(), config.username(), config.password(), http,
+        return new HttpMonitoringApi(config.baseUri(), config.username(), password, http,
             config.requestTimeout(), RetryPolicy.defaults(config.maxAttempts()), Thread::sleep,
             RetryPolicy.jitter());
     }
@@ -160,7 +174,10 @@ public final class HttpMonitoringApi implements MonitoringApi {
             if (t != null && !t.equals(staleToken)) {
                 return t;
             }
-            String body = JSON.createObjectNode().put("username", username).put("password", password).toString();
+            if (knownPassword == null) {
+                knownPassword = password.get();
+            }
+            String body = JSON.createObjectNode().put("username", username).put("password", knownPassword).toString();
             String response = execute("/login", () -> HttpRequest.newBuilder(uri("/login"))
                 .timeout(requestTimeout)
                 .header("Accept", "application/json")
