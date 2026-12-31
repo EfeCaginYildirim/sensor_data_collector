@@ -104,8 +104,9 @@ class GitHubReleasesTest {
         CountDownLatch gone = new CountDownLatch(1);
         server.createContext("/", ex -> sendWithoutEnd(ex, " ".repeat(100_000), Duration.ZERO, gone));
 
-        assertThrows(IOException.class, () -> ask(PATIENCE));
+        IOException e = assertThrows(IOException.class, () -> ask(PATIENCE));
 
+        assertEquals("the answer does not name a version", e.getMessage(), "it stops long before the time is up");
         assertDoesNotThrow(() -> gone.await(), "the connection is closed");
     }
 

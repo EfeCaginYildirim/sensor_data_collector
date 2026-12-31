@@ -3,6 +3,7 @@ package io.github.efecaginyildirim.collector.app;
 import io.github.efecaginyildirim.collector.credential.FakeCredentialStore;
 import io.github.efecaginyildirim.collector.ui.SingleInstance;
 import io.github.efecaginyildirim.collector.update.Edition;
+import io.github.efecaginyildirim.collector.update.Releases;
 import io.github.efecaginyildirim.collector.update.Version;
 import io.github.efecaginyildirim.collector.window.AppWindow;
 import io.github.efecaginyildirim.collector.window.FakeWindow;
@@ -53,6 +54,7 @@ class DesktopAppTest {
     final FakeWindow window = new FakeWindow();
     final FakeCredentialStore keychain = new FakeCredentialStore();
     final AtomicInteger looks = new AtomicInteger();
+    volatile Releases github = () -> new Version(2, 4, 0, true);
     final CompletableFuture<URI> browser = new CompletableFuture<>();
     final ByteArrayOutputStream console = new ByteArrayOutputStream();
     final List<CompletableFuture<Integer>> apps = new ArrayList<>();
@@ -148,6 +150,29 @@ class DesktopAppTest {
         assertEquals(0, app.get(20, TimeUnit.SECONDS));
 
         assertEquals(0, looks.get());
+    }
+
+    @Test
+    void closingTheAppGivesUpALookThatStillWaits() throws Exception {
+        Files.writeString(dir.resolve("settings.properties"), "updates.enabled=true");
+        CountDownLatch givenUp = new CountDownLatch(1);
+        github = () -> {
+            try {
+                new CountDownLatch(1).await(); // no answer
+                return null;
+            } finally {
+                givenUp.countDown();
+            }
+        };
+        CompletableFuture<Integer> app = launchInWindow();
+        while (looks.get() == 0) {
+            Thread.sleep(10);
+        }
+
+        window.close();
+
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
+        assertTrue(givenUp.await(20, TimeUnit.SECONDS));
     }
 
     @Test
@@ -440,12 +465,12 @@ class DesktopAppTest {
         }), toolkit);
     }
 
-    /** What the app finds around it here: nothing real, and a release that is newer. */
+    /** What the app finds around it here: nothing real. */
     private DesktopApp.Surroundings around(Predicate<URI> openBrowser) {
         return new DesktopApp.Surroundings(Optional.of(keychain), openBrowser,
             Optional.of(new Edition(new Version(2, 3, 0, true), () -> {
                 looks.incrementAndGet();
-                return new Version(2, 4, 0, true);
+                return github.latest();
             })));
     }
 

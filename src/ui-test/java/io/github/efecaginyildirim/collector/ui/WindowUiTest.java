@@ -36,22 +36,20 @@ class WindowUiTest extends AbstractUiTest {
     }
 
     @Test
-    void theBrowserShowsWhatIsNewAndTheWindowStaysWhereItIs() {
+    void theBrowserShowsWhatIsNewAndNotTheWindow() {
         open("Settings");
-        String address = page.url();
-
+        page.evaluate("() => document.addEventListener('click', event => { window.followed = !event.defaultPrevented; })");
         Locator links = page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("See what's new"));
-        assertThat(links).hasCount(2); // under the tabs and in the settings
+        assertThat(links).hasCount(2); // below the tabs and in the settings
+
         for (Locator link : links.all()) {
             window.openedInBrowser.clear();
             link.click();
+            assertEquals(false, page.evaluate("followed"));
             page.waitForCondition(() -> !window.openedInBrowser.isEmpty());
             assertEquals(List.of(URI.create("https://github.com/EfeCaginYildirim/sensor_data_collector/releases/tag/v2.4.0")),
                 window.openedInBrowser);
         }
-
-        assertEquals(address, page.url());
-        assertEquals(1, page.context().pages().size());
     }
 
     @Test
