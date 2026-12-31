@@ -14,6 +14,7 @@ import java.util.Optional;
 
 import static io.github.efecaginyildirim.collector.forecast.LimitForecastTest.NOW;
 import static io.github.efecaginyildirim.collector.forecast.LimitForecastTest.history;
+import static io.github.efecaginyildirim.collector.forecast.LimitForecastTest.weekly;
 import static io.github.efecaginyildirim.collector.model.ComputedFeature.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -43,6 +44,9 @@ class MonitorForecastTest {
 
         rising(TA, 55, 1);
         assertEquals(forecast(VRMSX, Limit.ELEVATED, 2, 3), of(velocity(2.5), velocity(1.0), velocity(1.0), temperature(55.0)));
+
+        histories.put(VRMSY, history(28, weekly(1.35, 1.55, 1.95, 2.15))); // no later than the X axis, but maybe earlier
+        assertEquals(forecast(VRMSY, Limit.ELEVATED, 1, 3), of(velocity(2.5), velocity(2.15), velocity(1.0), temperature(55.0)));
     }
 
     @Test
@@ -56,9 +60,9 @@ class MonitorForecastTest {
     }
 
     @Test
-    void aSingleReadingAboveALimitIsEnoughForTheState() {
+    void aSingleReadingAtALimitIsEnoughForTheState() {
         rising(VRMSX, 4.4, 0.1); // the page shows "Caution" already, so it must not say that this is still to come
-        assertEquals(Optional.empty(), of(velocity(4.51), velocity(1.0), velocity(1.0), COOL));
+        assertEquals(Optional.empty(), of(velocity(4.5), velocity(1.0), velocity(1.0), COOL));
     }
 
     @Test

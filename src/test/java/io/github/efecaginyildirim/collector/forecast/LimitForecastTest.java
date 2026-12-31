@@ -43,6 +43,12 @@ class LimitForecastTest {
     @Test
     void aLimitThatMayBeReachedAnyDayIsAtMostAWeekAway() {
         assertEquals(Optional.of(new LimitForecast(0, 1)), forecast(weeks -> 4.45 + 0.1 * weeks));
+        assertEquals(Optional.of(new LimitForecast(0, 1)), forecast(weekly(4.19, 4.29, 4.39, 4.49)), "practically there");
+    }
+
+    @Test
+    void aLimitThatWasReachedOnASingleDayMayBeReachedAgainAnyDay() {
+        assertEquals(Optional.of(new LimitForecast(0, 4)), forecast(weeks -> weeks > -1 / 7.0 ? 4.6 : RISING.applyAsDouble(weeks)));
     }
 
     @Test
@@ -87,6 +93,7 @@ class LimitForecastTest {
     @ValueSource(doubles = {3.9, 3.0, 0})
     void aLimitThatHasBeenReachedHasNoForecast(double limit) {
         assertEquals(Optional.empty(), LimitForecast.of(history(28, RISING), limit, NOW));
+        assertEquals(Optional.empty(), LimitForecast.of(history(28, weekly(1, 2, 3, 4)), 4, NOW), "exactly");
     }
 
     @Test

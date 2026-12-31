@@ -182,6 +182,21 @@ class CollectorServiceTest {
     }
 
     @Test
+    void aForecastLastsForAWeekWithoutNewData() throws Exception {
+        service = new CollectorService(dir, CLOCK);
+        service.startRun();
+        awaitIdle(service);
+        service.close();
+
+        service = new CollectorService(dir, Clock.offset(CLOCK, Duration.ofDays(6)));
+        assertEquals(1, service.forecasts().size());
+        service.close();
+
+        service = new CollectorService(dir, Clock.offset(CLOCK, Duration.ofDays(7)));
+        assertEquals(List.of(), service.forecasts(), "the last sample was from four hours before the collection");
+    }
+
+    @Test
     void theForecastDoesNotUseWhatIsLeftOutByHand() throws Exception {
         service = new CollectorService(dir, CLOCK);
         service.startRun();

@@ -63,7 +63,7 @@ public record LimitForecast(int from, int to) {
         double fastest = IntStream.range(1, WEEKS).mapToDouble(i -> typical[i] / typical[i - 1]).max().orElseThrow();
         double highestDay = Arrays.stream(weeks.getLast()).max().orElseThrow();
 
-        double age = Math.max(0, (double) Duration.between(newest, now).toSeconds() / WEEK.toSeconds());
+        double age = (double) Duration.between(newest, now).toSeconds() / WEEK.toSeconds();
         double latest = (limit - last) / slowest - 0.5 - age; // half a week, because the median is from the middle of it
         double earliest = Math.log(limit / highestDay) / Math.log(fastest) - age;
         int to = Math.max(1, (int) Math.ceil(latest));
