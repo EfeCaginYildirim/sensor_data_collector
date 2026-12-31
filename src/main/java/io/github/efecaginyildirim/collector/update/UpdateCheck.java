@@ -119,8 +119,13 @@ public final class UpdateCheck implements AutoCloseable {
     /** @return whether to look now. This counts as a look even if the app ends before the answer is there. */
     private synchronized boolean begin() {
         Instant now = clock.instant();
-        boolean due = memory.looked().map(last -> now.isBefore(last) || !now.isBefore(last.plus(INTERVAL))).orElse(true);
+        // a day in either direction: a clock that was years ahead does not stop the looks, and one that is put right starts none
+        boolean due = memory.looked().map(last -> Duration.between(last, now).abs().compareTo(INTERVAL) >= 0).orElse(true);
+        UpdateMemory before = memory;
         looking = due && wanted.getAsBoolean() && remember(memory -> memory.withLook(now));
+        if (!looking) {
+            memory = before; // nobody is asked, so nobody can fail to answer
+        }
         return looking;
     }
 

@@ -140,6 +140,34 @@ class UpdateCheckTest {
         open("2.3.0").lookIfDue();
 
         assertEquals(0, asked.get(), "otherwise there would be one with each start");
+        assertEquals(new Status(false, Optional.empty(), false, Optional.empty(), false), updates.status(),
+            "GitHub has not failed, because nobody has asked");
+
+        Files.delete(file());
+        updates.lookIfDue();
+        assertEquals(1, asked.get());
+    }
+
+    @Test
+    void aCrashWhileTheFileIsWrittenLeavesTheOldOne() throws Exception {
+        open("2.3.0").lookIfDue();
+        String text = Files.readString(file());
+        Path old = Files.createLink(dir.resolve("old"), file()); // another name for the same content
+
+        updates.hide();
+
+        assertEquals(text, Files.readString(old), "it is replaced, not overwritten");
+        assertNotEquals(text, Files.readString(file()));
+    }
+
+    @Test
+    void aClockThatIsPutRightIsNoReasonToLookAgain() {
+        open("2.3.0").lookIfDue();
+
+        clock.set(NOW.minus(Duration.ofHours(1)));
+        updates.lookIfDue();
+
+        assertEquals(1, asked.get());
     }
 
     @Test

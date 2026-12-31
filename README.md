@@ -281,7 +281,7 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 632 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+The suite has 639 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
 95 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
 tries it out in the finished package.
 Another 120 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
@@ -301,8 +301,8 @@ fail if the page logs an error. Examples of what the tests pin down:
 - the change filter never drops a monitor's first or last row;
 - the password is never an argument of a command, where other programs could see it, does not follow a
   redirect to another server, and only leaves the settings file once the credential store has given it back;
-- nobody is asked for a new version before the user agrees, and after that at most once a day, whatever
-  goes wrong; all that is taken from the answer is a version number;
+- GitHub is not asked for a new version before the user agrees, and after that at most once a day, also
+  after a restart or a failure; nothing but a version number gets from its answer to the page;
 - the open strips belong to the monitor clicked last, however late the answer for an earlier one arrives;
 - English and French have the same texts with the same placeholders, and no English is left in French;
 - the UI API refuses foreign `Host` headers, cross-site writes, missing sessions and path traversal;

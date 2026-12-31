@@ -3,6 +3,7 @@ package io.github.efecaginyildirim.collector.update;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.io.CharConversionException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -62,13 +63,14 @@ public final class GitHubReleases implements Releases {
         HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .followRedirects(HttpClient.Redirect.NORMAL).build(); // GitHub redirects if a project gets another name
         try { // not the time limit of the request, which ends with the first line of the answer
-            return client.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream()).thenApply(GitHubReleases::version)
+            return client.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream())
+                .thenApplyAsync(GitHubReleases::version, Thread::startVirtualThread) // not in this thread, which keeps the time
                 .get(patience.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             throw new IOException("no complete answer within " + patience.toSeconds() + " seconds", e);
-        } catch (ExecutionException e) {
+        } catch (ExecutionException e) { // without the message of Java, which can repeat a part of the answer
             throw e.getCause() instanceof UncheckedIOException unusable ? unusable.getCause()
-                : new IOException("no answer, because of " + e.getCause(), e.getCause());
+                : new IOException("no answer, because of " + e.getCause().getClass().getSimpleName(), e.getCause());
         } finally {
             client.shutdownNow();
         }
@@ -77,14 +79,18 @@ public final class GitHubReleases implements Releases {
     private static Version version(HttpResponse<InputStream> answer) {
         try (InputStream body = answer.body()) {
             if (answer.statusCode() != 200) {
-                throw new IOException("the answer is HTTP " + answer.statusCode());
+                throw unusable("is HTTP " + answer.statusCode());
             }
             String tag = JSON.readTree(body.readNBytes(ENOUGH)).path("tag_name").asText();
-            return Version.ofTag(tag).orElseThrow(() -> new IOException("the answer does not name a version"));
-        } catch (JsonProcessingException e) { // whose message would repeat a part of the answer
-            throw new UncheckedIOException(new IOException("the answer is not JSON"));
+            return Version.ofTag(tag).orElseThrow(() -> unusable("does not name a version"));
+        } catch (JsonProcessingException | CharConversionException e) {
+            throw unusable("is not JSON");
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            throw unusable("is incomplete");
         }
+    }
+
+    private static UncheckedIOException unusable(String what) {
+        return new UncheckedIOException(new IOException("the answer " + what));
     }
 }

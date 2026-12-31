@@ -14,6 +14,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -99,6 +101,42 @@ class GitHubReleasesTest {
             "what comes from outside does not get into the log: " + e.getMessage());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"SECRET nonsense\r\n\r\n", "HTTP/1.1 302 Found\r\nLocation: http://x/SECRET text\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: SECRET\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\nSECRET"})
+    void theReasonForAFailureDoesNotRepeatTheAnswer(String answer) throws Exception {
+        try (ServerSocket broken = new ServerSocket(0)) {
+            Thread.startVirtualThread(() -> {
+                try (Socket connection = broken.accept()) {
+                    connection.getInputStream().read(new byte[10_000]);
+                    connection.getOutputStream().write(answer.getBytes(StandardCharsets.US_ASCII));
+                } catch (IOException e) {
+                    // expected: the other side goes away
+                }
+            });
+            GitHubReleases github = new GitHubReleases(URI.create("http://127.0.0.1:" + broken.getLocalPort()), PATIENCE);
+
+            IOException e = assertThrows(IOException.class, github::latest);
+
+            assertTrue(e.getMessage().matches("the answer is incomplete|no answer, because of \\w+Exception"), e.getMessage());
+        }
+    }
+
+    @Test
+    void aStrangeEncodingIsNotJsonEither() {
+        byte[] utf32 = {0, 0, 0, '{', 0, 0x11, 0, 0}; // the second character does not exist
+        server.createContext("/", ex -> {
+            try (ex) {
+                ex.sendResponseHeaders(200, utf32.length);
+                ex.getResponseBody().write(utf32);
+            }
+        });
+
+        IOException e = assertThrows(IOException.class, () -> ask(PATIENCE));
+
+        assertEquals("the answer is not JSON", e.getMessage());
+    }
+
     @Test
     void onlyTheBeginningOfAnEndlessAnswerIsRead() {
         CountDownLatch gone = new CountDownLatch(1);
@@ -125,7 +163,9 @@ class GitHubReleasesTest {
     void withoutANetworkThereIsNoAnswer() {
         server.stop(0);
 
-        assertThrows(IOException.class, () -> ask(PATIENCE));
+        IOException e = assertThrows(IOException.class, () -> ask(PATIENCE));
+
+        assertEquals("no answer, because of ConnectException", e.getMessage());
     }
 
     @Test

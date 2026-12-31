@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.Optional;
@@ -36,14 +37,17 @@ record UpdateMemory(boolean answered, Optional<Instant> looked, boolean failed, 
         }
     }
 
+    /** Replaces the file in one step. If a crash cut it off, the app would ask the user again. */
     void save(Path file) throws IOException {
-        Files.writeString(file, """
+        Path temp = file.resolveSibling(file.getFileName() + ".tmp");
+        Files.writeString(temp, """
             answered=%b
             looked=%s
             failed=%b
             latest=%s
             hidden=%s
             """.formatted(answered, text(looked), failed, text(latest), text(hidden)));
+        Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE);
     }
 
     private static String text(Optional<?> value) {
