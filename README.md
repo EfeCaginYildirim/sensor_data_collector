@@ -43,6 +43,11 @@ The app opens in a window of its own. In Settings, you switch from the demo data
   Credential Manager or the keyring of a Linux desktop, and is never sent back to the page. If none of
   them can be used, it is in a file in your user folder, and the tab says so. If the base URL changes
   to a different server, the app asks for the password again.
+- **New versions** — once there is data, the app asks whether it may look for a new version once a day.
+  If you agree, it asks GitHub, which sees your IP address, and one line below the tabs says when there
+  is one, with a link to its page. The app sends nothing about you or your data, and it neither
+  downloads nor installs anything. You can change your mind in Settings, where it also says when the
+  app last looked and what came out.
 - **Language** — English or French, chosen in the top bar and remembered with the settings
   (English on first launch). Numbers and dates follow the chosen language rather than the computer's
   or the browser's: `2,80` and `8 nov. 2026, 13:30` in French. Console and log output always use a
@@ -160,7 +165,8 @@ The page comes from a small web server inside the app that only listens on `127.
 the app opens works only once: its random 256-bit token is exchanged for an `HttpOnly`,
 `SameSite=Strict` cookie. Requests with a foreign `Host` header (DNS rebinding), cross-origin or
 non-JSON writes are refused, and a strict Content-Security-Policy allows only the app's own
-scripts. The window shows nothing but these pages: other addresses and pop-ups are blocked.
+scripts. The window shows nothing but these pages: other addresses and pop-ups are blocked, and the
+page of a new version opens in your browser.
 
 ## The demo on the console
 
@@ -234,6 +240,7 @@ flowchart LR
 | Forecast from **weekly medians, as a range of weeks**, instead of a regression line and a date | In a prototype, a least-squares line was slightly better on clean data. But outliers cost it a tenth of its forecasts, for a motor that stands still at weekends it had none, and it took a sudden step for a trend more often. A single date would look more certain than it is. |
 | **Local web UI in a native window** (SWT) instead of Swing/JavaFX or Electron | One UI for the window and the browser: the JDK's HTTP server and plain HTML/JS. The window uses the web engine the system already has (WebKit or WebView2), so it adds less than 3 MB to the download, and the packaged runtime does not need `java.desktop`. |
 | API password in the **system's credential store**, through the commands `security` and `secret-tool`, and JNA on Windows | A settings file also ends up in backups and synced folders. An app without a certificate from Apple loses its own Keychain entries with every update, but not those of the command. No command of Windows gives a saved password back, so JNA calls the system's functions there, which adds 0.3 MB to that package only. The command line still takes the password from the environment: on a server, nobody can unlock a keyring. |
+| The app **asks before it looks for a new version**, and Java does it, not the page | GitHub sees the IP address of whoever asks, so that is up to the user. The page may only talk to the app, and its strict Content-Security-Policy stays as it is. The app uses GitHub's API although it answers only 60 requests per hour and IP address: the normal page of the latest release has no such limit, but it sets cookies and is not made for programs. The time is saved before the app asks, so neither a restart nor a failure leads to a second look on the same day. |
 | No connection pool, no logging framework, no Mockito | One writer and a few connections per day do not need a pool; `System.Logger` + JUL is enough; hand-written fakes test more than mocks. The only runtime dependencies are Jackson, the SQL Server driver and H2, plus SWT for the window and JNA on Windows. |
 
 ## Benchmark
@@ -274,10 +281,10 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 547 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+The suite has 632 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
 95 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
 tries it out in the finished package.
-Another 110 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
+Another 120 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
 the engine of the app's window on macOS and Linux, and in Chromium, the one on Windows: the first
 collection, strips, filters, leaving out a range by dragging or by keyboard, CSV export, saved
 selections, settings, errors, light and dark colours, both languages and narrow windows. They also
@@ -294,6 +301,8 @@ fail if the page logs an error. Examples of what the tests pin down:
 - the change filter never drops a monitor's first or last row;
 - the password is never an argument of a command, where other programs could see it, does not follow a
   redirect to another server, and only leaves the settings file once the credential store has given it back;
+- nobody is asked for a new version before the user agrees, and after that at most once a day, whatever
+  goes wrong; all that is taken from the answer is a version number;
 - the open strips belong to the monitor clicked last, however late the answer for an earlier one arrives;
 - English and French have the same texts with the same placeholders, and no English is left in French;
 - the UI API refuses foreign `Host` headers, cross-site writes, missing sessions and path traversal;
@@ -380,6 +389,7 @@ src/main/java/io/github/efecaginyildirim/collector/
 ├── ui/           UiServer, UiApi, CollectorService, SettingsStore, PresetStore, ProgressTracker, SingleInstance
 ├── credential/   CredentialStore, MacKeychain, WindowsCredentialManager, SecretService, SystemTool
 ├── forecast/     LimitForecast, MonitorForecast
+├── update/       UpdateCheck, GitHubReleases, Version
 ├── dataset/      DatasetSpec, DatasetPipeline, ExcludeRule, ChangeFilter, Sampling, CsvWriter
 ├── collect/      CollectionJob, RunListener, DailyScheduler, WindowPlanner, RunReport
 ├── api/          MonitoringApi, HttpMonitoringApi, RetryPolicy, ApiJsonMapper
@@ -420,6 +430,9 @@ version in `pom.xml` and starts a new section in the changelog.
   come and go from day to day. No forecast does not mean that all is well: a measurement that rises
   unevenly has none, and it can reach a limit before the one that is announced.
 - On Linux, the password was only tried with the keyring of GNOME, not with the one of KDE.
+- The look for a new version can fail for a day: in a large network, many people share the 60 requests
+  per hour that GitHub answers, and the app does not use the proxy settings of the system. Only the
+  Settings tab says so.
 
 ## License
 
