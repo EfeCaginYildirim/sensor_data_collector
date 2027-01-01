@@ -143,11 +143,12 @@ to download, up to 60 MB unpacked). The [changelog](CHANGELOG.md) says what is n
 Closing the window quits the app, and with it the daily schedule; if a collection is running, the
 app asks first. If the daily collection should go on, choose **Also after the window is closed** in
 the settings. Closing the window then leaves an icon in the menu bar of macOS or near the clock of
-Windows, where Windows 11 may hide it behind the arrow. Its menu shows the next collection and how
-the last one went, and opens or quits the app. On Linux, the window is minimized instead, and
-closing it once more from the dock or the taskbar quits the app. The app does not start with the
-computer. Double-clicking the app again while it runs brings its window back. The window opens where
-you left it. Logs are in the `logs` folder of the data folder shown in Settings.
+Windows. The system may hide it behind an arrow; on macOS, a click on the app in the Dock opens the
+window, too. The icon's menu shows the next collection and how the last one went, and opens or quits
+the app. On Linux, the window is minimized instead, and closing it once more from the dock or the
+taskbar quits the app. The app does not start with the computer. Double-clicking the app again while
+it runs brings its window back. The window opens where you left it. Logs are in the `logs` folder of
+the data folder shown in Settings.
 
 Started from the jar (`java -jar … ui`), the app opens in your browser instead: one jar runs on
 every system, but the window needs a library made for each of them, and so does the Credential Manager

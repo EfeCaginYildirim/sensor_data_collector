@@ -456,6 +456,7 @@ final class SwtWindow implements AppWindow {
             part.addListener(SWT.MouseDown, e -> later(message::dispose));
         }
         Point size = message.computeSize(320, SWT.DEFAULT);
+        size.x += 24; // some Macs break the lines a little earlier than SWT expects, and the last one would be cut off
         Rectangle screen = display.getPrimaryMonitor().getClientArea();
         message.setBounds(screen.x + screen.width - size.x - 12, screen.y + 12, size.x, size.y);
         message.setVisible(true);
