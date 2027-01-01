@@ -36,6 +36,8 @@ What changes for the people who use the app or the collector. Dates and download
   redirect the login to another one, and the password went along.
 - If a login fails, the message no longer has the server's answer in it. A server can repeat the
   password there, and the message also goes to the log and the run history.
+- The daily collection is no longer hours late after the computer slept. If it was due in the meantime, it
+  starts within about a minute after the computer wakes up. The command `daemon` does the same.
 - In a small window, a menu on the Data tab could end out of sight if there was an error message above
   it. Now the page scrolls to the menu.
 - If the vendor does not report one of the limits of a measurement, the others count all the same.

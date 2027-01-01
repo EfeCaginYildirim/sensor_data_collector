@@ -235,7 +235,7 @@ flowchart LR
 | Retry only what can succeed: **408, 429, 5xx, I/O** with jittered exponential backoff; 429 honours `Retry-After`; other 4xx fail fast | Repeating a bad request only adds load. |
 | **One re-login on 401**, shared by all concurrent callers | Token expiry during a long backfill should not fail the run or cause a login storm. |
 | **Virtual threads + `Semaphore`** instead of a fixed thread pool | Blocking code stays readable, and the limit is expressed as what matters: in-flight requests. |
-| **Daily scheduler that recomputes the next local run time** | A fixed 24 h period drifts by an hour across DST, and `scheduleAtFixedRate` silently stops after one uncaught exception. |
+| **Daily scheduler that recomputes the next local run time** and looks at the clock every minute | A fixed 24 h period drifts by an hour across DST, and `scheduleAtFixedRate` silently stops after one uncaught exception. Java's timers stand still while the computer sleeps, so a single long wait would end hours late on a laptop. |
 | **`run` as a one-shot command with exit codes** next to `daemon` | Lets cron / Windows Task Scheduler own scheduling, retries and alerting. |
 | **Two databases, one code path:** SQL Server for production, embedded **H2** for the desktop, the demo and tests | H2 runs in MSSQLServer mode, so inserts, deletes and selects are shared; only the DDL and two upserts differ (`SqlDialect`). The embedded store is a single file and needs no server. |
 | Forecast from **weekly medians, as a range of weeks**, instead of a regression line and a date | In a prototype, a least-squares line was slightly better on clean data. But outliers cost it a tenth of its forecasts, for a motor that stands still at weekends it had none, and it took a sudden step for a trend more often. A single date would look more certain than it is. |
@@ -309,7 +309,8 @@ fail if the page logs an error. Examples of what the tests pin down:
 - the UI API refuses foreign `Host` headers, cross-site writes, missing sessions and path traversal;
 - closing the window ends the app at once, even while a collection waits for the network;
 - in-flight requests never exceed the configured limit, and retry jitter is safe to share between them;
-- the scheduler stays at 09:00 local time across DST and survives an `Error` thrown by a run.
+- the scheduler stays at 09:00 local time across DST, survives an `Error` thrown by a run, and makes up
+  for a run that was due while the computer slept.
 
 The first commit after the original code (`test: characterize …`) adds tests that **fail** against
 the original implementation, documenting two of the bugs before the rewrite fixed them.
