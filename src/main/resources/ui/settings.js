@@ -114,7 +114,7 @@ async function quit() {
   if (state.window) return; // it closes by itself, or asks first while a collection is running
   state.leaving = true;
   state.requests.abort(); // the open ones and all that the timers would still send
-  $$(".tabs, .language, main").forEach((e) => { e.hidden = true; });
+  $$(".tabs, .language, .news, main").forEach((e) => { e.hidden = true; });
   $("#stopped").hidden = false;
   $("#status").textContent = t("status.stopped");
 }

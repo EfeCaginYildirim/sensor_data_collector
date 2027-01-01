@@ -5,6 +5,7 @@ import * as collect from "./collect.js";
 import * as data from "./data.js";
 import { language, setLanguage, t } from "./i18n.js";
 import * as monitors from "./monitors.js";
+import * as news from "./news.js";
 import { $, $$, api, ApiError, loadStatus, reportError, showNotice, state } from "./page.js";
 import * as settings from "./settings.js";
 
@@ -60,6 +61,7 @@ async function look() {
   looking = true;
   try {
     await loadStatus();
+    news.show();
     if (TABS[state.view].look) await TABS[state.view].look();
   } catch (e) {
     reportError(e);
@@ -87,6 +89,7 @@ async function start() {
   });
   collect.start(show);
   settings.start();
+  news.start();
 
   try {
     const status = await api("/api/status");
@@ -100,6 +103,7 @@ async function start() {
     $("#language").addEventListener("change", changeLanguage);
     state.features = await api("/api/features");
     await loadStatus();
+    news.show();
     monitors.start();
     data.start();
   } catch (e) {

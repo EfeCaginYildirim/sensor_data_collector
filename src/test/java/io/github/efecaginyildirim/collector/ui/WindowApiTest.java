@@ -51,7 +51,7 @@ class WindowApiTest {
     @BeforeEach
     void start() throws Exception {
         service = new CollectorService(dir.resolve("app"), CLOCK);
-        server = UiServer.start(service, 0, () -> { }, Optional.of(window));
+        server = UiServer.start(service, Optional.empty(), 0, () -> { }, Optional.of(window));
     }
 
     @AfterEach
@@ -63,7 +63,7 @@ class WindowApiTest {
     @Test
     void theStatusTellsThePageWhetherItRunsInAWindow() throws Exception {
         assertTrue(json(send(server, "GET", "/api/status", null)).get("window").asBoolean());
-        try (UiServer inBrowser = UiServer.start(service, 0, () -> { }, Optional.empty())) {
+        try (UiServer inBrowser = UiServer.start(service, Optional.empty(), 0, () -> { }, Optional.empty())) {
             assertFalse(json(send(inBrowser, "GET", "/api/status", null)).get("window").asBoolean());
         }
     }
@@ -76,7 +76,7 @@ class WindowApiTest {
 
     @Test
     void withoutAWindowASecondLaunchGetsANewLinkForTheBrowser() throws Exception {
-        try (UiServer inBrowser = UiServer.start(service, 0, () -> { }, Optional.empty())) {
+        try (UiServer inBrowser = UiServer.start(service, Optional.empty(), 0, () -> { }, Optional.empty())) {
             for (int launch = 0; launch < 2; launch++) {
                 RunningInstance.Answer answer = RunningInstance.showWindow(inBrowser.sessionUri());
 
@@ -202,7 +202,7 @@ class WindowApiTest {
 
     @Test
     void withoutAWindowThereIsNoSaveDialog() throws Exception {
-        try (UiServer inBrowser = UiServer.start(service, 0, () -> { }, Optional.empty())) {
+        try (UiServer inBrowser = UiServer.start(service, Optional.empty(), 0, () -> { }, Optional.empty())) {
             assertEquals(409, send(inBrowser, "POST", "/api/dataset/save", EXPORT).statusCode());
         }
     }

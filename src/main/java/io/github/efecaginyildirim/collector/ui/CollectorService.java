@@ -483,6 +483,20 @@ public final class CollectorService implements AutoCloseable {
         return settings.setLanguage(language);
     }
 
+    /** @return whether the user wants the app to look for new versions */
+    public boolean updatesWanted() {
+        return Boolean.parseBoolean(settings.load().get(SettingsStore.UPDATES));
+    }
+
+    /**
+     * Saves on its own whether the app may look for new versions, for the question on the page.
+     *
+     * @param wanted the answer of the user
+     */
+    public void wantUpdates(boolean wanted) {
+        settings.put(SettingsStore.UPDATES, String.valueOf(wanted));
+    }
+
     /**
      * Checks that the API is reachable with the given (unsaved) changes applied to the current settings.
      *

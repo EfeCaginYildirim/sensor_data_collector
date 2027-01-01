@@ -29,6 +29,13 @@ public interface AppWindow {
     void toFront();
 
     /**
+     * Opens a page in the browser of the user, because the window shows only the app's own.
+     *
+     * @param page the address
+     */
+    void openInBrowser(URI page);
+
+    /**
      * Asks the user where to save a file, and waits for the answer.
      *
      * @param suggestedName file name offered in the dialog

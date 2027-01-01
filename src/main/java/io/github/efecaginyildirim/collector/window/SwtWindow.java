@@ -204,6 +204,15 @@ final class SwtWindow implements AppWindow {
     }
 
     @Override
+    public void openInBrowser(URI address) {
+        later(() -> {
+            if (!Program.launch(address.toString())) {
+                LOG.log(System.Logger.Level.WARNING, "the system did not open {0} in a browser", address);
+            }
+        });
+    }
+
+    @Override
     public Optional<Path> chooseSaveFile(String suggestedName) {
         CompletableFuture<Optional<Path>> answer = new CompletableFuture<>();
         boolean asked = later(() -> {

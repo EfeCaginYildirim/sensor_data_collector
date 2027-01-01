@@ -32,7 +32,7 @@ class TranslationsTest {
         "unit.VRMS", "unit.GRMSACCL", "unit.LOAD");
 
     final String html = read("index.html");
-    final String script = Stream.of("app", "page", "strips", "monitors", "collect", "data", "selection", "settings")
+    final String script = Stream.of("app", "page", "strips", "monitors", "collect", "data", "selection", "settings", "news")
         .map(module -> read(module + ".js")).collect(Collectors.joining());
     final Map<String, String> english = texts("en");
     final Map<String, String> french = texts("fr");

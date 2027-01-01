@@ -38,6 +38,19 @@
 
   <div class="notice" id="notice" role="alert" hidden></div>
 
+  <!-- New versions: takes no space as long as there is nothing to say -->
+  <div class="news idle" id="news">
+    <p id="news-text" role="status"></p>
+    <div id="news-question" hidden>
+      <button class="link" type="button" id="news-yes" aria-describedby="news-text" data-i18n="news.yes">Yes</button>
+      <button class="link" type="button" id="news-no" aria-describedby="news-text" data-i18n="news.no">No</button>
+    </div>
+    <div id="news-release" hidden>
+      <a class="link" target="_blank" rel="noopener noreferrer" data-release data-i18n="news.link">See what's new</a>
+      <button class="link" type="button" id="news-hide" data-i18n="news.hide">Hide</button>
+    </div>
+  </div>
+
   <main>
     <!-- Monitors -->
     <section class="view" id="view-monitors" role="tabpanel" aria-labelledby="tab-monitors" hidden>
@@ -283,6 +296,12 @@
                 <label><input type="radio" name="ui.colors" value="light"><span data-i18n="settings.light">Light</span></label>
                 <label><input type="radio" name="ui.colors" value="dark"><span data-i18n="settings.dark">Dark</span></label>
               </div>
+            </fieldset>
+            <fieldset class="updates" id="updates" hidden>
+              <legend data-i18n="settings.updates">New versions</legend>
+              <label class="check"><input name="updates.enabled" type="checkbox" aria-describedby="updates-text"> <span data-i18n="settings.look">Look for a new version once a day</span></label>
+              <p class="meta" id="updates-text" data-i18n="settings.lookText">The app asks GitHub, which sees your IP address. It sends nothing about you or your data, and it does not download or install anything.</p>
+              <p class="meta"><span id="updates-result"></span> <a class="link" id="updates-link" target="_blank" rel="noopener noreferrer" data-release data-i18n="news.link" hidden>See what's new</a></p>
             </fieldset>
             <h3 data-i18n="settings.folder">Data folder</h3>
             <p class="path" id="data-dir"></p>

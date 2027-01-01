@@ -27,10 +27,17 @@
   the file, delete that. Removing the app does not delete it.
 - The desktop UI listens on `127.0.0.1` only and requires the per-launch session token; see the
   "Desktop app" section of the README for the full list of protections.
+- The desktop app only looks for new versions if you agree, and at most once a day; the time of the last
+  look is in `update.properties` in the data folder. It asks `api.github.com` for the latest release of
+  this project, or the address that GitHub names if the project has moved. GitHub sees your IP address
+  and the name `Sensor-Data-Collector`, but nothing about you, your computer or your data, not even
+  which version you have. Of the answer, the app only uses the version number, and only if it looks like
+  one. It does not download or install anything, so an answer that somebody has changed can at most lead
+  to a page of this project on GitHub. The commands `run` and `daemon` never look.
 - The app's window only loads pages from that server. Links to other addresses and pop-ups are
-  blocked, and WebView2 does not sign in with the Windows account. Its cache is in the `webview`
-  folder of the data folder; macOS keeps the one of WebKit under `~/Library/Caches` and
-  `~/Library/HTTPStorages`.
+  blocked; only the page of a new version opens in your browser, at an address that the app builds
+  itself. WebView2 does not sign in with the Windows account. Its cache is in the `webview` folder of
+  the data folder; macOS keeps the one of WebKit under `~/Library/Caches` and `~/Library/HTTPStorages`.
 - Configuration objects mask passwords in `toString()`, so logging a configuration is safe.
 - HTTP error bodies are truncated to 300 characters before they are logged.
 - Use `encrypt=true` with a trusted certificate for SQL Server. `trustServerCertificate=true`

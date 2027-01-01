@@ -5,27 +5,28 @@ import io.github.efecaginyildirim.collector.api.MonitoringApi;
 import io.github.efecaginyildirim.collector.api.RetryPolicy;
 import io.github.efecaginyildirim.collector.collect.CollectionJob;
 import io.github.efecaginyildirim.collector.collect.DailyScheduler;
+import io.github.efecaginyildirim.collector.collect.RunHistoryListener;
 import io.github.efecaginyildirim.collector.collect.RunReport;
 import io.github.efecaginyildirim.collector.collect.SnapshotWriter;
-import io.github.efecaginyildirim.collector.config.AppConfig;
 import io.github.efecaginyildirim.collector.config.AppConfig.CollectionConfig;
+import io.github.efecaginyildirim.collector.config.AppConfig;
 import io.github.efecaginyildirim.collector.config.ConfigException;
 import io.github.efecaginyildirim.collector.config.ConfigLoader;
 import io.github.efecaginyildirim.collector.credential.CredentialStore;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
-import io.github.efecaginyildirim.collector.collect.RunHistoryListener;
 import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.persistence.DatasetQuery;
 import io.github.efecaginyildirim.collector.persistence.DatasetRow;
 import io.github.efecaginyildirim.collector.persistence.H2Database;
 import io.github.efecaginyildirim.collector.persistence.JdbcMotorDataRepository;
-import io.github.efecaginyildirim.collector.persistence.MotorDataReader;
 import io.github.efecaginyildirim.collector.persistence.MotorDataReader.MonitorSummary;
+import io.github.efecaginyildirim.collector.persistence.MotorDataReader;
 import io.github.efecaginyildirim.collector.persistence.MotorDataRepository;
 import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.ui.AppPaths;
 import io.github.efecaginyildirim.collector.ui.Browser;
+import io.github.efecaginyildirim.collector.update.Edition;
 import io.github.efecaginyildirim.collector.window.WindowToolkit;
 
 import java.io.IOException;
@@ -270,8 +271,9 @@ public final class Main {
             out.println("warning: " + e.getMessage());
         }
         boolean headless = o.flag("no-browser");
-        DesktopApp app = new DesktopApp(dataDirectory, o.intOption("port", 0), out, CredentialStore.find(),
-            headless ? WindowToolkit.NONE : WindowToolkit.find(), headless ? link -> false : Browser::open);
+        DesktopApp app = new DesktopApp(dataDirectory, o.intOption("port", 0), out,
+            new DesktopApp.Surroundings(CredentialStore.find(), headless ? link -> false : Browser::open, Edition.current()),
+            headless ? WindowToolkit.NONE : WindowToolkit.find());
         Runtime.getRuntime().addShutdownHook(new Thread(app::stop, "shutdown"));
         return app.run();
     }

@@ -2,6 +2,7 @@ package io.github.efecaginyildirim.collector.ui;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.github.efecaginyildirim.collector.update.UpdateCheck;
 import io.github.efecaginyildirim.collector.window.AppWindow;
 
 import java.io.IOException;
@@ -63,10 +64,11 @@ public final class UiServer implements AutoCloseable {
     private final String session = randomToken();
     private final Set<String> unusedLinks = ConcurrentHashMap.newKeySet();
 
-    private UiServer(HttpServer server, CollectorService service, Runnable onShutdownRequest, Optional<AppWindow> window) {
+    private UiServer(HttpServer server, CollectorService service, Optional<UpdateCheck> updates, Runnable onShutdownRequest,
+                     Optional<AppWindow> window) {
         this.server = server;
         this.service = service;
-        this.api = new UiApi(service, onShutdownRequest, window, this::newLinkToken);
+        this.api = new UiApi(service, updates, onShutdownRequest, window, this::newLinkToken);
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);
         server.createContext("/", this::handle);
@@ -76,17 +78,18 @@ public final class UiServer implements AutoCloseable {
      * Starts the server on the loopback interface.
      *
      * @param service           backend
+     * @param updates           the look for new versions; empty if the app does not know its own
      * @param port              TCP port, {@code 0} for any free port
      * @param onShutdownRequest called (on a separate thread) when the UI asks the app to quit
      * @param window            the native window that shows the UI; empty when it runs in a browser
      * @return the running server
      * @throws IOException if the port cannot be bound
      */
-    public static UiServer start(CollectorService service, int port, Runnable onShutdownRequest, Optional<AppWindow> window)
-        throws IOException {
+    public static UiServer start(CollectorService service, Optional<UpdateCheck> updates, int port, Runnable onShutdownRequest,
+                                 Optional<AppWindow> window) throws IOException {
         HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 0);
-        UiServer ui = new UiServer(http, Objects.requireNonNull(service), Objects.requireNonNull(onShutdownRequest),
-            Objects.requireNonNull(window));
+        UiServer ui = new UiServer(http, Objects.requireNonNull(service), Objects.requireNonNull(updates),
+            Objects.requireNonNull(onShutdownRequest), Objects.requireNonNull(window));
         http.start();
         return ui;
     }

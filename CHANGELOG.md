@@ -12,6 +12,10 @@ What changes for the people who use the app or the collector. Dates and download
   four weeks. Time ranges that you left out by hand do not count. This is an estimate, not a validated
   model: the [README](https://github.com/EfeCaginYildirim/sensor_data_collector#forecast) says how it is
   made and how often it was right on synthetic data.
+- The app can tell you when there is a new version. It asks first whether it may look for one once a
+  day, because GitHub sees your IP address then. It sends nothing about you or your data, and it does
+  not download or install anything: a line below the tabs leads to the page of the new version. You
+  can change your mind in the settings.
 
 ### Changed
 
@@ -32,6 +36,8 @@ What changes for the people who use the app or the collector. Dates and download
   redirect the login to another one, and the password went along.
 - If a login fails, the message no longer has the server's answer in it. A server can repeat the
   password there, and the message also goes to the log and the run history.
+- In a small window, a menu on the Data tab could end out of sight if there was an error message above
+  it. Now the page scrolls to the menu.
 - If the vendor does not report one of the limits of a measurement, the others count all the same.
   Before, the Monitors tab ignored them, too, and could call a monitor normal that was above one.
 

@@ -2,10 +2,13 @@ package io.github.efecaginyildirim.collector.ui;
 
 import com.microsoft.playwright.Route;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
+import io.github.efecaginyildirim.collector.update.UpdateCheck;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
@@ -28,6 +31,11 @@ class LanguageUiTest extends AbstractUiTest {
           }
           return shown.filter(Boolean);
         }""";
+
+    @Override
+    Optional<UpdateCheck> updates() throws IOException {
+        return aNewVersion(); // which adds a line to every tab
+    }
 
     @Test
     void noEnglishIsLeftOnThePageInFrench() throws Exception {
