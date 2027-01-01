@@ -19,6 +19,9 @@ import java.util.concurrent.TimeUnit;
  * calendar after every run, so the task stays at the configured local time across daylight-saving
  * changes (a DST day is 23 or 25 hours long) and never drifts.
  *
+ * <p>Timers stand still while a computer sleeps, so the scheduler looks at the clock every minute. A run that
+ * was due during that time starts soon after the computer wakes up, once, however many days were missed.
+ *
  * <p>All runs — scheduled and {@link #runNow() manual} — execute on one thread, so they can never
  * overlap. A run that throws anything, including an {@link Error}, is logged and the schedule
  * continues; with {@code scheduleAtFixedRate} a single exception silently cancels all future runs.
@@ -27,10 +30,14 @@ public final class DailyScheduler implements AutoCloseable {
 
     private static final System.Logger LOG = System.getLogger(DailyScheduler.class.getName());
 
+    /** How long it waits before it looks at the clock again. */
+    private static final Duration PAUSE = Duration.ofMinutes(1);
+
     private final LocalTime at;
     private final ZoneId zone;
     private final Clock clock;
     private final Runnable task;
+    private final Duration pause;
     private final ScheduledExecutorService executor;
     private volatile ZonedDateTime nextRun;
     private volatile boolean closed;
@@ -42,10 +49,16 @@ public final class DailyScheduler implements AutoCloseable {
      * @param task  work to run
      */
     public DailyScheduler(LocalTime at, ZoneId zone, Clock clock, Runnable task) {
+        this(at, zone, clock, task, PAUSE);
+    }
+
+    /** With a different time between two looks at the clock; for tests. */
+    DailyScheduler(LocalTime at, ZoneId zone, Clock clock, Runnable task, Duration pause) {
         this.at = Objects.requireNonNull(at, "at");
         this.zone = Objects.requireNonNull(zone, "zone");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.task = Objects.requireNonNull(task, "task");
+        this.pause = Objects.requireNonNull(pause, "pause");
         ScheduledThreadPoolExecutor stpe = new ScheduledThreadPoolExecutor(1, r -> new Thread(r, "daily-scheduler"));
         stpe.setExecuteExistingDelayedTasksAfterShutdownPolicy(false); // don't keep the JVM alive until tomorrow
         this.executor = stpe;
@@ -89,18 +102,36 @@ public final class DailyScheduler implements AutoCloseable {
         if (closed) {
             return;
         }
-        ZonedDateTime now = ZonedDateTime.ofInstant(clock.instant(), zone);
-        ZonedDateTime next = nextRunAfter(now, at);
-        nextRun = next;
-        long delayNanos = Math.max(0, Duration.between(now, next).toNanos());
+        nextRun = nextRunAfter(now(), at);
+        LOG.log(System.Logger.Level.INFO, "Next run at {0}", nextRun);
+        waitForNext();
+    }
+
+    private synchronized void waitForNext() {
+        if (closed) {
+            return;
+        }
+        ZonedDateTime now = now();
+        ZonedDateTime soonest = nextRunAfter(now, at);
+        if (soonest.isBefore(nextRun)) { // the clock was put back
+            nextRun = soonest;
+        }
+        Duration left = Duration.between(now, nextRun);
+        if (left.compareTo(pause) > 0) {
+            executor.schedule(this::waitForNext, pause.toNanos(), TimeUnit.NANOSECONDS);
+            return;
+        }
         executor.schedule(() -> {
             try {
                 runSafely();
             } finally {
                 scheduleNext();
             }
-        }, delayNanos, TimeUnit.NANOSECONDS);
-        LOG.log(System.Logger.Level.INFO, "Next run at {0}", next);
+        }, Math.max(0, left.toNanos()), TimeUnit.NANOSECONDS);
+    }
+
+    private ZonedDateTime now() {
+        return ZonedDateTime.ofInstant(clock.instant(), zone);
     }
 
     private void runSafely() {

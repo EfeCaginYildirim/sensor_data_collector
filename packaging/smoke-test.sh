@@ -9,9 +9,9 @@
 # On Linux, the test uses the window with xdotool, wmctrl and scrot. Without a screen (no DISPLAY), it
 # expects the app to do without the window.
 #
-# On the build server (CI=true) it also presses keys and buttons: to use the menu shortcuts, to save a
-# file through the system's dialog, to close the window with the mouse and to answer the question that
-# comes up while a collection is running. Elsewhere it does not: the keys would go to whatever window
+# On the build server (CI=true) it also presses keys and buttons: to use the menu shortcuts, to let the
+# app go on in the background after its window is closed, to save a file through the system's dialog, to
+# close the window with the mouse and to answer the question that comes up while a collection is running. Elsewhere it does not: the keys would go to whatever window
 # you are using, and macOS asks for a permission first. Only there does it save a password, too, because
 # that goes to the credential store of whoever runs this, and look for a new version, because GitHub sees
 # who asks.
@@ -98,8 +98,10 @@ case "$(uname -s)" in
           [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();
           [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);'
         \$app = Get-Process -Id (Get-NetTCPConnection -State Listen -LocalPort $port).OwningProcess
-        \$window = [Windows.Automation.AutomationElement]::FromHandle(\$app.MainWindowHandle).GetCurrentPattern(
-          [Windows.Automation.WindowPattern]::Pattern)
+        if (\$app.MainWindowHandle -ne 0) { # there is none while the app is in the background
+          \$window = [Windows.Automation.AutomationElement]::FromHandle(\$app.MainWindowHandle).GetCurrentPattern(
+            [Windows.Automation.WindowPattern]::Pattern)
+        }
         $1" | tr -d '\r'
     }
     stop_app() { app '$app.Kill()'; }
@@ -246,6 +248,24 @@ if [ "${CI:-}" = true ]; then
 fi
 
 if [ "$window" = true ] && [ "${CI:-}" = true ]; then
+  api -X PUT -d '{"schedule.enabled":"true","ui.background":"true"}' "${base}api/settings" > /dev/null || fail "settings"
+  close_window
+  wait_for 10 hidden || fail "the window is still open after it was closed"
+  sleep 2
+  [ -z "$screenshot" ] || take_screenshot "${screenshot%.png}-background.png"
+  ! ended "$first" || fail "the app ended although it has to go on in the background"
+  api -X POST -d '{}' "${base}api/runs" > /dev/null || fail "start a collection in the background"
+  sleep 1
+  wait_for 60 collected || fail "collection in the background still running: $progress"
+  case "$progress" in *'"lastStatus":"SUCCESS"'*) ;; *) fail "collection in the background: $progress" ;; esac
+  launch > /dev/null 2>&1 &
+  wait_for 30 ended $! || fail "a second start did not end by itself while the app was in the background"
+  [ "$(cat "$data/instance.url")" = "$instance" ] || fail "a second start replaced the app in the background"
+  wait_for 10 window_on_screen || fail "a second start did not bring the window back from the background"
+  [ -z "$screenshot" ] || { sleep 2; take_screenshot "${screenshot%.png}-back.png"; }
+  api -X PUT -d '{"schedule.enabled":"false","ui.background":"false"}' "${base}api/settings" > /dev/null || fail "settings"
+  echo "closing with a daily collection: went on in the background, and came back"
+
   api -X POST -d "{\"spec\":$spec,\"format\":{\"separator\":\"comma\",\"decimal\":\".\"}}" "${base}api/dataset/save" \
     > "$data/saved.json" &
   save=$!

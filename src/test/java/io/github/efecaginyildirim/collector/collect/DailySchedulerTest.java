@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -77,6 +78,42 @@ class DailySchedulerTest {
             s.start();
             assertTrue(thirdCall.await(3, TimeUnit.SECONDS), "runs after failures: " + calls.get());
             assertEquals(ZonedDateTime.of(2025, 6, 1, 9, 0, 0, 0, ZoneOffset.UTC), s.nextRunTime().orElseThrow());
+        }
+    }
+
+    @Test
+    @Timeout(20)
+    void aRunThatWasDueWhileTheComputerSleptStartsSoonAfterItWakesUp() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2025-06-01T18:00:00Z"));
+        Semaphore runs = new Semaphore(0);
+        try (DailyScheduler s = new DailyScheduler(NINE, ZoneOffset.UTC, clock, runs::release, Duration.ofMillis(2))) {
+            s.start();
+            assertEquals(Instant.parse("2025-06-02T09:00:00Z"), s.nextRunTime().orElseThrow().toInstant());
+
+            clock.set(Instant.parse("2025-06-04T11:30:00Z")); // timers stand still during sleep, the clock does not
+            runs.acquire();
+
+            while (!s.nextRunTime().orElseThrow().toInstant().equals(Instant.parse("2025-06-05T09:00:00Z"))) {
+                Thread.sleep(2);
+            }
+            assertEquals(0, runs.availablePermits(), "once, however many days were missed");
+        }
+    }
+
+    @Test
+    @Timeout(20)
+    void aClockThatIsPutBackDoesNotStopTheSchedule() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2035-06-01T18:00:00Z")); // ten years ahead
+        Semaphore runs = new Semaphore(0);
+        try (DailyScheduler s = new DailyScheduler(NINE, ZoneOffset.UTC, clock, runs::release, Duration.ofMillis(2))) {
+            s.start();
+
+            clock.set(Instant.parse("2025-06-01T18:00:00Z"));
+            while (!s.nextRunTime().orElseThrow().toInstant().equals(Instant.parse("2025-06-02T09:00:00Z"))) {
+                Thread.sleep(2);
+            }
+
+            assertEquals(0, runs.availablePermits());
         }
     }
 

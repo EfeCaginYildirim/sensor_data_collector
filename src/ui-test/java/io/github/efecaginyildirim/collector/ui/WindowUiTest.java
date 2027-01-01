@@ -78,6 +78,33 @@ class WindowUiTest extends AbstractUiTest {
     }
 
     @Test
+    void theDailyCollectionCanGoOnAfterTheWindowIsClosed() {
+        open("Settings");
+        Locator daily = field("Collect every day while the app is open");
+        Locator afterwards = field("Also after the window is closed");
+        assertThat(afterwards).isDisabled(); // there is nothing that could go on
+        assertThat(afterwards).not().isChecked();
+        assertThat(afterwards).hasAccessibleDescription(Pattern.compile("Closing the window then leaves an icon .* On Linux, .*"));
+
+        daily.focus();
+        page.keyboard().press("Space");
+        assertThat(afterwards).isEnabled();
+        afterwards.focus();
+        page.keyboard().press("Space");
+        button("Save settings").click();
+        assertThat(page.locator("#settings-result")).hasText("Settings saved.");
+        assertTrue(service.background().isPresent());
+
+        page.reload();
+        assertThat(afterwards).isChecked();
+        daily.uncheck();
+        assertThat(afterwards).isDisabled();
+        button("Save settings").click();
+        assertThat(page.locator("#settings-result")).hasText("Settings saved.");
+        assertTrue(service.background().isEmpty());
+    }
+
+    @Test
     void theContextMenuOnlyOpensWhereSomethingCanBeCopiedOrPasted() {
         open("Settings");
         String opens = "e => e.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}))";

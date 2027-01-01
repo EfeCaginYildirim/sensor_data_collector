@@ -95,6 +95,7 @@ args=(
   --main-class io.github.efecaginyildirim.collector.app.Main
   --arguments ui
   --java-options -XX:+UseSerialGC
+  --java-options -Xms32m # otherwise Java reserves 1/64 of the computer's memory and never gives it back
   --java-options -Xmx512m
   --java-options -XX:+ExitOnOutOfMemoryError # going on without memory can damage the database
   --java-options '-Dswt.library.path=$APPDIR' # which the launcher replaces with the folder of the jars

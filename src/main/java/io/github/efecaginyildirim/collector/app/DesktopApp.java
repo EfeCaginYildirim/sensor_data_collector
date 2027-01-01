@@ -9,6 +9,7 @@ import io.github.efecaginyildirim.collector.ui.UiServer;
 import io.github.efecaginyildirim.collector.update.Edition;
 import io.github.efecaginyildirim.collector.update.UpdateCheck;
 import io.github.efecaginyildirim.collector.window.AppWindow;
+import io.github.efecaginyildirim.collector.window.Background;
 import io.github.efecaginyildirim.collector.window.WindowText;
 import io.github.efecaginyildirim.collector.window.WindowToolkit;
 
@@ -30,7 +31,8 @@ import java.util.function.Predicate;
  * opened.
  *
  * <p>There is one instance per data folder. A second launch brings the running one to the front and
- * ends. Closing the window ends the app.
+ * ends, or takes over if the running one is another version in the background. Closing the window ends the
+ * app, unless the user wants the daily collection to go on.
  */
 final class DesktopApp {
 
@@ -162,6 +164,7 @@ final class DesktopApp {
                 openInBrowser(link);
                 yield true;
             }
+            case RunningInstance.MakesRoom() -> false;
             case RunningInstance.Unreachable() -> false;
         };
     }
@@ -233,7 +236,7 @@ final class DesktopApp {
         private final SettingsStore settings = SettingsStore.in(dataDirectory, around.credentials());
         private volatile CollectorService service;
         private Optional<UpdateCheck> updates = Optional.empty();
-        private UiServer server;
+        private volatile UiServer server;
         private boolean closed;
 
         Backend(Optional<SingleInstance> instance) {
@@ -301,6 +304,21 @@ final class DesktopApp {
         public boolean collecting() {
             CollectorService running = service;
             return running != null && running.status().running();
+        }
+
+        @Override
+        public URI newLink() {
+            return server.newLink();
+        }
+
+        @Override
+        public Optional<Background> background() {
+            try {
+                return Optional.ofNullable(service).flatMap(CollectorService::background);
+            } catch (RuntimeException e) { // then closing the window ends the app, as it does by default
+                LOG.log(System.Logger.Level.WARNING, "cannot tell whether the app should go on without its window", e);
+                return Optional.empty();
+            }
         }
 
         @Override

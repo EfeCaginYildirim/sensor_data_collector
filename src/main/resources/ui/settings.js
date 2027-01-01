@@ -32,6 +32,11 @@ function applyMode(mode) {
   $$("#settings-form [data-mode]").forEach((f) => { f.hidden = f.dataset.mode !== mode; });
 }
 
+/** Without a daily collection, there is nothing that could go on after the window is closed. */
+function applyDaily() {
+  input("ui.background").disabled = !input("schedule.enabled").checked;
+}
+
 export async function open() {
   const s = await api("/api/settings");
   const zones = input("schedule.zone");
@@ -48,6 +53,8 @@ export async function open() {
   password.placeholder = s["api.password-set"] === "true" ? t("settings.passwordSaved") : "";
   setText($("#password-place"), t(`kept.${s["api.password-place"]}`));
   applyMode(s["ui.mode"]);
+  applyDaily();
+  $("#background").hidden = !state.window; // in a browser, the app goes on by itself until somebody quits it
   showProblems([]);
   say("");
 }
@@ -124,5 +131,6 @@ export function start() {
   $("#settings-form").addEventListener("submit", saveSettings);
   $("#test-button").addEventListener("click", testConnection);
   $("#quit-button").addEventListener("click", quit);
+  input("schedule.enabled").addEventListener("change", applyDaily);
   inputs().filter((i) => i.name === "ui.mode").forEach((r) => r.addEventListener("change", () => applyMode(r.value)));
 }

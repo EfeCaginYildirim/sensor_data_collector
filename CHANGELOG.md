@@ -16,9 +16,15 @@ What changes for the people who use the app or the collector. Dates and download
   day, because GitHub sees your IP address then. It sends nothing about you or your data, and it does
   not download or install anything: a line below the tabs leads to the page of the new version. You
   can change your mind in the settings.
+- The daily collection can go on after you close the window. This is off until you choose it in the
+  settings, below the daily collection. On macOS and Windows, an icon in the menu bar or near the clock
+  then shows that the app is still running. Its menu says when the next collection is and how the last one
+  went, and it opens or quits the app. On Linux, the window is only minimized. After a restart of the
+  computer, you have to open the app once.
 
 ### Changed
 
+- The desktop app needs less memory: on a Mac with 18 GB, about 195 MB instead of 255 MB.
 - The password for the vendor's API is no longer in plain text in the settings file, but in the macOS
   Keychain, the Windows Credential Manager or the keyring of a Linux desktop. A password that is saved
   already moves there by itself when the app starts. If the system has no such store, everything stays
@@ -36,6 +42,8 @@ What changes for the people who use the app or the collector. Dates and download
   redirect the login to another one, and the password went along.
 - If a login fails, the message no longer has the server's answer in it. A server can repeat the
   password there, and the message also goes to the log and the run history.
+- The daily collection is no longer hours late after the computer slept. If it was due in the meantime, it
+  starts within about a minute after the computer wakes up. The command `daemon` does the same.
 - In a small window, a menu on the Data tab could end out of sight if there was an error message above
   it. Now the page scrolls to the menu.
 - If the vendor does not report one of the limits of a measurement, the others count all the same.

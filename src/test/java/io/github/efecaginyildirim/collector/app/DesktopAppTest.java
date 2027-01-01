@@ -12,6 +12,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -255,6 +257,111 @@ class DesktopAppTest {
 
         assertEquals(1, window.broughtToFront.get());
         assertFalse(browser.isDone());
+    }
+
+    // ─── After the window is closed ──────────────────────────────────────────────
+
+    @ParameterizedTest
+    @CsvSource({"false, false", "true, false", "false, true"})
+    void closingTheWindowEndsTheAppUnlessTheUserWantsTheDailyCollectionToGoOn(String daily, String afterClosing) throws Exception {
+        Files.writeString(dir.resolve("settings.properties"), "schedule.enabled=" + daily + "\nui.background=" + afterClosing);
+        CompletableFuture<Integer> app = launchInWindow();
+        window.awaitPage();
+
+        window.pressCloseButton();
+
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void ifTheUserWantsThatTheAppGoesOnWithoutItsWindow() throws Exception {
+        goOnInBackground();
+        URI page = window.awaitPage();
+
+        window.pressCloseButton();
+
+        assertTrue(window.inBackground());
+        assertEquals(202, post(page, "/api/runs", "{}").statusCode(), "it still collects");
+        assertInstanceOf(SingleInstance.AlreadyRunning.class, SingleInstance.acquire(dir), "nobody else may open the database");
+        while (!window.host.get().background().orElseThrow().lastStatus().equals(Optional.of("SUCCESS"))) {
+            Thread.sleep(10);
+        }
+    }
+
+    @Test
+    void theIconKnowsTheLastCollectionFromBeforeTheStart() throws Exception {
+        CompletableFuture<Integer> app = goOnInBackground();
+        URI page = window.awaitPage();
+        assertEquals(Optional.empty(), window.host.get().background().orElseThrow().lastStatus());
+        post(page, "/api/runs", "{}");
+        while (window.host.get().collecting()) {
+            Thread.sleep(10);
+        }
+        window.close();
+        app.get(20, TimeUnit.SECONDS);
+
+        FakeWindow again = new FakeWindow();
+        launch(app(again));
+        again.awaitPage();
+
+        assertEquals(Optional.of("SUCCESS"), again.host.get().background().orElseThrow().lastStatus());
+        again.close();
+    }
+
+    @Test
+    void quittingEndsTheAppAlsoInTheBackground() throws Exception {
+        CompletableFuture<Integer> app = goOnInBackground();
+        URI page = window.awaitPage();
+        window.pressCloseButton();
+
+        post(page, "/api/shutdown", "{}");
+
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void aSecondLaunchBringsTheWindowBackFromTheBackground() throws Exception {
+        goOnInBackground();
+        window.awaitPage();
+        window.pressCloseButton();
+
+        assertEquals(0, app(h -> fail("no second window")).run());
+
+        assertFalse(window.inBackground());
+        URI page = window.host.get().newLink(); // what the window loads then
+        assertEquals(303, get(page).statusCode(), "it signs the window in again");
+    }
+
+    @Test
+    void anotherVersionTakesOverFromTheOneInTheBackground() throws Exception {
+        CompletableFuture<Integer> app = goOnInBackground();
+        URI page = window.awaitPage();
+        window.pressCloseButton();
+
+        post(page, "/api/window/show?version=9.9", ""); // what the next version does when it starts
+
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
+        FakeWindow next = new FakeWindow();
+        launch(app(next));
+        next.awaitPage();
+        next.close();
+    }
+
+    @Test
+    void settingsThatCannotBeReadLetTheWindowEndTheApp() throws Exception {
+        CompletableFuture<Integer> app = goOnInBackground();
+        window.awaitPage();
+        Files.delete(dir.resolve("settings.properties"));
+        Files.createDirectory(dir.resolve("settings.properties"));
+
+        window.pressCloseButton();
+
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
+    }
+
+    private CompletableFuture<Integer> goOnInBackground() throws IOException {
+        Files.writeString(dir.resolve("settings.properties"), "schedule.enabled=true\nui.background=true");
+        return launchInWindow();
     }
 
     @Test

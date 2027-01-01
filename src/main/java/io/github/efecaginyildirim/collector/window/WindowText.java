@@ -27,6 +27,17 @@ public enum WindowText {
     QUIT("Quit", "Quitter"),
     CANCEL("Cancel", "Annuler"),
 
+    /** Argument of this one and the next: the time of day. */
+    NEXT_TODAY("Next collection today at %s", "Prochaine collecte aujourd'hui à %s"),
+    NEXT_TOMORROW("Next collection tomorrow at %s", "Prochaine collecte demain à %s"),
+    LAST_COMPLETE("Last collection: complete", "Dernière collecte : complète"),
+    LAST_INCOMPLETE("Last collection: incomplete", "Dernière collecte : incomplète"),
+    LAST_FAILED("Last collection: failed", "Dernière collecte : échouée"),
+    STILL_RUNNING(
+        "Sensor Data Collector is still running and collects every day. Use its icon to open or quit it.",
+        "Sensor Data Collector reste actif et collecte chaque jour. Son icône permet de l'ouvrir ou de le quitter."),
+    OPEN_APP("Open %s", "Ouvrir %s"),
+
     SAVE_DATASET("Save dataset", "Enregistrer le jeu de données"),
     CSV_FILES("CSV files", "Fichiers CSV"),
 

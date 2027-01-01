@@ -32,6 +32,7 @@ import io.github.efecaginyildirim.collector.persistence.RunHistory.RunRecord;
 import io.github.efecaginyildirim.collector.persistence.SampleExclusion;
 import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.ui.SettingsStore.Mode;
+import io.github.efecaginyildirim.collector.window.Background;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -204,6 +205,7 @@ public final class CollectorService implements AutoCloseable {
         } finally {
             synchronized (lock) {
                 busy = false;
+                job = null; // it knows the password, and the next run may be a day away
             }
         }
     }
@@ -222,6 +224,18 @@ public final class CollectorService implements AutoCloseable {
             return new Status(SettingsStore.mode(settings.load()), dataDirectory, busy, progress.snapshot().runId(),
                 scheduler == null ? Optional.empty() : scheduler.nextRunTime());
         }
+    }
+
+    /**
+     * @return when the app collects next and how the last collection went, if the user wants the daily collection
+     *         to go on after the window is closed
+     */
+    public Optional<Background> background() {
+        if (!Boolean.parseBoolean(settings.load().get(SettingsStore.BACKGROUND))) {
+            return Optional.empty();
+        }
+        return status().nextRun().map(next -> new Background(next, progress().lastStatus()
+            .or(() -> runs(1).stream().findFirst().map(RunRecord::status))));
     }
 
     // ─── Reads ───────────────────────────────────────────────────────────────────
