@@ -38,11 +38,12 @@ The app opens in a window of its own. In Settings, you switch from the demo data
 - **Collect** — run a collection, see on the same strips which time ranges are waiting, being fetched
   or missing, and read the run history.
 - **Data** — choose what goes into a CSV file without touching the collected data (see below).
-- **Settings** — demo or vendor API, credentials, an optional daily schedule, and light or dark
-  colours, unless they should follow the system. The password goes to the macOS Keychain, the Windows
-  Credential Manager or the keyring of a Linux desktop, and is never sent back to the page. If none of
-  them can be used, it is in a file in your user folder, and the tab says so. If the base URL changes
-  to a different server, the app asks for the password again.
+- **Settings** — demo or vendor API, credentials, an optional daily schedule, which can go on after
+  the window is closed, and light or dark colours, unless they should follow the system. The
+  password goes to the macOS Keychain, the Windows Credential Manager or the keyring of a Linux
+  desktop, and is never sent back to the page. If none of them can be used, it is in a file in your
+  user folder, and the tab says so. If the base URL changes to a different server, the app asks for
+  the password again.
 - **New versions** — once there is data, the app asks whether it may look for a new version once a day.
   If you agree, it asks GitHub, which sees your IP address, and one line below the tabs says when there
   is one, with a link to its page. The app sends nothing about you or your data, and it neither
@@ -140,8 +141,13 @@ to download, up to 60 MB unpacked). The [changelog](CHANGELOG.md) says what is n
 - **Intel Macs**: there is no package, but the jar runs there too, as shown at the top.
 
 Closing the window quits the app, and with it the daily schedule; if a collection is running, the
-app asks first. Double-clicking the app again while it runs brings its window back. The window opens
-where you left it. Logs are in the `logs` folder of the data folder shown in Settings.
+app asks first. If the daily collection should go on, choose **Also after the window is closed** in
+the settings. Closing the window then leaves an icon in the menu bar of macOS or near the clock of
+Windows, where Windows 11 may hide it behind the arrow. Its menu shows the next collection and how
+the last one went, and opens or quits the app. On Linux, the window is minimized instead, and
+closing it once more from the dock or the taskbar quits the app. The app does not start with the
+computer. Double-clicking the app again while it runs brings its window back. The window opens where
+you left it. Logs are in the `logs` folder of the data folder shown in Settings.
 
 Started from the jar (`java -jar … ui`), the app opens in your browser instead: one jar runs on
 every system, but the window needs a library made for each of them, and so does the Credential Manager
@@ -150,7 +156,8 @@ of Windows. Stop it with **Settings > Quit app** or Ctrl+C.
 The packages are built and tested on GitHub's Windows, macOS and Ubuntu runners: each one is opened
 like a double-click would, its window has to show the UI, a demo collection runs, a dataset is saved
 through the system's dialog, a password has to go to the system's credential store, the look for a new
-version has to reach GitHub, and closing the window has to end the app (`packaging/smoke-test.sh`).
+version has to reach GitHub, the app has to go on without its window if it should, and otherwise closing
+the window has to end it (`packaging/smoke-test.sh`).
 To build one yourself on the target OS, with a JDK 21:
 `mvn package -DskipTests && packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist`.
 
@@ -242,6 +249,7 @@ flowchart LR
 | **Local web UI in a native window** (SWT) instead of Swing/JavaFX or Electron | One UI for the window and the browser: the JDK's HTTP server and plain HTML/JS. The window uses the web engine the system already has (WebKit or WebView2), so it adds less than 3 MB to the download, and the packaged runtime does not need `java.desktop`. |
 | API password in the **system's credential store**, through the commands `security` and `secret-tool`, and JNA on Windows | A settings file also ends up in backups and synced folders. An app without a certificate from Apple loses its own Keychain entries with every update, but not those of the command. No command of Windows gives a saved password back, so JNA calls the system's functions there, which adds 0.3 MB to that package only. The command line still takes the password from the environment: on a server, nobody can unlock a keyring. |
 | The app **asks before it looks for a new version**, and Java does it, not the page | GitHub sees the IP address of whoever asks, so that is up to the user. The page may only talk to the app, and its strict Content-Security-Policy stays as it is. The app uses GitHub's API although it answers only 60 requests per hour and IP address: the normal page of the latest release has no such limit, but it sets cookies and is not made for programs. The time is saved before the app asks, so neither a restart nor a failure leads to a second look on the same day. |
+| The daily collection goes on **in the same process, with an icon**, instead of a job of the system's scheduler that starts `run` | Only one process may open the H2 file, and the icon shows that the app is running. A job would also work after a restart without anybody opening the app. But the app could not open while the job is running, nobody would see a failure, and the job would stay behind when the app is deleted or moved. A day without the app costs nothing, because the next collection fetches what is missing. Linux has no icon, because SWT's are invisible under Wayland. |
 | No connection pool, no logging framework, no Mockito | One writer and a few connections per day do not need a pool; `System.Logger` + JUL is enough; hand-written fakes test more than mocks. The only runtime dependencies are Jackson, the SQL Server driver and H2, plus SWT for the window and JNA on Windows. |
 
 ## Benchmark
@@ -307,7 +315,8 @@ fail if the page logs an error. Examples of what the tests pin down:
 - the open strips belong to the monitor clicked last, however late the answer for an earlier one arrives;
 - English and French have the same texts with the same placeholders, and no English is left in French;
 - the UI API refuses foreign `Host` headers, cross-site writes, missing sessions and path traversal;
-- closing the window ends the app at once, even while a collection waits for the network;
+- closing the window ends the app at once, even while a collection waits for the network, unless the user
+  wants the daily collection to go on; then another version that is started takes over;
 - in-flight requests never exceed the configured limit, and retry jitter is safe to share between them;
 - the scheduler stays at 09:00 local time across DST, survives an `Error` thrown by a run, and makes up
   for a run that was due while the computer slept.
@@ -387,7 +396,7 @@ Invalid configuration is reported all at once, with every problem listed, includ
 ```
 src/main/java/io/github/efecaginyildirim/collector/
 ├── app/          CLI, DesktopApp (life cycle), logging
-├── window/       AppWindow, SwtWindow, WindowPlace, WindowText
+├── window/       AppWindow, SwtWindow, WindowPlace, WindowText, Background
 ├── ui/           UiServer, UiApi, CollectorService, SettingsStore, PresetStore, ProgressTracker, SingleInstance
 ├── credential/   CredentialStore, MacKeychain, WindowsCredentialManager, SecretService, SystemTool
 ├── forecast/     LimitForecast, MonitorForecast
@@ -432,6 +441,7 @@ version in `pom.xml` and starts a new section in the changelog.
   come and go from day to day. No forecast does not mean that all is well: a measurement that rises
   unevenly has none, and it can reach a limit before the one that is announced.
 - On Linux, the password was only tried with the keyring of GNOME, not with the one of KDE.
+- On Linux, going on with a minimized window was only tried under X11, not under Wayland.
 - The look for a new version can fail for a day: in a large network, many people share the 60 requests
   per hour that GitHub answers, and the app does not use the proxy settings of the system. Only the
   Settings tab says so.
