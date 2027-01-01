@@ -1,7 +1,7 @@
 // The Settings tab.
 
 import { serverText, t } from "./i18n.js";
-import { $, $$, api, el, loadStatus, reportError, setText, state } from "./page.js";
+import { $, $$, api, el, loadStatus, reportError, sentence, setText, state } from "./page.js";
 
 const inputs = () => $$("#settings-form [name]");
 const input = (name) => inputs().find((i) => i.name === name);
@@ -32,6 +32,11 @@ function applyMode(mode) {
   $$("#settings-form [data-mode]").forEach((f) => { f.hidden = f.dataset.mode !== mode; });
 }
 
+/** Without a daily collection, there is nothing that could go on after the window is closed. */
+function applyDaily() {
+  input("ui.background").disabled = !input("schedule.enabled").checked;
+}
+
 export async function open() {
   const s = await api("/api/settings");
   const zones = input("schedule.zone");
@@ -46,7 +51,10 @@ export async function open() {
   const password = input("api.password");
   password.value = "";
   password.placeholder = s["api.password-set"] === "true" ? t("settings.passwordSaved") : "";
+  setText($("#password-place"), t(`kept.${s["api.password-place"]}`));
   applyMode(s["ui.mode"]);
+  applyDaily();
+  $("#background").hidden = !state.window; // in a browser, the app goes on by itself until somebody quits it
   showProblems([]);
   say("");
 }
@@ -81,6 +89,7 @@ function readableProblem(problem, key, field) {
 
 async function saveSettings(event) {
   event.preventDefault();
+  say(t("settings.saving"));
   try {
     const values = formValues();
     await api("/api/settings", { method: "PUT", body: values });
@@ -99,8 +108,9 @@ async function testConnection() {
   say(t("settings.testing"));
   try {
     const r = await api("/api/settings/test", { method: "POST", body: formValues() });
+    const message = serverText(r.message); // empty if there are problems
     showProblems(r.problems);
-    say(serverText(r.message), !r.ok);
+    say(r.ok || !message ? message : sentence(message), !r.ok);
   } catch (e) {
     say(serverText(e.message), true);
   }
@@ -111,7 +121,7 @@ async function quit() {
   if (state.window) return; // it closes by itself, or asks first while a collection is running
   state.leaving = true;
   state.requests.abort(); // the open ones and all that the timers would still send
-  $$(".tabs, .language, main").forEach((e) => { e.hidden = true; });
+  $$(".tabs, .language, .news, main").forEach((e) => { e.hidden = true; });
   $("#stopped").hidden = false;
   $("#status").textContent = t("status.stopped");
 }
@@ -121,5 +131,6 @@ export function start() {
   $("#settings-form").addEventListener("submit", saveSettings);
   $("#test-button").addEventListener("click", testConnection);
   $("#quit-button").addEventListener("click", quit);
+  input("schedule.enabled").addEventListener("change", applyDaily);
   inputs().filter((i) => i.name === "ui.mode").forEach((r) => r.addEventListener("change", () => applyMode(r.value)));
 }

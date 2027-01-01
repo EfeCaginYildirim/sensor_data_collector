@@ -2,8 +2,10 @@ package io.github.efecaginyildirim.collector.window;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -18,6 +20,8 @@ public final class FakeWindow implements AppWindow, WindowToolkit {
     public final AtomicInteger broughtToFront = new AtomicInteger();
     public final AtomicInteger closeRequests = new AtomicInteger();
     public final AtomicInteger colorChanges = new AtomicInteger();
+    public final List<URI> openedInBrowser = new CopyOnWriteArrayList<>();
+    private volatile boolean inBackground;
     public volatile Optional<Path> saveAs = Optional.empty();
     /** A native dialog that keeps the window's thread busy, even after the window is closed. */
     public volatile CountDownLatch dialog = new CountDownLatch(0);
@@ -51,6 +55,7 @@ public final class FakeWindow implements AppWindow, WindowToolkit {
 
     @Override
     public void toFront() {
+        inBackground = false;
         broughtToFront.incrementAndGet();
     }
 
@@ -60,9 +65,28 @@ public final class FakeWindow implements AppWindow, WindowToolkit {
     }
 
     @Override
+    public void openInBrowser(URI address) {
+        openedInBrowser.add(address);
+    }
+
+    @Override
     public Optional<Path> chooseSaveFile(String name) {
         suggestedName.complete(name);
         return saveAs;
+    }
+
+    @Override
+    public boolean inBackground() {
+        return inBackground;
+    }
+
+    /** What the user does with the close button: it ends the app, or only puts it into the background. */
+    public void pressCloseButton() {
+        if (host.join().background().isPresent()) {
+            inBackground = true;
+        } else {
+            close();
+        }
     }
 
     @Override

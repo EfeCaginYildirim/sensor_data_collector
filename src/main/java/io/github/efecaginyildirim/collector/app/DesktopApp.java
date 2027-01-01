@@ -1,11 +1,15 @@
 package io.github.efecaginyildirim.collector.app;
 
+import io.github.efecaginyildirim.collector.credential.CredentialStore;
 import io.github.efecaginyildirim.collector.ui.CollectorService;
 import io.github.efecaginyildirim.collector.ui.RunningInstance;
 import io.github.efecaginyildirim.collector.ui.SettingsStore;
 import io.github.efecaginyildirim.collector.ui.SingleInstance;
 import io.github.efecaginyildirim.collector.ui.UiServer;
+import io.github.efecaginyildirim.collector.update.Edition;
+import io.github.efecaginyildirim.collector.update.UpdateCheck;
 import io.github.efecaginyildirim.collector.window.AppWindow;
+import io.github.efecaginyildirim.collector.window.Background;
 import io.github.efecaginyildirim.collector.window.WindowText;
 import io.github.efecaginyildirim.collector.window.WindowToolkit;
 
@@ -27,7 +31,8 @@ import java.util.function.Predicate;
  * opened.
  *
  * <p>There is one instance per data folder. A second launch brings the running one to the front and
- * ends. Closing the window ends the app.
+ * ends, or takes over if the running one is another version in the background. Closing the window ends the
+ * app, unless the user wants the daily collection to go on.
  */
 final class DesktopApp {
 
@@ -35,11 +40,20 @@ final class DesktopApp {
     private static final Duration HANDOVER_PATIENCE = Duration.ofSeconds(35);
     private static final System.Logger LOG = System.getLogger(DesktopApp.class.getName());
 
+    /**
+     * What the app uses outside of itself and its data folder.
+     *
+     * @param credentials the credential store of the system, if it has one
+     * @param browser     opens a link in the user's browser, where there is no window, and tells whether that worked
+     * @param edition     the app's own version and where to look for newer ones; empty if it does not know its version
+     */
+    record Surroundings(Optional<CredentialStore> credentials, Predicate<URI> browser, Optional<Edition> edition) { }
+
     private final Path dataDirectory;
     private final int port;
     private final PrintStream out;
+    private final Surroundings around;
     private final WindowToolkit toolkit;
-    private final Predicate<URI> browser;
     private final Duration patience;
 
     /** Counted down once nothing is open any more, so that the process may end. */
@@ -51,21 +65,20 @@ final class DesktopApp {
      * @param dataDirectory where settings, databases and logs are kept
      * @param port          port of the local UI server, 0 for any free one
      * @param out           where messages for a terminal go
+     * @param around        what the app uses outside of itself
      * @param toolkit       opens the app's window
-     * @param browser       opens a link in the user's browser, where there is no window, and tells whether that worked
      */
-    DesktopApp(Path dataDirectory, int port, PrintStream out, WindowToolkit toolkit, Predicate<URI> browser) {
-        this(dataDirectory, port, out, toolkit, browser, HANDOVER_PATIENCE);
+    DesktopApp(Path dataDirectory, int port, PrintStream out, Surroundings around, WindowToolkit toolkit) {
+        this(dataDirectory, port, out, around, toolkit, HANDOVER_PATIENCE);
     }
 
     /** With a different time to wait for a running instance that does not answer; for tests. */
-    DesktopApp(Path dataDirectory, int port, PrintStream out, WindowToolkit toolkit, Predicate<URI> browser,
-               Duration patience) {
+    DesktopApp(Path dataDirectory, int port, PrintStream out, Surroundings around, WindowToolkit toolkit, Duration patience) {
         this.dataDirectory = dataDirectory;
         this.port = port;
         this.out = out;
+        this.around = around;
         this.toolkit = toolkit;
-        this.browser = browser;
         this.patience = patience;
     }
 
@@ -151,6 +164,7 @@ final class DesktopApp {
                 openInBrowser(link);
                 yield true;
             }
+            case RunningInstance.MakesRoom() -> false;
             case RunningInstance.Unreachable() -> false;
         };
     }
@@ -201,7 +215,7 @@ final class DesktopApp {
     }
 
     private void openInBrowser(URI link) {
-        if (!browser.test(link)) {
+        if (!around.browser().test(link)) {
             out.println("Open this link in your browser: " + link);
         }
     }
@@ -219,9 +233,10 @@ final class DesktopApp {
     private final class Backend implements WindowToolkit.Host, AutoCloseable {
 
         private final Optional<SingleInstance> instance;
-        private final SettingsStore settings = SettingsStore.in(dataDirectory);
+        private final SettingsStore settings = SettingsStore.in(dataDirectory, around.credentials());
         private volatile CollectorService service;
-        private UiServer server;
+        private Optional<UpdateCheck> updates = Optional.empty();
+        private volatile UiServer server;
         private boolean closed;
 
         Backend(Optional<SingleInstance> instance) {
@@ -239,7 +254,7 @@ final class DesktopApp {
 
         private void openDatabase() throws IOException {
             if (service == null && !closed) {
-                service = new CollectorService(dataDirectory, Clock.systemUTC());
+                service = new CollectorService(dataDirectory, Clock.systemUTC(), around.credentials());
             }
         }
 
@@ -249,8 +264,11 @@ final class DesktopApp {
                 return Optional.empty();
             }
             openDatabase();
-            server = UiServer.start(service, port, onQuit, window);
+            updates = around.edition().map(edition -> new UpdateCheck(dataDirectory.resolve("update.properties"), edition,
+                Clock.systemUTC(), service::updatesWanted));
+            server = UiServer.start(service, updates, port, onQuit, window);
             instance.orElseThrow().publish(server.sessionUri());
+            updates.ifPresent(UpdateCheck::start);
             return Optional.of(server.newLink());
         }
 
@@ -289,6 +307,21 @@ final class DesktopApp {
         }
 
         @Override
+        public URI newLink() {
+            return server.newLink();
+        }
+
+        @Override
+        public Optional<Background> background() {
+            try {
+                return Optional.ofNullable(service).flatMap(CollectorService::background);
+            } catch (RuntimeException e) { // then closing the window ends the app, as it does by default
+                LOG.log(System.Logger.Level.WARNING, "cannot tell whether the app should go on without its window", e);
+                return Optional.empty();
+            }
+        }
+
+        @Override
         public void closing() {
             close();
         }
@@ -303,6 +336,7 @@ final class DesktopApp {
                 if (server != null) {
                     server.close();
                 }
+                updates.ifPresent(UpdateCheck::close);
                 if (service != null) {
                     service.close();
                 }

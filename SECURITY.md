@@ -3,15 +3,45 @@
 - **Secrets never go into Git.** `config/collector.properties` is ignored; commit only
   `config/collector.example.properties`. In containers and CI, pass secrets as environment
   variables (`SDC_API_PASSWORD`, `SDC_DB_PASSWORD`, …) instead of files.
-- The desktop app saves the API password in `settings.properties` in the user's app-data folder,
-  written with owner-only permissions on macOS/Linux (Windows keeps `%APPDATA%` private to the
-  user). It is never returned by the local API. Delete the file to forget it.
+- The desktop app keeps the API password in the credential store of the system: the Keychain on
+  macOS, the Credential Manager on Windows, or the keyring of a Linux desktop. `settings.properties`
+  in the user's app-data folder then only says which entry it is. The name of the entry contains the
+  server that the password was entered for, so the app does not send it to another one, not even if
+  somebody changes the address in the file.
+- This protects the password in files: on the disk, in backups and in synced folders. It does not
+  protect it from other programs that run under the same account, because they can ask the store, too.
+  A Linux keyring with an empty password, which some people use together with automatic login, is not
+  encrypted.
+- If there is no such store, or it does not work, the password is in plain text in
+  `settings.properties`, with owner-only permissions on macOS/Linux (Windows keeps `%APPDATA%` private
+  to the user). The Settings tab says so, and the app tries again at every start. Until then, the app
+  does not notice if somebody changes the address in the file.
+- Version 2.2.0 and older always kept it in that file. A newer version moves it, but backups of the
+  file still have it. If other people can read them, change the password at the vendor.
+- The password is never returned by the local API, written to a log or passed to a command as an
+  argument, where other programs could see it. The app does not follow redirects, which could take the
+  password to another server; it only says where they lead. It does not repeat anything else that a
+  server answers to a login, because the password may be in there.
+- To forget the password, delete the entry *Sensor Data Collector* in Keychain Access, in the Credential
+  Manager of the Control Panel, or with `secret-tool clear service "Sensor Data Collector"`; if it is in
+  the file, delete that. Removing the app does not delete it.
 - The desktop UI listens on `127.0.0.1` only and requires the per-launch session token; see the
   "Desktop app" section of the README for the full list of protections.
+- If you choose that the daily collection goes on after the window is closed, the app keeps listening
+  there with the same token, and collects with the saved password, until you quit it with its icon or in
+  the settings. That can be weeks. If you start another version in the meantime, it takes over, unless
+  a collection is running.
+- The desktop app only looks for new versions if you agree, and at most once a day; the time of the last
+  look is in `update.properties` in the data folder. It asks `api.github.com` for the latest release of
+  this project, or the address that GitHub names if the project has moved. GitHub sees your IP address
+  and the name `Sensor-Data-Collector`, but nothing about you, your computer or your data, not even
+  which version you have. Of the answer, the app only uses the version number, and only if it looks like
+  one. It does not download or install anything, so an answer that somebody has changed can at most lead
+  to a page of this project on GitHub. The commands `run` and `daemon` never look.
 - The app's window only loads pages from that server. Links to other addresses and pop-ups are
-  blocked, and WebView2 does not sign in with the Windows account. Its cache is in the `webview`
-  folder of the data folder; macOS keeps the one of WebKit under `~/Library/Caches` and
-  `~/Library/HTTPStorages`.
+  blocked; only the page of a new version opens in your browser, at an address that the app builds
+  itself. WebView2 does not sign in with the Windows account. Its cache is in the `webview` folder of
+  the data folder; macOS keeps the one of WebKit under `~/Library/Caches` and `~/Library/HTTPStorages`.
 - Configuration objects mask passwords in `toString()`, so logging a configuration is safe.
 - HTTP error bodies are truncated to 300 characters before they are logged.
 - Use `encrypt=true` with a trusted certificate for SQL Server. `trustServerCertificate=true`

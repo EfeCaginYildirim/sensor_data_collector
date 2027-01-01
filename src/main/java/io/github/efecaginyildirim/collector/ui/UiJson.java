@@ -3,6 +3,7 @@ package io.github.efecaginyildirim.collector.ui;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.efecaginyildirim.collector.forecast.MonitorForecast;
 import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.model.MonitorInfo.MonitorStatus;
 import io.github.efecaginyildirim.collector.model.MonitorInfo.Reading;
@@ -11,6 +12,9 @@ import io.github.efecaginyildirim.collector.persistence.MotorDataReader.StatusSn
 import io.github.efecaginyildirim.collector.persistence.RunHistory.RunRecord;
 import io.github.efecaginyildirim.collector.persistence.SampleExclusion;
 import io.github.efecaginyildirim.collector.ui.CollectorService.ConnectionCheck;
+import io.github.efecaginyildirim.collector.update.GitHubReleases;
+import io.github.efecaginyildirim.collector.update.UpdateCheck;
+import io.github.efecaginyildirim.collector.update.Version;
 
 import java.time.Instant;
 import java.util.List;
@@ -106,6 +110,13 @@ final class UiJson {
         return a;
     }
 
+    static ArrayNode forecasts(List<MonitorForecast> forecasts) {
+        ArrayNode a = JSON.createArrayNode();
+        forecasts.forEach(f -> a.addObject().put("monitorId", f.monitorId()).put("feature", f.feature().apiName())
+            .put("limit", f.limit().name().toLowerCase(Locale.ROOT)).put("from", f.weeks().from()).put("to", f.weeks().to()));
+        return a;
+    }
+
     static ArrayNode runs(List<RunRecord> runs) {
         ArrayNode a = JSON.createArrayNode();
         for (RunRecord r : runs) {
@@ -180,6 +191,14 @@ final class UiJson {
         presets.forEach(p -> a.addObject().put("name", p.name()).put("savedAt", p.savedAt().toString())
             .set("spec", DatasetJson.toJson(p.spec())));
         return a;
+    }
+
+    static ObjectNode updates(UpdateCheck.Status s, boolean question) {
+        ObjectNode n = JSON.createObjectNode().put("question", question).put("hidden", s.hidden()).put("failed", s.failed());
+        putOptional(n, "lookedAt", s.lookedAt().map(Instant::toString));
+        putOptional(n, "newer", s.newer().map(Version::toString));
+        putOptional(n, "page", s.newer().map(version -> GitHubReleases.page(version).toString()));
+        return n;
     }
 
     private static void putOptional(ObjectNode n, String field, Optional<String> value) {

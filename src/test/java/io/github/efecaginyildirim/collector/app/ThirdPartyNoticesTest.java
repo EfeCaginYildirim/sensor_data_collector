@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ThirdPartyNoticesTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"jackson", "mssql-jdbc", "h2", "swt"})
+    @ValueSource(strings = {"jackson", "mssql-jdbc", "h2", "swt", "jna"})
     void theNoticesNameTheVersionThatComesWithTheApp(String library) throws IOException {
         Matcher version = Pattern.compile("<" + library + "\\.version>([\\d.]*\\d)")
             .matcher(Files.readString(Path.of("pom.xml")));

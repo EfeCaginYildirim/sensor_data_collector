@@ -9,8 +9,12 @@ import com.microsoft.playwright.assertions.PlaywrightAssertions;
 import com.microsoft.playwright.options.AriaRole;
 import com.microsoft.playwright.options.BoundingBox;
 import com.microsoft.playwright.options.SelectOption;
+import io.github.efecaginyildirim.collector.credential.CredentialStore;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
+import io.github.efecaginyildirim.collector.update.Edition;
+import io.github.efecaginyildirim.collector.update.UpdateCheck;
+import io.github.efecaginyildirim.collector.update.Version;
 import io.github.efecaginyildirim.collector.window.AppWindow;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +23,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,6 +66,7 @@ abstract class AbstractUiTest {
     Path dir;
     CollectorService service;
     UiServer server;
+    Optional<UpdateCheck> updates = Optional.empty();
     Page page;
     final CountDownLatch quit = new CountDownLatch(1);
     final List<String> errors = new ArrayList<>();
@@ -78,8 +84,9 @@ abstract class AbstractUiTest {
 
     @BeforeEach
     void start() throws Exception {
-        service = new CollectorService(dir.resolve("app"), CollectorServiceTest.CLOCK);
-        server = UiServer.start(service, 0, quit::countDown, window());
+        service = new CollectorService(dir.resolve("app"), CollectorServiceTest.CLOCK, credentials());
+        updates = updates();
+        server = UiServer.start(service, updates, 0, quit::countDown, window());
         // a language that the app does not have, and a time zone in which its UTC times look different
         page = Engine.BROWSER.newPage(new Browser.NewPageOptions().setLocale("de-DE").setTimezoneId("Asia/Tokyo"));
         page.setDefaultTimeout(10_000);
@@ -95,12 +102,31 @@ abstract class AbstractUiTest {
     void stop() {
         page.close();
         server.close();
+        updates.ifPresent(UpdateCheck::close);
         service.close();
     }
 
     /** @return the app's window, for tests of the page inside it; by default the page is in a browser */
     Optional<AppWindow> window() {
         return Optional.empty();
+    }
+
+    /** @return the credential store of the system; by default there is none */
+    Optional<CredentialStore> credentials() {
+        return Optional.empty();
+    }
+
+    /** @return the look for new versions; by default the app does not know its own version */
+    Optional<UpdateCheck> updates() throws IOException {
+        return Optional.empty();
+    }
+
+    /** @return a look by version 2.3.0 that has already found 2.4.0, for {@link #updates()} */
+    final Optional<UpdateCheck> aNewVersion() throws IOException {
+        Path file = Files.writeString(dir.resolve("update.properties"), "latest=2.4.0\nlooked=" + CollectorServiceTest.NOW);
+        service.wantUpdates(true);
+        return Optional.of(new UpdateCheck(file, new Edition(new Version(2, 3, 0, true), () -> new Version(2, 4, 0, true)),
+            CollectorServiceTest.CLOCK, service::updatesWanted));
     }
 
     /** Opens the page like the app does, with the link that signs it in. */

@@ -3,7 +3,9 @@ package io.github.efecaginyildirim.collector.ui;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import io.github.efecaginyildirim.collector.window.Background;
 import io.github.efecaginyildirim.collector.window.FakeWindow;
+import io.github.efecaginyildirim.collector.window.WindowToolkit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,7 +29,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -51,7 +55,7 @@ class WindowApiTest {
     @BeforeEach
     void start() throws Exception {
         service = new CollectorService(dir.resolve("app"), CLOCK);
-        server = UiServer.start(service, 0, () -> { }, Optional.of(window));
+        server = UiServer.start(service, Optional.empty(), 0, () -> { }, Optional.of(window));
     }
 
     @AfterEach
@@ -63,22 +67,38 @@ class WindowApiTest {
     @Test
     void theStatusTellsThePageWhetherItRunsInAWindow() throws Exception {
         assertTrue(json(send(server, "GET", "/api/status", null)).get("window").asBoolean());
-        try (UiServer inBrowser = UiServer.start(service, 0, () -> { }, Optional.empty())) {
+        try (UiServer inBrowser = UiServer.start(service, Optional.empty(), 0, () -> { }, Optional.empty())) {
             assertFalse(json(send(inBrowser, "GET", "/api/status", null)).get("window").asBoolean());
         }
     }
 
     @Test
     void aSecondLaunchCanBringTheWindowToTheFront() throws Exception {
-        assertEquals(new RunningInstance.Shown(), RunningInstance.showWindow(server.sessionUri()));
+        assertEquals(new RunningInstance.Shown(), RunningInstance.showWindow(server.sessionUri(), "dev"));
         assertEquals(1, window.broughtToFront.get());
     }
 
     @Test
+    void onlyAnotherVersionEndsTheOneInTheBackground() throws Exception {
+        window.open(new BackgroundHost());
+        assertEquals(new RunningInstance.Shown(), RunningInstance.showWindow(server.sessionUri(), "9.9 beta"),
+            "the user is working with this window");
+
+        window.pressCloseButton();
+        assertEquals(new RunningInstance.Shown(), RunningInstance.showWindow(server.sessionUri(), "dev"));
+        assertFalse(window.inBackground());
+
+        window.pressCloseButton();
+        assertEquals(new RunningInstance.MakesRoom(), RunningInstance.showWindow(server.sessionUri(), "9.9 beta"));
+        assertEquals(0, window.closeRequests.get(), "nobody is there to be asked");
+        window.runUntilClosed();
+    }
+
+    @Test
     void withoutAWindowASecondLaunchGetsANewLinkForTheBrowser() throws Exception {
-        try (UiServer inBrowser = UiServer.start(service, 0, () -> { }, Optional.empty())) {
+        try (UiServer inBrowser = UiServer.start(service, Optional.empty(), 0, () -> { }, Optional.empty())) {
             for (int launch = 0; launch < 2; launch++) {
-                RunningInstance.Answer answer = RunningInstance.showWindow(inBrowser.sessionUri());
+                RunningInstance.Answer answer = RunningInstance.showWindow(inBrowser.sessionUri(), "dev");
 
                 URI link = assertInstanceOf(RunningInstance.NoWindow.class, answer).link();
                 assertEquals(inBrowser.baseUri(), link.resolve("/"));
@@ -98,7 +118,7 @@ class WindowApiTest {
         older.start();
         try {
             URI published = URI.create("http://127.0.0.1:" + older.getAddress().getPort() + "/?token=abc");
-            assertEquals(new RunningInstance.NoWindow(published), RunningInstance.showWindow(published), "there it is the link, too");
+            assertEquals(new RunningInstance.NoWindow(published), RunningInstance.showWindow(published, "dev"), "there it is the link, too");
         } finally {
             older.stop(0);
         }
@@ -111,9 +131,9 @@ class WindowApiTest {
             freePort = s.getLocalPort();
         }
         assertEquals(new RunningInstance.Unreachable(),
-            RunningInstance.showWindow(URI.create("http://127.0.0.1:" + freePort + "/?token=abc")));
+            RunningInstance.showWindow(URI.create("http://127.0.0.1:" + freePort + "/?token=abc"), "dev"));
         assertEquals(new RunningInstance.Unreachable(),
-            RunningInstance.showWindow(URI.create(server.baseUri() + "?token=guess")));
+            RunningInstance.showWindow(URI.create(server.baseUri() + "?token=guess"), "dev"));
         assertEquals(0, window.broughtToFront.get());
     }
 
@@ -202,7 +222,7 @@ class WindowApiTest {
 
     @Test
     void withoutAWindowThereIsNoSaveDialog() throws Exception {
-        try (UiServer inBrowser = UiServer.start(service, 0, () -> { }, Optional.empty())) {
+        try (UiServer inBrowser = UiServer.start(service, Optional.empty(), 0, () -> { }, Optional.empty())) {
             assertEquals(409, send(inBrowser, "POST", "/api/dataset/save", EXPORT).statusCode());
         }
     }
@@ -229,6 +249,59 @@ class WindowApiTest {
 
             assertTrue(elapsed.compareTo(Duration.ofSeconds(5)) < 0, "elapsed " + elapsed);
         }
+    }
+
+    @Test
+    void aCollectionInTheBackgroundIsNotInterruptedByAnotherVersion() throws Exception {
+        window.open(new BackgroundHost());
+        window.pressCloseButton();
+        assertEquals(List.of(), service.updateSettings(Map.of("demo.monitors", "100", "demo.history-days", "3650")));
+        service.startRun();
+
+        assertEquals(new RunningInstance.Shown(), RunningInstance.showWindow(server.sessionUri(), "9.9"));
+
+        assertTrue(service.status().running());
+    }
+
+    /** An app that goes on after its window is closed. */
+    private static final class BackgroundHost implements WindowToolkit.Host {
+        @Override
+        public String language() {
+            return "en";
+        }
+
+        @Override
+        public String colors() {
+            return "system";
+        }
+
+        @Override
+        public Path webViewFolder() {
+            return Path.of("webview");
+        }
+
+        @Override
+        public Path placeFile() {
+            return Path.of("window.properties");
+        }
+
+        @Override
+        public boolean collecting() {
+            return false;
+        }
+
+        @Override
+        public URI newLink() {
+            return URI.create("http://127.0.0.1:1/");
+        }
+
+        @Override
+        public Optional<Background> background() {
+            return Optional.of(new Background(ZonedDateTime.now(CLOCK), Optional.empty()));
+        }
+
+        @Override
+        public void closing() { }
     }
 
     // ─── helpers ─────────────────────────────────────────────────────────────────

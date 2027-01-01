@@ -30,8 +30,8 @@ import java.util.SplittableRandom;
  * <ul>
  *   <li>every monitor has a baseline RMS velocity, a nominal speed and a daily load cycle;</li>
  *   <li>every third monitor sees an outer-race bearing defect develop: after an onset date its
- *       {@code wear} grows linearly from 0 to 1, raising kurtosis, crest factor, envelope
- *       values, the BPFO amplitude and temperature, and lowering the health score;</li>
+ *       {@code wear} grows linearly from 0 to 1 and then stays there, raising RMS velocity, kurtosis,
+ *       crest factor, envelope values, the BPFO amplitude and temperature, and lowering the health score;</li>
  *   <li>Gaussian noise, occasional missing values and (optionally) duplicated samples make the
  *       data realistically messy.</li>
  * </ul>

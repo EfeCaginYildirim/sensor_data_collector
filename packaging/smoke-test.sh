@@ -9,10 +9,12 @@
 # On Linux, the test uses the window with xdotool, wmctrl and scrot. Without a screen (no DISPLAY), it
 # expects the app to do without the window.
 #
-# On the build server (CI=true) it also presses keys and buttons: to use the menu shortcuts, to save a
-# file through the system's dialog, to close the window with the mouse and to answer the question that
-# comes up while a collection is running. Elsewhere it does not: the keys would go to whatever window
-# you are using, and macOS asks for a permission first.
+# On the build server (CI=true) it also presses keys and buttons: to use the menu shortcuts, to let the
+# app go on in the background after its window is closed, to save a file through the system's dialog, to
+# close the window with the mouse and to answer the question that comes up while a collection is running. Elsewhere it does not: the keys would go to whatever window
+# you are using, and macOS asks for a permission first. Only there does it save a password, too, because
+# that goes to the credential store of whoever runs this, and look for a new version, because GitHub sees
+# who asks.
 #
 # Usage: packaging/smoke-test.sh <unpacked-app-dir> <expected-version> [<screenshot.png>]
 set -euo pipefail
@@ -29,6 +31,7 @@ place=$'x=100\ny=80\nwidth=900\nheight=600\nmaximized=false'
 printf '#\n%s\n' "$place" > "$data/window.properties" # the app writes the file without this comment
 window=true
 
+# store             where the app has to keep a password
 # launch            starts the app and returns when it has ended
 # window_on_screen  true if the app's window is open and not minimized
 # stop_app          ends the app after a failure
@@ -41,6 +44,7 @@ window=true
 # try_to_close      closes the window with the keyboard, which an open dialog must prevent
 case "$(uname -s)" in
   Darwin)
+    store=keychain
     # Launch Services, as Finder does; -n starts this copy even if you have the app open yourself
     launch() { exec open -n -W --env SDC_DATA_DIR="$data" "$dir/$name.app"; }
     app() {
@@ -84,6 +88,7 @@ case "$(uname -s)" in
     take_screenshot() { screencapture -x "$1"; }
     ;;
   MINGW*|MSYS*|CYGWIN*)
+    store=credential_manager
     launch() { SDC_DATA_DIR="$(cygpath -w "$data")" exec "$dir/$name/$name.exe"; }
     # the .exe starts a second process of the same name; the one with the server has the window
     app() {
@@ -93,8 +98,10 @@ case "$(uname -s)" in
           [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();
           [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);'
         \$app = Get-Process -Id (Get-NetTCPConnection -State Listen -LocalPort $port).OwningProcess
-        \$window = [Windows.Automation.AutomationElement]::FromHandle(\$app.MainWindowHandle).GetCurrentPattern(
-          [Windows.Automation.WindowPattern]::Pattern)
+        if (\$app.MainWindowHandle -ne 0) { # there is none while the app is in the background
+          \$window = [Windows.Automation.AutomationElement]::FromHandle(\$app.MainWindowHandle).GetCurrentPattern(
+            [Windows.Automation.WindowPattern]::Pattern)
+        }
         $1" | tr -d '\r'
     }
     stop_app() { app '$app.Kill()'; }
@@ -120,6 +127,8 @@ case "$(uname -s)" in
     }
     ;;
   *)
+    store=file
+    ! command -v secret-tool > /dev/null || store=keyring
     launch() { SDC_DATA_DIR="$data" exec "$dir/$name/bin/$name"; }
     stop_app() { kill "$first"; }
     if [ -n "${DISPLAY:-}" ]; then
@@ -215,7 +224,48 @@ written=$(printf '%s' "$preview" | sed -E 's/.*"written":([0-9]+).*/\1/')
 [ "$written" -gt 0 ] || fail "dataset preview is empty: $preview"
 echo "dataset preview: $written daily rows"
 
+kept_in() { [[ "$(api "${base}api/settings")" == *"\"api.password-place\":\"$1\""* ]]; }
+kept_in "$store" || fail "the app does not see the credential store: $store"
+if [ "${CI:-}" = true ]; then
+  api -X PUT -d '{"api.base-url":"https://api.example.com/v1","api.password":"s3cret"}' "${base}api/settings" > /dev/null ||
+    fail "save a password"
+  kept_in "$store" || fail "the credential store does not work: $store"
+  [ "$store" = file ] || ! grep s3cret "$data/settings.properties" || fail "the password is in the settings file"
+  api -X PUT -d '{"api.base-url":""}' "${base}api/settings" > /dev/null || fail "forget the password"
+fi
+echo "place for a password: $store"
+
+status=$(api "${base}api/status") || fail "status"
+[[ "$status" == *'"question":true'* ]] || fail "the app does not ask whether it may look for new versions: $status"
+if [ "${CI:-}" = true ]; then
+  api -X PUT -d '{"enabled":"true"}' "${base}api/updates" > /dev/null || fail "agree to look for new versions"
+  looked() { status=$(api "${base}api/status"); [[ "$status" == *'"lookedAt":"'* ]]; }
+  wait_for 30 looked || fail "the app did not look for a new version: $status"
+  # a refusal shows as well that the app reaches GitHub, whose hourly limit is shared by many build servers
+  [[ "$status" == *'"failed":false'* ]] || grep -q 'the latest: the answer is HTTP 4' "$data/logs/collector-0.log" ||
+    fail "GitHub could not be reached"
+  echo "look for a new version: ${status#*'"updates":'}"
+fi
+
 if [ "$window" = true ] && [ "${CI:-}" = true ]; then
+  api -X PUT -d '{"schedule.enabled":"true","ui.background":"true"}' "${base}api/settings" > /dev/null || fail "settings"
+  close_window
+  wait_for 10 hidden || fail "the window is still open after it was closed"
+  sleep 2
+  [ -z "$screenshot" ] || take_screenshot "${screenshot%.png}-background.png"
+  ! ended "$first" || fail "the app ended although it has to go on in the background"
+  api -X POST -d '{}' "${base}api/runs" > /dev/null || fail "start a collection in the background"
+  sleep 1
+  wait_for 60 collected || fail "collection in the background still running: $progress"
+  case "$progress" in *'"lastStatus":"SUCCESS"'*) ;; *) fail "collection in the background: $progress" ;; esac
+  launch > /dev/null 2>&1 &
+  wait_for 30 ended $! || fail "a second start did not end by itself while the app was in the background"
+  [ "$(cat "$data/instance.url")" = "$instance" ] || fail "a second start replaced the app in the background"
+  wait_for 10 window_on_screen || fail "a second start did not bring the window back from the background"
+  [ -z "$screenshot" ] || { sleep 2; take_screenshot "${screenshot%.png}-back.png"; }
+  api -X PUT -d '{"schedule.enabled":"false","ui.background":"false"}' "${base}api/settings" > /dev/null || fail "settings"
+  echo "closing with a daily collection: went on in the background, and came back"
+
   api -X POST -d "{\"spec\":$spec,\"format\":{\"separator\":\"comma\",\"decimal\":\".\"}}" "${base}api/dataset/save" \
     > "$data/saved.json" &
   save=$!

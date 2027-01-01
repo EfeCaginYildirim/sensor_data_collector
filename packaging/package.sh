@@ -2,7 +2,7 @@
 # Builds the desktop app for the current OS: a trimmed Java runtime (jlink) plus a native launcher
 # (jpackage), packed. The result runs without an installed Java; double-clicking it opens the app's
 # window ("ui" is the default argument). The window comes from SWT, which has one library per system;
-# Maven fetches the one for this computer.
+# Maven fetches the one for this computer. The Windows package also gets JNA, for the Credential Manager.
 #
 # Usage: packaging/package.sh <shaded-jar> <version> <output-dir>
 #   e.g. packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist
@@ -39,13 +39,13 @@ mkdir -p "$work/input" "$out"
 cp "$jar" "$work/input/app.jar"
 cp "$here/../LICENSE" "$here/../THIRD_PARTY_NOTICES.md" "$work/input/"
 
-mkdir "$work/swt"
-swt_dir="$work/swt"
-[ "$os" = windows ] && swt_dir=$(cygpath -m "$swt_dir")
-(cd "$here/.." && mvn -B -q dependency:copy -DoutputDirectory="$swt_dir")
+mkdir "$work/libraries" "$work/swt" "$work/jna"
+libraries="$work/libraries"
+[ "$os" = windows ] && libraries=$(cygpath -m "$libraries")
+(cd "$here/.." && mvn -B -q dependency:copy -DoutputDirectory="$libraries")
 (
   cd "$work/swt"
-  jar --extract --file swt.jar
+  jar --extract --file ../libraries/swt.jar
   # the native libraries go next to the jar, or SWT would unpack them into the user's home folder
   case "$os" in
     macos) mv libswt-cocoa-*.jnilib libswt-pi-cocoa-*.jnilib "$work/input/" ;;
@@ -54,17 +54,26 @@ swt_dir="$work/swt"
   esac
   # left out: the bridges to AWT, OpenGL and GTK 4, 4.6 MB of files for SWT's own developers, and the
   # signature, which no longer fits. The licence texts (about.html, about_files) stay in the jar.
-  rm -rf swt.jar ./*.jnilib ./*.dll ./*.so .api_description META-INF/ECLIPSE_.*
+  rm -rf ./*.jnilib ./*.dll ./*.so .api_description META-INF/ECLIPSE_.*
   find . -name '*.bridgesupport*' -delete
   sed '/^[[:space:]]*$/q' META-INF/MANIFEST.MF > "$work/swt-manifest"
   jar --create --file "$work/input/swt.jar" --manifest "$work/swt-manifest" -C . .
 )
+if [ "$os" = windows ]; then
+  (
+    cd "$work/jna"
+    jar --extract --file ../libraries/jna.jar
+    mv com/sun/jna/win32-x86-64/jnidispatch.dll "$work/input/"
+    find com/sun/jna -name '*jnidispatch.*' -delete # those for other systems, 1.6 MB
+    jar --create --file "$work/input/jna.jar" --manifest META-INF/MANIFEST.MF -C . .
+  )
+fi
 
 # Modules the app needs, plus ones jdeps cannot see: EC cryptography for TLS to the vendor API.
 # H2's optional tools (web console, Java-source functions, scripting) pull in the AWT/Swing stack,
 # a compiler and a script engine; the app uses none of them, and leaving them out saves ~30 MB.
 optional='java.desktop|java.compiler|java.scripting|java.instrument'
-modules=$(jdeps --ignore-missing-deps --multi-release 21 --print-module-deps "$jar" "$work/input/swt.jar" \
+modules=$(jdeps --ignore-missing-deps --multi-release 21 --print-module-deps "$work"/input/*.jar \
   | tr ',' '\n' | grep -vxE "$optional" | tr '\n' ',' | sed 's/,$//')
 modules="$modules,jdk.crypto.ec"
 echo "runtime modules: $modules"
@@ -86,6 +95,7 @@ args=(
   --main-class io.github.efecaginyildirim.collector.app.Main
   --arguments ui
   --java-options -XX:+UseSerialGC
+  --java-options -Xms32m # otherwise Java reserves 1/64 of the computer's memory and never gives it back
   --java-options -Xmx512m
   --java-options -XX:+ExitOnOutOfMemoryError # going on without memory can damage the database
   --java-options '-Dswt.library.path=$APPDIR' # which the launcher replaces with the folder of the jars
@@ -96,6 +106,7 @@ args=(
 # macOS only lets the first thread of a program draw windows
 [ "$os" = macos ] && args+=(--java-options -XstartOnFirstThread
   --mac-package-identifier io.github.efecaginyildirim.sensordatacollector)
+[ "$os" = windows ] && args+=(--java-options '-Djna.boot.library.path=$APPDIR' --java-options -Djna.nounpack=true)
 jpackage "${args[@]}"
 
 base="$name-$version-$os-$arch"
@@ -125,7 +136,8 @@ case "$os" in
       cp "$here/sensor-data-collector.desktop" "$deb/usr/share/applications/"
       cp "$here/icon.svg" "$deb/usr/share/icons/hicolor/scalable/apps/sensor-data-collector.svg"
       cat "$here/../LICENSE" "$here/../THIRD_PARTY_NOTICES.md" > "$deb/usr/share/doc/sensor-data-collector/copyright"
-      # libc6: SWT's libraries are built for this version; the next two draw the window
+      # libc6: SWT's libraries are built for this version; GTK and WebKit draw the window, and
+      # libsecret-tools leads to the keyring that keeps the password
       cat > "$deb/DEBIAN/control" <<END
 Package: sensor-data-collector
 Version: $app_version
@@ -135,7 +147,7 @@ Homepage: https://github.com/EfeCaginYildirim/sensor_data_collector
 Section: science
 Priority: optional
 Installed-Size: $(du -sk "$deb" | cut -f 1)
-Depends: libc6 (>= 2.34), libgtk-3-0, libwebkit2gtk-4.1-0, xdg-utils
+Depends: libc6 (>= 2.34), libgtk-3-0, libsecret-tools, libwebkit2gtk-4.1-0, xdg-utils
 Description: collects condition-monitoring data and exports it as CSV
  A desktop app that collects the measurements of condition monitors from a vendor's API into a local
  database, shows their trends and exports filtered datasets. It starts with demo data.

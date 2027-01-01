@@ -31,15 +31,24 @@ The app opens in a window of its own. In Settings, you switch from the demo data
 
 - **Monitors** — every sensor as a strip on one time axis, like the paper of a chart recorder. Those
   that need attention come first; what is above one of the vendor's own thresholds (elevated, caution,
-  warning) is in colour, and a text says how much the measurement has changed in 30 days. A click opens
-  two more strips and the details, such as the health score. The demo fleet includes two motors with a
-  developing bearing defect.
+  warning) is in colour, and a text says how much the measurement has changed in 30 days. For a monitor
+  that is getting worse, it also says when the next threshold will be reached (see
+  [Forecast](#forecast)). A click opens two more strips and the details, such as the health score. The
+  demo fleet includes two motors with a developing bearing defect.
 - **Collect** — run a collection, see on the same strips which time ranges are waiting, being fetched
   or missing, and read the run history.
 - **Data** — choose what goes into a CSV file without touching the collected data (see below).
-- **Settings** — demo or vendor API, credentials, an optional daily schedule, and light or dark
-  colours, unless they should follow the system. The password is saved in your user folder and never
-  sent back to the page. If the base URL changes to a different server, the app asks for it again.
+- **Settings** — demo or vendor API, credentials, an optional daily schedule, which can go on after
+  the window is closed, and light or dark colours, unless they should follow the system. The
+  password goes to the macOS Keychain, the Windows Credential Manager or the keyring of a Linux
+  desktop, and is never sent back to the page. If none of them can be used, it is in a file in your
+  user folder, and the tab says so. If the base URL changes to a different server, the app asks for
+  the password again.
+- **New versions** — once there is data, the app asks whether it may look for a new version once a day.
+  If you agree, it asks GitHub, which sees your IP address, and one line below the tabs says when there
+  is one, with a link to its page. The app sends nothing about you or your data, and it neither
+  downloads nor installs anything. You can change your mind in Settings, where it also says when the
+  app last looked and what came out.
 - **Language** — English or French, chosen in the top bar and remembered with the settings
   (English on first launch). Numbers and dates follow the chosen language rather than the computer's
   or the browser's: `2,80` and `8 nov. 2026, 13:30` in French. Console and log output always use a
@@ -67,6 +76,46 @@ Files are written as UTF-8 CSV, comma-separated with a decimal point or semicolo
 decimal comma for Excel in Turkish, French or German. Nothing is deleted from the database:
 filters apply at export time, and manual exclusions are stored separately with their reasons.
 
+### Forecast
+
+If the RMS velocity or the temperature of a monitor keeps rising, the Monitors tab says when its state
+will get worse, for example *Reaches the caution limit in about 3 to 5 weeks*. It compares the last
+four weeks. The typical value of a week is the median of its daily medians, so daily and weekly cycles,
+outliers and gaps hardly matter. The range covers two ways in which it can go on:
+
+- **at the latest**, the value keeps rising by the smallest amount that it rose from one week to the next;
+- **at the earliest**, it keeps rising by the largest percentage that it rose from one week to the next,
+  starting from the highest day of the last week.
+
+There is no forecast if a week was not higher than the one before, if one of the weeks has values on
+fewer than four days, if the newest value is more than a week old, or if the limit is reached already
+or more than eight weeks away. Limits that the vendor does not report are skipped. The time range on
+the screen makes no difference, but time ranges that you left out by hand do not count. So after a
+repair, leave out the time before it, and the forecast starts afresh.
+
+**How often is it right?** `LimitForecastBacktestTest` makes forecasts from the data up to a day and
+then looks up when the limit was really reached, which is the first day whose median is not below it.
+These are the results for the velocity of 100 synthetic motors that wear out:
+
+| Range ends after | Forecasts | Limit reached in the range | Earlier | Later | Never |
+|---|---:|---:|---:|---:|---:|
+| 1 or 2 weeks | 1,024 | 84 % | 0 % | 3 % | 13 % |
+| 3 or 4 weeks | 1,018 | 72 % | 0 % | 1 % | 27 % |
+| 5 or 6 weeks | 890 | 65 % | 0 % | 1 % | 34 % |
+| 7 or 8 weeks | 635 | 63 % | 2 % | 0 % | 34 % |
+| All | 3,567 | 72 % | 1 % | 1 % | 26 % |
+
+- *Never* is that frequent because the wear of a synthetic motor stops at 100 %, often below the next
+  limit. In the demo, too, a motor heads for a warning limit that it will not reach.
+- One to four weeks before a limit was reached, there was a forecast on 77 % of the days.
+- The temperature of the synthetic motors hardly ever reaches its limits of 60, 70 and 80 °C, so it was
+  tested with 48, 51 and 54 °C. The limit was then reached in the range in 99 % of the cases, but there
+  was a forecast on only 30 % of the days, because the temperature rises slowly.
+- Healthy motors had no forecast at all.
+
+These are **synthetic data**. The forecast extends a trend; it is **not a validated model of the
+remaining useful life**, and real machines wear out less regularly.
+
 ### Download and run
 
 The [releases](https://github.com/EfeCaginYildirim/sensor_data_collector/releases) page has a package
@@ -87,21 +136,30 @@ to download, up to 60 MB unpacked). The [changelog](CHANGELOG.md) says what is n
   `sudo apt install ./SensorDataCollector-*-linux-x64.deb` and open *Sensor Data Collector* from
   the menu. On other systems, unpack the `.tar.gz` and start `SensorDataCollector/bin/SensorDataCollector`.
   Its window needs glibc 2.34, GTK 3 and WebKitGTK (`webkit2gtk4.1` on Fedora); without them, the app
-  opens in your browser.
+  opens in your browser. To keep the password in the keyring, it needs the command `secret-tool`
+  (`libsecret` on Fedora), which the `.deb` installs by itself.
 - **Intel Macs**: there is no package, but the jar runs there too, as shown at the top.
 
 Closing the window quits the app, and with it the daily schedule; if a collection is running, the
-app asks first. Double-clicking the app again while it runs brings its window back. The window opens
-where you left it. Logs are in the `logs` folder of the data folder shown in Settings.
+app asks first. If the daily collection should go on, choose **Also after the window is closed** in
+the settings. Closing the window then leaves an icon in the menu bar of macOS or near the clock of
+Windows. The system may hide it behind an arrow; on macOS, a click on the app in the Dock opens the
+window, too. The icon's menu shows the next collection and how the last one went, and opens or quits
+the app. On Linux, the window is minimized instead, and closing it once more from the dock or the
+taskbar quits the app. The app does not start with the computer. Double-clicking the app again while
+it runs brings its window back. The window opens where you left it. Logs are in the `logs` folder of
+the data folder shown in Settings.
 
 Started from the jar (`java -jar … ui`), the app opens in your browser instead: one jar runs on
-every system, but the window needs a library made for each of them. Stop it with
-**Settings > Quit app** or Ctrl+C.
+every system, but the window needs a library made for each of them, and so does the Credential Manager
+of Windows. Stop it with **Settings > Quit app** or Ctrl+C.
 
 The packages are built and tested on GitHub's Windows, macOS and Ubuntu runners: each one is opened
 like a double-click would, its window has to show the UI, a demo collection runs, a dataset is saved
-through the system's dialog, and closing the window has to end the app
-(`packaging/smoke-test.sh`). To build one yourself on the target OS, with a JDK 21:
+through the system's dialog, a password has to go to the system's credential store, the look for a new
+version has to reach GitHub, the app has to go on without its window if it should, and otherwise closing
+the window has to end it (`packaging/smoke-test.sh`).
+To build one yourself on the target OS, with a JDK 21:
 `mvn package -DskipTests && packaging/package.sh target/sensor-data-collector.jar 2.1.0 dist`.
 
 ### Inside the app
@@ -109,13 +167,15 @@ through the system's dialog, and closing the window has to end the app
 It is deliberately light: no framework, no library and no build step for the front end. Data and
 settings live in the platform's app-data folder (`%APPDATA%\SensorDataCollector` on Windows,
 `~/Library/Application Support/SensorDataCollector` on macOS, `~/.local/share/sensor-data-collector`
-on Linux), in one embedded H2 file per mode.
+on Linux), in one embedded H2 file per mode. Only the password is somewhere else, see
+[SECURITY.md](SECURITY.md).
 
 The page comes from a small web server inside the app that only listens on `127.0.0.1`. The link
 the app opens works only once: its random 256-bit token is exchanged for an `HttpOnly`,
 `SameSite=Strict` cookie. Requests with a foreign `Host` header (DNS rebinding), cross-origin or
 non-JSON writes are refused, and a strict Content-Security-Policy allows only the app's own
-scripts. The window shows nothing but these pages: other addresses and pop-ups are blocked.
+scripts. The window shows nothing but these pages: other addresses and pop-ups are blocked, and the
+page of a new version opens in your browser.
 
 ## The demo on the console
 
@@ -183,11 +243,15 @@ flowchart LR
 | Retry only what can succeed: **408, 429, 5xx, I/O** with jittered exponential backoff; 429 honours `Retry-After`; other 4xx fail fast | Repeating a bad request only adds load. |
 | **One re-login on 401**, shared by all concurrent callers | Token expiry during a long backfill should not fail the run or cause a login storm. |
 | **Virtual threads + `Semaphore`** instead of a fixed thread pool | Blocking code stays readable, and the limit is expressed as what matters: in-flight requests. |
-| **Daily scheduler that recomputes the next local run time** | A fixed 24 h period drifts by an hour across DST, and `scheduleAtFixedRate` silently stops after one uncaught exception. |
+| **Daily scheduler that recomputes the next local run time** and looks at the clock every minute | A fixed 24 h period drifts by an hour across DST, and `scheduleAtFixedRate` silently stops after one uncaught exception. Java's timers stand still while the computer sleeps, so a single long wait would end hours late on a laptop. |
 | **`run` as a one-shot command with exit codes** next to `daemon` | Lets cron / Windows Task Scheduler own scheduling, retries and alerting. |
 | **Two databases, one code path:** SQL Server for production, embedded **H2** for the desktop, the demo and tests | H2 runs in MSSQLServer mode, so inserts, deletes and selects are shared; only the DDL and two upserts differ (`SqlDialect`). The embedded store is a single file and needs no server. |
+| Forecast from **weekly medians, as a range of weeks**, instead of a regression line and a date | In a prototype, a least-squares line was slightly better on clean data. But outliers cost it a tenth of its forecasts, for a motor that stands still at weekends it had none, and it took a sudden step for a trend more often. A single date would look more certain than it is. |
 | **Local web UI in a native window** (SWT) instead of Swing/JavaFX or Electron | One UI for the window and the browser: the JDK's HTTP server and plain HTML/JS. The window uses the web engine the system already has (WebKit or WebView2), so it adds less than 3 MB to the download, and the packaged runtime does not need `java.desktop`. |
-| No connection pool, no logging framework, no Mockito | One writer and a few connections per day do not need a pool; `System.Logger` + JUL is enough; hand-written fakes test more than mocks. The only runtime dependencies are Jackson, the SQL Server driver and H2, plus SWT for the window. |
+| API password in the **system's credential store**, through the commands `security` and `secret-tool`, and JNA on Windows | A settings file also ends up in backups and synced folders. An app without a certificate from Apple loses its own Keychain entries with every update, but not those of the command. No command of Windows gives a saved password back, so JNA calls the system's functions there, which adds 0.3 MB to that package only. The command line still takes the password from the environment: on a server, nobody can unlock a keyring. |
+| The app **asks before it looks for a new version**, and Java does it, not the page | GitHub sees the IP address of whoever asks, so that is up to the user. The page may only talk to the app, and its strict Content-Security-Policy stays as it is. The app uses GitHub's API although it answers only 60 requests per hour and IP address: the normal page of the latest release has no such limit, but it sets cookies and is not made for programs. The time is saved before the app asks, so neither a restart nor a failure leads to a second look on the same day. |
+| The daily collection goes on **in the same process, with an icon**, instead of a job of the system's scheduler that starts `run` | Only one process may open the H2 file, and the icon shows that the app is running. A job would also work after a restart without anybody opening the app. But the app could not open while the job is running, nobody would see a failure, and the job would stay behind when the app is deleted or moved. A day without the app costs nothing, because the next collection fetches what is missing. Linux has no icon, because SWT's are invisible under Wayland. |
+| No connection pool, no logging framework, no Mockito | One writer and a few connections per day do not need a pool; `System.Logger` + JUL is enough; hand-written fakes test more than mocks. The only runtime dependencies are Jackson, the SQL Server driver and H2, plus SWT for the window and JNA on Windows. |
 
 ## Benchmark
 
@@ -227,10 +291,10 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 407 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+The suite has 685 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
 95 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
 tries it out in the finished package.
-Another 94 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
+Another 122 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
 the engine of the app's window on macOS and Linux, and in Chromium, the one on Windows: the first
 collection, strips, filters, leaving out a range by dragging or by keyboard, CSV export, saved
 selections, settings, errors, light and dark colours, both languages and narrow windows. They also
@@ -243,13 +307,21 @@ fail if the page logs an error. Examples of what the tests pin down:
 - a daemon stopped during a run finishes that run first, tested with a real process and SIGTERM;
 - a misspelled option or configuration key is an error, not a silent default;
 - a CSV file has exactly the rows that the page announced;
+- the forecasts come true as often as this file says;
 - the change filter never drops a monitor's first or last row;
+- the password is never an argument of a command, where other programs could see it, does not follow a
+  redirect to another server, and only leaves the settings file once the credential store has given it back;
+- GitHub is not asked for a new version before the user agrees, and after that at most once a day, also
+  after a restart or a failure; nothing but a version number gets from its answer to the page;
 - the open strips belong to the monitor clicked last, however late the answer for an earlier one arrives;
 - English and French have the same texts with the same placeholders, and no English is left in French;
 - the UI API refuses foreign `Host` headers, cross-site writes, missing sessions and path traversal;
-- closing the window ends the app at once, even while a collection waits for the network;
+- closing the window ends the app at once, even while a collection waits for the network, unless the user
+  wants the daily collection to go on; then another version that is started takes over,
+  but never during a collection;
 - in-flight requests never exceed the configured limit, and retry jitter is safe to share between them;
-- the scheduler stays at 09:00 local time across DST and survives an `Error` thrown by a run.
+- the scheduler stays at 09:00 local time across DST, survives an `Error` thrown by a run, and makes up
+  for a run that was due while the computer slept.
 
 The first commit after the original code (`test: characterize …`) adds tests that **fail** against
 the original implementation, documenting two of the bugs before the rewrite fixed them.
@@ -260,6 +332,7 @@ mvn -Pui-tests test                         # UI tests in WebKit; the first run 
 mvn -Pui-tests test -Dui.browser=chromium   # the same in Chromium
 docker compose up --detach --wait db        # a SQL Server for the next line
 mvn test -Dtest='SqlServer*IT'              # the repository's tests on SQL Server
+mvn test -Dtest=SystemCredentialStoreIT -Dreal-store=true   # the credential store of this computer
 mvn javadoc:javadoc                         # API docs in target/site/apidocs
 ```
 
@@ -325,8 +398,11 @@ Invalid configuration is reported all at once, with every problem listed, includ
 ```
 src/main/java/io/github/efecaginyildirim/collector/
 ├── app/          CLI, DesktopApp (life cycle), logging
-├── window/       AppWindow, SwtWindow, WindowPlace, WindowText
+├── window/       AppWindow, SwtWindow, WindowPlace, WindowText, Background
 ├── ui/           UiServer, UiApi, CollectorService, SettingsStore, PresetStore, ProgressTracker, SingleInstance
+├── credential/   CredentialStore, MacKeychain, WindowsCredentialManager, SecretService, SystemTool
+├── forecast/     LimitForecast, MonitorForecast
+├── update/       UpdateCheck, GitHubReleases, Version
 ├── dataset/      DatasetSpec, DatasetPipeline, ExcludeRule, ChangeFilter, Sampling, CsvWriter
 ├── collect/      CollectionJob, RunListener, DailyScheduler, WindowPlanner, RunReport
 ├── api/          MonitoringApi, HttpMonitoringApi, RetryPolicy, ApiJsonMapper
@@ -361,6 +437,16 @@ version in `pom.xml` and starts a new section in the changelog.
   on Linux.
 - The synthetic signal model is intentionally simple — good enough to exercise the pipeline and
   show a degrading bearing, not a physical simulation.
+- The [forecast](#forecast) was only ever tested on that model. It takes every rise for wear, also that
+  of the temperature in spring. By chance, four weeks are in rising order in 1 of 24 cases, so a value
+  that only scatters right below a limit can get a forecast, too. A weak trend can make the forecast
+  come and go from day to day. No forecast does not mean that all is well: a measurement that rises
+  unevenly has none, and it can reach a limit before the one that is announced.
+- On Linux, the password was only tried with the keyring of GNOME, not with the one of KDE.
+- On Linux, going on with a minimized window was only tried under X11, not under Wayland.
+- The look for a new version can fail for a day: in a large network, many people share the 60 requests
+  per hour that GitHub answers, and the app does not use the proxy settings of the system. Only the
+  Settings tab says so.
 
 ## License
 

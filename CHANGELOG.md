@@ -3,6 +3,52 @@
 What changes for the people who use the app or the collector. Dates and downloads are on the
 [releases page](https://github.com/EfeCaginYildirim/sensor_data_collector/releases).
 
+## 2.3.0
+
+### Added
+
+- The Monitors tab says when the state of a monitor is going to get worse, for example “Reaches the
+  caution limit in about 3 to 5 weeks”. For this, the velocity or the temperature must have risen for
+  four weeks. Time ranges that you left out by hand do not count. This is an estimate, not a validated
+  model: the [README](https://github.com/EfeCaginYildirim/sensor_data_collector#forecast) says how it is
+  made and how often it was right on synthetic data.
+- The app can tell you when there is a new version. It asks first whether it may look for one once a
+  day, because GitHub sees your IP address then. It sends nothing about you or your data, and it does
+  not download or install anything: a line below the tabs leads to the page of the new version. You
+  can change your mind in the settings.
+- The daily collection can go on after you close the window. This is off until you choose it in the
+  settings, below the daily collection. On macOS and Windows, an icon in the menu bar or near the clock
+  then shows that the app is still running. Its menu says when the next collection is and how the last one
+  went, and it opens or quits the app. On Linux, the window is only minimized. After a restart of the
+  computer, you have to open the app once.
+
+### Changed
+
+- The desktop app needs less memory: on a Mac with 18 GB, about 195 MB instead of 255 MB.
+- The password for the vendor's API is no longer in plain text in the settings file, but in the macOS
+  Keychain, the Windows Credential Manager or the keyring of a Linux desktop. A password that is saved
+  already moves there by itself when the app starts. If the system has no such store, everything stays
+  as it was, and the Settings tab says so. [SECURITY.md](https://github.com/EfeCaginYildirim/sensor_data_collector/blob/main/SECURITY.md)
+  says what this protects against and what it does not. If you go back to an older version, you have to
+  enter the password again.
+- The Debian package installs `libsecret-tools`, too. With the `.tar.gz` for Linux, the app needs the
+  command `secret-tool` to use the keyring.
+- The app and the command line no longer follow redirects of the vendor's API. If there is one, the
+  message says where it leads to, so that you can enter the right base URL.
+
+### Fixed
+
+- The password for the vendor's API only goes to the server that you enter. Before, that server could
+  redirect the login to another one, and the password went along.
+- If a login fails, the message no longer has the server's answer in it. A server can repeat the
+  password there, and the message also goes to the log and the run history.
+- The daily collection is no longer hours late after the computer slept. If it was due in the meantime, it
+  starts within about a minute after the computer wakes up. The command `daemon` does the same.
+- In a small window, a menu on the Data tab could end out of sight if there was an error message above
+  it. Now the page scrolls to the menu.
+- If the vendor does not report one of the limits of a measurement, the others count all the same.
+  Before, the Monitors tab ignored them, too, and could call a monitor normal that was above one.
+
 ## 2.2.0
 
 ### Added

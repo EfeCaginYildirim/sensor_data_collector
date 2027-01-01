@@ -11,11 +11,15 @@ import io.github.efecaginyildirim.collector.collect.RunListener;
 import io.github.efecaginyildirim.collector.config.AppConfig;
 import io.github.efecaginyildirim.collector.config.AppConfig.CollectionConfig;
 import io.github.efecaginyildirim.collector.config.ConfigException;
+import io.github.efecaginyildirim.collector.credential.CredentialException;
+import io.github.efecaginyildirim.collector.credential.CredentialStore;
 import io.github.efecaginyildirim.collector.dataset.CsvWriter;
 import io.github.efecaginyildirim.collector.dataset.DatasetPipeline;
 import io.github.efecaginyildirim.collector.dataset.DatasetSpec;
 import io.github.efecaginyildirim.collector.fakeapi.FakeMonitoringServer;
 import io.github.efecaginyildirim.collector.fakeapi.SyntheticFleet;
+import io.github.efecaginyildirim.collector.forecast.LimitForecast;
+import io.github.efecaginyildirim.collector.forecast.MonitorForecast;
 import io.github.efecaginyildirim.collector.model.ComputedFeature;
 import io.github.efecaginyildirim.collector.model.Plant;
 import io.github.efecaginyildirim.collector.persistence.DatasetQuery;
@@ -28,6 +32,7 @@ import io.github.efecaginyildirim.collector.persistence.RunHistory.RunRecord;
 import io.github.efecaginyildirim.collector.persistence.SampleExclusion;
 import io.github.efecaginyildirim.collector.time.TimeWindow;
 import io.github.efecaginyildirim.collector.ui.SettingsStore.Mode;
+import io.github.efecaginyildirim.collector.window.Background;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -46,12 +51,14 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -121,6 +128,7 @@ public final class CollectorService implements AutoCloseable {
     private final Clock clock;
     private final ProgressTracker progress = new ProgressTracker();
     private final ExecutorService runner = Executors.newSingleThreadExecutor(r -> new Thread(r, "collection-run"));
+    private final Thread passwordMove;
     final Object lock = new Object(); // not private, because a test has to hold it
 
     private boolean busy;
@@ -133,18 +141,31 @@ public final class CollectorService implements AutoCloseable {
     private DailyScheduler scheduler;
 
     /**
+     * A service that keeps the API password in the settings file.
+     *
      * @param dataDirectory where settings and databases are kept; created if missing
      * @param clock         source of "now" for collection and the demo scenario
      */
     public CollectorService(Path dataDirectory, Clock clock) {
+        this(dataDirectory, clock, Optional.empty());
+    }
+
+    /**
+     * @param dataDirectory where settings and databases are kept; created if missing
+     * @param clock         source of "now" for collection and the demo scenario
+     * @param credentials   the credential store of the system for the API password, if it has one
+     */
+    public CollectorService(Path dataDirectory, Clock clock, Optional<CredentialStore> credentials) {
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.settings = SettingsStore.in(dataDirectory);
+        this.settings = SettingsStore.in(dataDirectory, credentials);
         this.presets = new PresetStore(dataDirectory.resolve("presets.json"));
         synchronized (lock) {
             repositoryFor(SettingsStore.mode(settings.load()));
         }
         applySchedule();
+        // in the background, because the system may ask the user to unlock its store
+        this.passwordMove = Thread.ofPlatform().daemon().name("password-move").start(settings::movePassword);
     }
 
     // ─── Runs ────────────────────────────────────────────────────────────────────
@@ -184,6 +205,7 @@ public final class CollectorService implements AutoCloseable {
         } finally {
             synchronized (lock) {
                 busy = false;
+                job = null; // it knows the password, and the next run may be a day away
             }
         }
     }
@@ -202,6 +224,18 @@ public final class CollectorService implements AutoCloseable {
             return new Status(SettingsStore.mode(settings.load()), dataDirectory, busy, progress.snapshot().runId(),
                 scheduler == null ? Optional.empty() : scheduler.nextRunTime());
         }
+    }
+
+    /**
+     * @return when the app collects next and how the last collection went, if the user wants the daily collection
+     *         to go on after the window is closed
+     */
+    public Optional<Background> background() {
+        if (!Boolean.parseBoolean(settings.load().get(SettingsStore.BACKGROUND))) {
+            return Optional.empty();
+        }
+        return status().nextRun().map(next -> new Background(next, progress().lastStatus()
+            .or(() -> runs(1).stream().findFirst().map(RunRecord::status))));
     }
 
     // ─── Reads ───────────────────────────────────────────────────────────────────
@@ -251,6 +285,37 @@ public final class CollectorService implements AutoCloseable {
 
     private static void addSample(Map<Integer, Strip.Samples> samples, DatasetRow row, int column) {
         samples.computeIfAbsent(row.monitorId(), id -> new Strip.Samples()).add(row.time(), row.values().get(column));
+    }
+
+    /**
+     * Forecasts for all monitors, always from the last weeks. Samples that were left out by hand do not
+     * count, so that a sensor fault is not taken for wear, nor the time before a repair for that after it.
+     *
+     * @return for each monitor whose state is going to get worse soon, when and why
+     */
+    public List<MonitorForecast> forecasts() {
+        JdbcMotorDataRepository store = reader();
+        Instant now = clock.instant();
+        return store.monitors().stream().flatMap(monitor -> monitor.latestStatus().flatMap(latest ->
+            MonitorForecast.of(monitor.monitorId(), latest.status(), histories(store, monitor.monitorId(), now), now)).stream()).toList();
+    }
+
+    /** The recent values of the measurements that have limits, by time. */
+    private static Map<ComputedFeature, NavigableMap<Instant, Double>> histories(JdbcMotorDataRepository store, int monitorId, Instant now) {
+        Map<ComputedFeature, NavigableMap<Instant, Double>> histories = new EnumMap<>(ComputedFeature.class);
+        MonitorForecast.FEATURES.forEach(feature -> histories.put(feature, new TreeMap<>()));
+        List<SampleExclusion> exclusions = store.exclusions(List.of(monitorId));
+        TimeWindow window = new TimeWindow(now.minus(LimitForecast.LEAD), now.plus(Duration.ofDays(1)));
+        store.query(new DatasetQuery(List.of(monitorId), window, MonitorForecast.FEATURES), row -> {
+            if (exclusions.stream().noneMatch(exclusion -> exclusion.covers(monitorId, row.time()))) {
+                for (int i = 0; i < row.values().size(); i++) {
+                    if (row.values().get(i) != null) {
+                        histories.get(MonitorForecast.FEATURES.get(i)).put(row.time(), row.values().get(i));
+                    }
+                }
+            }
+        });
+        return histories;
     }
 
     // ─── Datasets ────────────────────────────────────────────────────────────────
@@ -395,13 +460,7 @@ public final class CollectorService implements AutoCloseable {
      * @return settings in display order
      */
     public Map<String, String> settingsForDisplay() {
-        Map<String, String> s = new LinkedHashMap<>(settings.load());
-        for (String key : SettingsStore.SECRET_KEYS) {
-            boolean set = !s.getOrDefault(key, "").isEmpty();
-            s.put(key, "");
-            s.put(key + "-set", String.valueOf(set));
-        }
-        return s;
+        return settings.forDisplay();
     }
 
     /**
@@ -438,6 +497,20 @@ public final class CollectorService implements AutoCloseable {
         return settings.setLanguage(language);
     }
 
+    /** @return whether the user wants the app to look for new versions */
+    public boolean updatesWanted() {
+        return Boolean.parseBoolean(settings.load().get(SettingsStore.UPDATES));
+    }
+
+    /**
+     * Saves on its own whether the app may look for new versions, for the question on the page.
+     *
+     * @param wanted the answer of the user
+     */
+    public void wantUpdates(boolean wanted) {
+        settings.put(SettingsStore.UPDATES, String.valueOf(wanted));
+    }
+
     /**
      * Checks that the API is reachable with the given (unsaved) changes applied to the current settings.
      *
@@ -460,7 +533,7 @@ public final class CollectorService implements AutoCloseable {
                 }
             } else {
                 AppConfig app = SettingsStore.apiConfig(s);
-                api = HttpMonitoringApi.create(app.api());
+                api = HttpMonitoringApi.create(app.api(), () -> settings.password(s));
                 config = app.collection();
             }
             Plant plant = api.fetchPlant(config.plantId());
@@ -470,7 +543,7 @@ public final class CollectorService implements AutoCloseable {
                 + ": " + found.size() + " of " + config.monitorIds().size() + " monitors found"
                 + (missing.isEmpty() ? "" : ", missing " + missing);
             return new ConnectionCheck(missing.isEmpty(), message, found, missing, List.of());
-        } catch (ApiException e) {
+        } catch (ApiException | CredentialException e) {
             return new ConnectionCheck(false, e.getMessage(), List.of(), List.of(), List.of());
         }
     }
@@ -501,7 +574,7 @@ public final class CollectorService implements AutoCloseable {
             return new CollectionJob(demoApi(s), repo, demoConfig(s), 8, clock, Optional.empty());
         }
         AppConfig app = SettingsStore.apiConfig(s);
-        return new CollectionJob(HttpMonitoringApi.create(app.api()), repo, app.collection(),
+        return new CollectionJob(HttpMonitoringApi.create(app.api(), () -> settings.password(s)), repo, app.collection(),
             app.api().maxConcurrentRequests(), clock, Optional.empty());
     }
 
@@ -523,7 +596,7 @@ public final class CollectorService implements AutoCloseable {
             }
             demoKey = key;
         }
-        return new HttpMonitoringApi(demoServer.baseUri(), "demo", "demo", HttpClient.newHttpClient(),
+        return new HttpMonitoringApi(demoServer.baseUri(), "demo", () -> "demo", HttpClient.newHttpClient(),
             Duration.ofSeconds(30), RetryPolicy.defaults(3), Thread::sleep, RetryPolicy.jitter());
     }
 
@@ -584,8 +657,12 @@ public final class CollectorService implements AutoCloseable {
             if (!runner.awaitTermination(30, TimeUnit.SECONDS)) { // normally immediate: only a database write may still run
                 runner.shutdownNow();
             }
+            if (!passwordMove.join(Duration.ofSeconds(2))) { // longer than it takes, unless the system waits for the user
+                passwordMove.interrupt();
+            }
         } catch (InterruptedException e) {
             runner.shutdownNow();
+            passwordMove.interrupt();
             Thread.currentThread().interrupt();
         }
         synchronized (lock) {

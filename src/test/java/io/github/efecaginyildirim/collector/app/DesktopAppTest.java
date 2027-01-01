@@ -1,6 +1,10 @@
 package io.github.efecaginyildirim.collector.app;
 
+import io.github.efecaginyildirim.collector.credential.FakeCredentialStore;
 import io.github.efecaginyildirim.collector.ui.SingleInstance;
+import io.github.efecaginyildirim.collector.update.Edition;
+import io.github.efecaginyildirim.collector.update.Releases;
+import io.github.efecaginyildirim.collector.update.Version;
 import io.github.efecaginyildirim.collector.window.AppWindow;
 import io.github.efecaginyildirim.collector.window.FakeWindow;
 import io.github.efecaginyildirim.collector.window.WindowToolkit;
@@ -8,6 +12,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -31,6 +37,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -46,6 +54,9 @@ class DesktopAppTest {
     @TempDir
     Path dir;
     final FakeWindow window = new FakeWindow();
+    final FakeCredentialStore keychain = new FakeCredentialStore();
+    final AtomicInteger looks = new AtomicInteger();
+    volatile Releases github = () -> new Version(2, 4, 0, true);
     final CompletableFuture<URI> browser = new CompletableFuture<>();
     final ByteArrayOutputStream console = new ByteArrayOutputStream();
     final List<CompletableFuture<Integer>> apps = new ArrayList<>();
@@ -105,6 +116,65 @@ class DesktopAppTest {
 
         assertTrue(ready.get(20, TimeUnit.SECONDS), "the start is quicker if neither waits for the other");
         assertEquals(303, get(window.awaitPage()).statusCode());
+    }
+
+    @Test
+    void thePasswordOfAnOlderVersionMovesToTheCredentialStore() throws Exception {
+        Files.writeString(dir.resolve("settings.properties"), "api.password=s3cret");
+
+        launchInWindow();
+        while (keychain.entries.isEmpty()) {
+            Thread.sleep(10);
+        }
+
+        assertEquals(List.of("s3cret"), List.copyOf(keychain.entries.values()));
+    }
+
+    @Test
+    void theAppLooksForANewVersionIfTheUserWantsThat() throws Exception {
+        Files.writeString(dir.resolve("settings.properties"), "updates.enabled=true");
+        launchInWindow();
+        URI page = window.awaitPage();
+
+        while (!send(page, "GET", "/api/status", "").body().contains("\"newer\":\"2.4.0\"")) {
+            Thread.sleep(10);
+        }
+
+        assertEquals(1, looks.get());
+        assertTrue(Files.exists(dir.resolve("update.properties")), "the next start knows about it");
+    }
+
+    @Test
+    void withoutTheConsentOfTheUserItNeverLooks() throws Exception {
+        CompletableFuture<Integer> app = launchInWindow();
+        assertTrue(send(window.awaitPage(), "GET", "/api/status", "").body().contains("\"updates\""));
+        window.close();
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
+
+        assertEquals(0, looks.get());
+    }
+
+    @Test
+    void closingTheAppGivesUpALookThatStillWaits() throws Exception {
+        Files.writeString(dir.resolve("settings.properties"), "updates.enabled=true");
+        CountDownLatch givenUp = new CountDownLatch(1);
+        github = () -> {
+            try {
+                new CountDownLatch(1).await(); // no answer
+                return null;
+            } finally {
+                givenUp.countDown();
+            }
+        };
+        CompletableFuture<Integer> app = launchInWindow();
+        while (looks.get() == 0) {
+            Thread.sleep(10);
+        }
+
+        window.close();
+
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
+        assertTrue(givenUp.await(20, TimeUnit.SECONDS));
     }
 
     @Test
@@ -189,6 +259,111 @@ class DesktopAppTest {
         assertFalse(browser.isDone());
     }
 
+    // ─── After the window is closed ──────────────────────────────────────────────
+
+    @ParameterizedTest
+    @CsvSource({"false, false", "true, false", "false, true"})
+    void closingTheWindowEndsTheAppUnlessTheUserWantsTheDailyCollectionToGoOn(String daily, String afterClosing) throws Exception {
+        Files.writeString(dir.resolve("settings.properties"), "schedule.enabled=" + daily + "\nui.background=" + afterClosing);
+        CompletableFuture<Integer> app = launchInWindow();
+        window.awaitPage();
+
+        window.pressCloseButton();
+
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void ifTheUserWantsThatTheAppGoesOnWithoutItsWindow() throws Exception {
+        goOnInBackground();
+        URI page = window.awaitPage();
+
+        window.pressCloseButton();
+
+        assertTrue(window.inBackground());
+        assertEquals(202, post(page, "/api/runs", "{}").statusCode(), "it still collects");
+        assertInstanceOf(SingleInstance.AlreadyRunning.class, SingleInstance.acquire(dir), "nobody else may open the database");
+        while (!window.host.get().background().orElseThrow().lastStatus().equals(Optional.of("SUCCESS"))) {
+            Thread.sleep(10);
+        }
+    }
+
+    @Test
+    void theIconKnowsTheLastCollectionFromBeforeTheStart() throws Exception {
+        CompletableFuture<Integer> app = goOnInBackground();
+        URI page = window.awaitPage();
+        assertEquals(Optional.empty(), window.host.get().background().orElseThrow().lastStatus());
+        post(page, "/api/runs", "{}");
+        while (window.host.get().collecting()) {
+            Thread.sleep(10);
+        }
+        window.close();
+        app.get(20, TimeUnit.SECONDS);
+
+        FakeWindow again = new FakeWindow();
+        launch(app(again));
+        again.awaitPage();
+
+        assertEquals(Optional.of("SUCCESS"), again.host.get().background().orElseThrow().lastStatus());
+        again.close();
+    }
+
+    @Test
+    void quittingEndsTheAppAlsoInTheBackground() throws Exception {
+        CompletableFuture<Integer> app = goOnInBackground();
+        URI page = window.awaitPage();
+        window.pressCloseButton();
+
+        post(page, "/api/shutdown", "{}");
+
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void aSecondLaunchBringsTheWindowBackFromTheBackground() throws Exception {
+        goOnInBackground();
+        window.awaitPage();
+        window.pressCloseButton();
+
+        assertEquals(0, app(h -> fail("no second window")).run());
+
+        assertFalse(window.inBackground());
+        URI page = window.host.get().newLink(); // what the window loads then
+        assertEquals(303, get(page).statusCode(), "it signs the window in again");
+    }
+
+    @Test
+    void anotherVersionTakesOverFromTheOneInTheBackground() throws Exception {
+        CompletableFuture<Integer> app = goOnInBackground();
+        URI page = window.awaitPage();
+        window.pressCloseButton();
+
+        post(page, "/api/window/show?version=9.9", ""); // what the next version does when it starts
+
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
+        FakeWindow next = new FakeWindow();
+        launch(app(next));
+        next.awaitPage();
+        next.close();
+    }
+
+    @Test
+    void settingsThatCannotBeReadLetTheWindowEndTheApp() throws Exception {
+        CompletableFuture<Integer> app = goOnInBackground();
+        window.awaitPage();
+        Files.delete(dir.resolve("settings.properties"));
+        Files.createDirectory(dir.resolve("settings.properties"));
+
+        window.pressCloseButton();
+
+        assertEquals(0, app.get(20, TimeUnit.SECONDS));
+    }
+
+    private CompletableFuture<Integer> goOnInBackground() throws IOException {
+        Files.writeString(dir.resolve("settings.properties"), "schedule.enabled=true\nui.background=true");
+        return launchInWindow();
+    }
+
     @Test
     void aSecondLaunchWhileTheFirstIsClosingWaitsAndThenStarts() throws Exception {
         SingleInstance first = ((SingleInstance.Acquired) SingleInstance.acquire(dir)).instance();
@@ -234,11 +409,11 @@ class DesktopAppTest {
             Files.writeString(dir.resolve("settings.properties"), "ui.language=fr");
             Duration patience = Duration.ofMillis(300);
 
-            CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), window, uri -> true, patience));
+            CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), around(uri -> true), window, patience));
             assertEquals(1, app.get(20, TimeUnit.SECONDS));
             assertTrue(window.failure.get().contains("ne répond pas"), window.failure.get());
 
-            DesktopApp inBrowser = new DesktopApp(dir, 0, out(), WindowToolkit.NONE, uri -> true, patience);
+            DesktopApp inBrowser = new DesktopApp(dir, 0, out(), around(uri -> true), WindowToolkit.NONE, patience);
             assertTrue(assertThrows(IOException.class, inBrowser::run).getMessage().contains("ne répond pas"));
         }
     }
@@ -331,10 +506,10 @@ class DesktopAppTest {
     @Test
     void whenNoBrowserOpensTheLinkIsPrinted() throws Exception {
         CountDownLatch asked = new CountDownLatch(1);
-        CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), WindowToolkit.NONE, uri -> {
+        CompletableFuture<Integer> app = launch(new DesktopApp(dir, 0, out(), around(uri -> {
             asked.countDown();
             return false;
-        }));
+        }), WindowToolkit.NONE));
         asked.await();
         while (!console().contains("?token=")) {
             Thread.sleep(10);
@@ -351,7 +526,7 @@ class DesktopAppTest {
         URI page = browser.get(20, TimeUnit.SECONDS);
         CompletableFuture<URI> reopened = new CompletableFuture<>();
 
-        assertEquals(0, new DesktopApp(dir, 0, out(), h -> fail("the running instance has no window"), reopened::complete).run());
+        assertEquals(0, new DesktopApp(dir, 0, out(), around(reopened::complete), h -> fail("the running instance has no window")).run());
 
         assertNotEquals(page, reopened.get(), "the first link may have been used already");
         assertEquals(202, post(reopened.get(), "/api/shutdown", "{}").statusCode());
@@ -391,10 +566,19 @@ class DesktopAppTest {
     }
 
     private DesktopApp app(WindowToolkit toolkit) {
-        return new DesktopApp(dir, 0, out(), toolkit, uri -> {
+        return new DesktopApp(dir, 0, out(), around(uri -> {
             browser.complete(uri);
             return true;
-        });
+        }), toolkit);
+    }
+
+    /** What the app finds around it here: nothing real. */
+    private DesktopApp.Surroundings around(Predicate<URI> openBrowser) {
+        return new DesktopApp.Surroundings(Optional.of(keychain), openBrowser,
+            Optional.of(new Edition(new Version(2, 3, 0, true), () -> {
+                looks.incrementAndGet();
+                return github.latest();
+            })));
     }
 
     private CompletableFuture<Integer> launch(DesktopApp app) {

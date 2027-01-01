@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ErrorUiTest extends AbstractUiTest {
 
     @ParameterizedTest
-    @CsvSource({"Monitors, monitors", "Monitors, strips?*", "Collect, runs?*", "Collect, progress",
+    @CsvSource({"Monitors, monitors", "Monitors, forecasts", "Monitors, strips?*", "Collect, runs?*", "Collect, progress",
         "Collect, strips?*", "Data, monitors", "Data, presets",
         "Data, dataset/preview", "Data, dataset/strips", "Settings, settings"})
     void aTabThatCannotBeLoadedSaysSoUntilItIsOpenedAgain(String tab, String request) throws Exception {
@@ -29,6 +29,18 @@ class ErrorUiTest extends AbstractUiTest {
         tab(tab).click();
         letThePageLook();
         assertThat(message()).isHidden();
+        expectFailedRequests();
+    }
+
+    @Test
+    void theStateOfTheMonitorsIsThereEvenWithoutTheForecasts() throws Exception {
+        collect();
+        breakRequests("forecasts");
+
+        open("Monitors");
+
+        assertThat(page.locator("#monitors-title")).hasText("2 of 6 monitors need attention");
+        assertThat(message()).hasText(DISK_FULL);
         expectFailedRequests();
     }
 

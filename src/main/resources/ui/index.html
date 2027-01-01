@@ -38,6 +38,19 @@
 
   <div class="notice" id="notice" role="alert" hidden></div>
 
+  <!-- New versions: takes no space as long as there is nothing to say -->
+  <div class="news idle" id="news">
+    <p id="news-text" role="status"></p>
+    <div id="news-question" hidden>
+      <button class="link" type="button" id="news-yes" aria-describedby="news-text" data-i18n="news.yes">Yes</button>
+      <button class="link" type="button" id="news-no" aria-describedby="news-text" data-i18n="news.no">No</button>
+    </div>
+    <div id="news-release" hidden>
+      <a class="link" target="_blank" rel="noopener noreferrer" data-release data-i18n="news.link">See what's new</a>
+      <button class="link" type="button" id="news-hide" data-i18n="news.hide">Hide</button>
+    </div>
+  </div>
+
   <main>
     <!-- Monitors -->
     <section class="view" id="view-monitors" role="tabpanel" aria-labelledby="tab-monitors" hidden>
@@ -258,7 +271,8 @@
             <div class="sixths" data-mode="api" hidden>
               <label class="full"><span data-i18n="settings.baseUrl">Base URL</span> <input name="api.base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="url"></label>
               <label class="half"><span data-i18n="settings.username">Username</span> <input name="api.username" autocomplete="username"></label>
-              <label class="half"><span data-i18n="settings.password">Password</span> <input name="api.password" type="password" autocomplete="current-password"></label>
+              <label class="half"><span data-i18n="settings.password">Password</span> <input name="api.password" type="password" autocomplete="current-password" aria-describedby="password-place"></label>
+              <p class="full meta" id="password-place"></p>
               <label><span data-i18n="settings.plant">Plant id</span> <input name="collection.plant-id" type="number" min="1"></label>
               <label class="wide"><span data-i18n="settings.monitorIds">Monitor ids</span> <input name="collection.monitor-ids" placeholder="11111, 22222, 33333"></label>
               <label class="half"><span data-i18n="settings.firstDay">First day to collect</span> <input name="collection.initial-start-date" type="date" placeholder="YYYY-MM-DD" data-i18n-placeholder="field.date"></label>
@@ -270,6 +284,10 @@
             <fieldset>
               <legend data-i18n="settings.schedule">Daily collection</legend>
               <label class="check"><input name="schedule.enabled" type="checkbox"> <span data-i18n="settings.daily">Collect every day while the app is open</span></label>
+              <div id="background" hidden>
+                <label class="check"><input name="ui.background" type="checkbox" aria-describedby="background-text"> <span data-i18n="settings.background">Also after the window is closed</span></label>
+                <p class="meta" id="background-text" data-i18n="settings.backgroundText">Closing the window then leaves an icon in the menu bar or near the clock, which opens or quits the app. On Linux, the window is minimized instead.</p>
+              </div>
               <div class="sixths">
                 <label><span data-i18n="settings.time">Time</span> <input name="schedule.daily-time" type="time" placeholder="HH:MM" data-i18n-placeholder="field.time" required></label>
                 <label class="wide"><span data-i18n="settings.zone">Time zone</span> <select name="schedule.zone" required></select></label>
@@ -282,6 +300,12 @@
                 <label><input type="radio" name="ui.colors" value="light"><span data-i18n="settings.light">Light</span></label>
                 <label><input type="radio" name="ui.colors" value="dark"><span data-i18n="settings.dark">Dark</span></label>
               </div>
+            </fieldset>
+            <fieldset class="updates" id="updates" hidden>
+              <legend data-i18n="settings.updates">New versions</legend>
+              <label class="check"><input name="updates.enabled" type="checkbox" aria-describedby="updates-text"> <span data-i18n="settings.look">Look for a new version once a day</span></label>
+              <p class="meta" id="updates-text" data-i18n="settings.lookText">The app asks GitHub, which sees your IP address. It sends nothing about you or your data, and it does not download or install anything.</p>
+              <p class="meta"><span id="updates-result"></span> <a class="link" id="updates-link" target="_blank" rel="noopener noreferrer" data-release data-i18n="news.link" hidden>See what's new</a></p>
             </fieldset>
             <h3 data-i18n="settings.folder">Data folder</h3>
             <p class="path" id="data-dir"></p>

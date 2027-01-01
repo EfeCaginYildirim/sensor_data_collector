@@ -5,6 +5,7 @@ import org.junit.jupiter.api.condition.DisabledIfEnvironmentVariable;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.net.URI;
@@ -32,6 +33,24 @@ class SwtWindowTest {
         "javascript:alert(1)", "data:text/html,hi", "not a url", ""})
     void theWindowShowsNothingElse(String location) {
         assertFalse(SwtWindow.belongsToApp(PAGE, location));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ // goes on, dialog, icons, full screen, in background
+        "false, false, true,  false, false, QUIT",
+        "false, false, false, false, false, QUIT",
+        "false, false, true,  true,  false, QUIT",
+        "true,  false, true,  false, false, HIDE",
+        "true,  false, true,  true,  false, LEAVE_FULL_SCREEN",
+        "true,  false, true,  false, true,  STAY",
+        "true,  false, false, false, false, MINIMIZE",
+        "true,  false, false, true,  false, MINIMIZE",
+        "true,  false, false, false, true,  QUIT",
+        "true,  true,  true,  false, false, STAY",
+        "false, true,  false, false, false, STAY"})
+    void whatTheCloseButtonDoes(boolean goesOn, boolean dialog, boolean icons, boolean fullScreen, boolean inBackground,
+                                SwtWindow.OnClose expected) {
+        assertEquals(expected, SwtWindow.onClose(goesOn, dialog, icons, fullScreen, inBackground));
     }
 
     @Test
@@ -71,6 +90,16 @@ class SwtWindowTest {
             @Override
             public boolean collecting() {
                 return false;
+            }
+
+            @Override
+            public URI newLink() {
+                return PAGE;
+            }
+
+            @Override
+            public Optional<Background> background() {
+                return Optional.empty();
             }
 
             @Override

@@ -118,6 +118,7 @@ option, optgroup { background: var(--field); color: var(--ink); }
 input[type="checkbox"], input[type="radio"] { flex: none; width: 1rem; height: 1rem; min-height: 0; margin: 0; padding: 0; accent-color: var(--pen); }
 
 .check { display: flex; align-items: center; gap: 0.5rem; min-height: 1.75rem; cursor: pointer; }
+.check:has(:disabled) { color: var(--steel); cursor: default; }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.5rem; }
 .fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.625rem 0.75rem; }
 .fields label, .panel label { display: grid; gap: 0.25rem; color: var(--steel); }
@@ -176,6 +177,11 @@ input[type="checkbox"], input[type="radio"] { flex: none; width: 1rem; height: 1
   color: var(--alarm);
   overflow-wrap: anywhere;
 }
+
+.news { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1rem; padding: 0.375rem var(--side); border-bottom: 1px solid var(--grid); }
+.news.idle { padding: 0; border: 0; }
+.news p { margin: 0; }
+.news div { display: flex; gap: 1rem; }
 
 main, .view, .stack { display: flex; flex: 1; flex-direction: column; }
 
@@ -346,11 +352,12 @@ stop.warning { stop-color: var(--warning); }
 .about { display: flex; flex: 1; align-items: center; gap: 0.5625rem; min-width: 7rem; }
 .about span, .facts span { display: block; }
 .facts { flex-basis: 100%; padding-top: 0.375rem; }
+.forecast { flex-basis: 100%; padding-top: 0.25rem; font-size: 0.75rem; }
 .rows { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 0 0.75rem; }
 .alert .num { font-weight: 700; }
 
 /* While looking back, the values of that time take the place of the current ones. */
-.past .about, .past .facts, .past .num { visibility: hidden; }
+.past .about, .past .facts, .past .forecast, .past .num { visibility: hidden; }
 .then { position: absolute; left: 0; top: 0; }
 
 .open { min-height: 9.25rem; border-bottom-color: var(--grid); }
@@ -437,6 +444,8 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .sixths .wide { grid-column: span 4; }
 .sixths .full { grid-column: 1 / -1; }
 .settings .segments { width: fit-content; margin-bottom: 1.5rem; }
+.updates { margin-bottom: 1.5rem; }
+#background { margin: 0 0 0.75rem 1.5rem; }
 .path { margin: 0; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 #problems { padding: 0.625rem var(--side); }
 #problems ul { margin: 0.25rem 0 0; padding-left: 1.125rem; }

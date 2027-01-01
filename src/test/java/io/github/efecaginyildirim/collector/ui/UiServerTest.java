@@ -49,7 +49,7 @@ class UiServerTest {
     @BeforeEach
     void start() throws Exception {
         service = new CollectorService(dir, CLOCK);
-        server = UiServer.start(service, 0, shutdownRequested::countDown, Optional.empty());
+        server = UiServer.start(service, Optional.empty(), 0, shutdownRequested::countDown, Optional.empty());
         HttpResponse<String> login = http.send(HttpRequest.newBuilder(server.newLink()).build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(303, login.statusCode());
         cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
@@ -218,6 +218,9 @@ class UiServerTest {
         assertEquals(400, get("/api/strips?feature=NOPE", cookie).statusCode());
         assertEquals(400, get("/api/strips?points=1", cookie).statusCode());
         assertEquals(400, get("/api/strips?from=yesterday", cookie).statusCode());
+
+        assertEquals(JSON.readTree("[{\"monitorId\": 1004, \"feature\": \"VRMSX\", \"limit\": \"warning\", \"from\": 3, \"to\": 7}]"),
+            json(get("/api/forecasts", cookie)), "only 1004 is getting worse");
 
         assertEquals(1, json(get("/api/monitors/1001/history", cookie)).size());
         JsonNode runs = json(get("/api/runs", cookie));

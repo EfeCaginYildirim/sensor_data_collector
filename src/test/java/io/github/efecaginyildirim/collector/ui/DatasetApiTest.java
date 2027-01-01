@@ -43,7 +43,7 @@ class DatasetApiTest {
     @BeforeEach
     void start() throws Exception {
         service = new CollectorService(dir, CLOCK);
-        server = UiServer.start(service, 0, () -> { }, Optional.empty());
+        server = UiServer.start(service, Optional.empty(), 0, () -> { }, Optional.empty());
         HttpResponse<String> login = http.send(HttpRequest.newBuilder(server.newLink()).build(), HttpResponse.BodyHandlers.ofString());
         cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
         assertEquals(CollectorService.StartResult.STARTED, service.startRun());
