@@ -236,7 +236,7 @@ final class DesktopApp {
         private final SettingsStore settings = SettingsStore.in(dataDirectory, around.credentials());
         private volatile CollectorService service;
         private Optional<UpdateCheck> updates = Optional.empty();
-        private UiServer server;
+        private volatile UiServer server;
         private boolean closed;
 
         Backend(Optional<SingleInstance> instance) {
@@ -304,6 +304,11 @@ final class DesktopApp {
         public boolean collecting() {
             CollectorService running = service;
             return running != null && running.status().running();
+        }
+
+        @Override
+        public URI newLink() {
+            return server.newLink();
         }
 
         @Override

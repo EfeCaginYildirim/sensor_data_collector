@@ -1,5 +1,6 @@
 package io.github.efecaginyildirim.collector.window;
 
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.Optional;
 
@@ -27,6 +28,9 @@ public interface WindowToolkit {
 
         /** @return whether a collection is running, so that the window asks before it closes */
         boolean collecting();
+
+        /** @return a link that signs the window in once more, when it comes back from the background */
+        URI newLink();
 
         /**
          * @return what the app's icon says after the window is closed, if the user wants the app to go on then;

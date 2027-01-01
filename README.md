@@ -290,10 +290,10 @@ brings its own:
   transaction boundaries. It shows what a database does not: the order of the statements, the size
   of the batches and that a save closes its connection, also after an error.
 
-The suite has 639 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
+The suite has 685 tests and runs in under a minute; GitHub runs it on Linux and on Windows. It covers
 95 % of the lines, leaving out the native window: that needs a screen, so `packaging/smoke-test.sh`
 tries it out in the finished package.
-Another 120 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
+Another 122 **UI tests** (`src/ui-test`, with Playwright) use the page like a person does, in WebKit,
 the engine of the app's window on macOS and Linux, and in Chromium, the one on Windows: the first
 collection, strips, filters, leaving out a range by dragging or by keyboard, CSV export, saved
 selections, settings, errors, light and dark colours, both languages and narrow windows. They also
@@ -316,7 +316,8 @@ fail if the page logs an error. Examples of what the tests pin down:
 - English and French have the same texts with the same placeholders, and no English is left in French;
 - the UI API refuses foreign `Host` headers, cross-site writes, missing sessions and path traversal;
 - closing the window ends the app at once, even while a collection waits for the network, unless the user
-  wants the daily collection to go on; then another version that is started takes over;
+  wants the daily collection to go on; then another version that is started takes over,
+  but never during a collection;
 - in-flight requests never exceed the configured limit, and retry jitter is safe to share between them;
 - the scheduler stays at 09:00 local time across DST, survives an `Error` thrown by a run, and makes up
   for a run that was due while the computer slept.

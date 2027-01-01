@@ -328,6 +328,8 @@ class DesktopAppTest {
         assertEquals(0, app(h -> fail("no second window")).run());
 
         assertFalse(window.inBackground());
+        URI page = window.host.get().newLink(); // what the window loads then
+        assertEquals(303, get(page).statusCode(), "it signs the window in again");
     }
 
     @Test

@@ -205,6 +205,7 @@ public final class CollectorService implements AutoCloseable {
         } finally {
             synchronized (lock) {
                 busy = false;
+                job = null; // it knows the password, and the next run may be a day away
             }
         }
     }

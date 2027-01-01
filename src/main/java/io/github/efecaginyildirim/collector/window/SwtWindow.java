@@ -76,7 +76,9 @@ final class SwtWindow implements AppWindow {
     private WindowPlace place;
     private Menu iconMenu;
     private int openDialogs;
-    private boolean loaded;
+    private boolean loaded; // whether it shows the page now
+    private boolean worked; // whether it has ever shown the page
+    private boolean leavingFullScreen; // to go into the background after that
     private TrayItem icon; // in the menu bar or next to the clock, only while the app is in the background
     private volatile boolean inBackground;
     private boolean explained; // whether the icon has said that the app is still running
@@ -114,7 +116,9 @@ final class SwtWindow implements AppWindow {
         }
         shell.addListener(SWT.Close, this::closeButton);
         display.addListener(SWT.Close, this::quitBySystem);
-        display.addListener(SWT.Activate, e -> comeBack("")); // a click on the icon in the Dock
+        if (MACOS) { // a click on the icon in the Dock; elsewhere, already a click on the other icon could count
+            display.addListener(SWT.Activate, e -> comeBack(""));
+        }
         Listener inUse = e -> inBackground = icon != null;
         shell.addListener(SWT.Activate, inUse);
         shell.addListener(SWT.Deiconify, inUse);
@@ -135,6 +139,7 @@ final class SwtWindow implements AppWindow {
         browser.addProgressListener(ProgressListener.completedAdapter(e -> {
             if (!loaded && !browser.getUrl().equals(EMPTY_PAGE)) {
                 loaded = true;
+                worked = true;
                 browser.setVisible(true);
                 browser.setFocus();
             }
@@ -202,7 +207,7 @@ final class SwtWindow implements AppWindow {
                 }
             } catch (RuntimeException | SWTError e) { // from WebView2, which goes on starting after its constructor
                 LOG.log(System.Logger.Level.ERROR, "the web view failed", e);
-                if (!loaded && icon == null) {
+                if (!worked) {
                     fail(text(WindowText.WEB_VIEW_FAILED, e.getMessage()));
                 }
             }
@@ -219,6 +224,7 @@ final class SwtWindow implements AppWindow {
     public void toFront() {
         later(() -> {
             comeBack("");
+            leavingFullScreen = false;
             inBackground = false;
             shell.setMinimized(false);
             shell.forceActive();
@@ -321,9 +327,31 @@ final class SwtWindow implements AppWindow {
 
     /** The window's close button, Cmd+W or Alt+F4. */
     private void closeButton(Event event) {
-        event.doit = icon == null && !goOnWithoutWindow() && mayClose();
-        if (event.doit) {
-            closeNow();
+        boolean goesOn = !page.equals(URI.create(EMPTY_PAGE)) && host.background().isPresent();
+        Tray tray = LINUX ? null : display.getSystemTray(); // SWT's icons for Linux are invisible under Wayland
+        event.doit = false;
+        switch (onClose(goesOn, openDialogs > 0, tray != null, shell.getFullScreen(), inBackground)) {
+            case STAY -> { }
+            case HIDE -> goIntoBackground(tray);
+            case LEAVE_FULL_SCREEN -> {
+                leavingFullScreen = true;
+                shell.setFullScreen(false);
+                display.timerExec(1000, () -> {
+                    if (leavingFullScreen && !shell.isDisposed() && icon == null) {
+                        goIntoBackground(tray);
+                    }
+                });
+            }
+            case MINIMIZE -> {
+                shell.setMinimized(true);
+                inBackground = true;
+            }
+            case QUIT -> {
+                event.doit = mayClose();
+                if (event.doit) {
+                    closeNow();
+                }
+            }
         }
     }
 
@@ -350,6 +378,7 @@ final class SwtWindow implements AppWindow {
         if (!host.collecting()) {
             return true;
         }
+        leavingFullScreen = false;
         comeBack(""); // without its window, the question could be behind those of other apps
         return ask(WindowText.QUIT_WHILE_COLLECTING, WindowText.QUIT, WindowText.CANCEL);
     }
@@ -371,32 +400,8 @@ final class SwtWindow implements AppWindow {
 
     // ─── Going on in the background ──────────────────────────────────────────────
 
-    /** @return whether the app goes on, because the user wants that */
-    private boolean goOnWithoutWindow() {
-        if (!loaded || openDialogs > 0 || host.background().isEmpty()) {
-            return false;
-        }
-        Tray tray = LINUX ? null : display.getSystemTray(); // SWT's icons for Linux are invisible under Wayland
-        if (tray == null) {
-            if (inBackground) { // closed once more, from the dock or the taskbar
-                return false;
-            }
-            shell.setMinimized(true);
-            inBackground = true;
-        } else if (shell.getFullScreen()) { // macOS would leave an empty screen behind
-            shell.setFullScreen(false);
-            display.timerExec(1000, () -> {
-                if (!shell.isDisposed() && icon == null) {
-                    goIntoBackground(tray);
-                }
-            });
-        } else {
-            goIntoBackground(tray);
-        }
-        return true;
-    }
-
     private void goIntoBackground(Tray tray) {
+        leavingFullScreen = false;
         rememberPlace();
         savePlace();
         icon = new TrayItem(tray, SWT.NONE);
@@ -493,8 +498,10 @@ final class SwtWindow implements AppWindow {
         }
         removeIcon();
         inBackground = false;
-        browser.setUrl(page.resolve("/" + place).toString()); // the web view is still signed in
+        page = host.newLink();
+        browser.setUrl(page + place);
         shell.setVisible(true);
+        shell.setMinimized(false); // on Windows, one can close a minimized window from the taskbar
         shell.forceActive();
     }
 
@@ -673,6 +680,41 @@ final class SwtWindow implements AppWindow {
     }
 
     // ─── Rules that need no screen ───────────────────────────────────────────────
+
+    /** What closing the window leads to. */
+    enum OnClose {
+        /** Nothing: a dialog is open, or the window is closed already. */
+        STAY,
+        /** The app goes on with its icon. */
+        HIDE,
+        /** The same, but first it leaves the full screen, because macOS would keep an empty one. */
+        LEAVE_FULL_SCREEN,
+        /** The app goes on in the dock or the taskbar. */
+        MINIMIZE,
+        /** The app ends. */
+        QUIT
+    }
+
+    /**
+     * @param goesOn       whether the user wants the daily collection to go on
+     * @param dialog       whether a dialog is open, which would then wait for ever
+     * @param icons        whether the system has a place for the app's icon
+     * @param fullScreen   whether the window fills the screen
+     * @param inBackground whether the app goes on without its window already
+     * @return what the close button does
+     */
+    static OnClose onClose(boolean goesOn, boolean dialog, boolean icons, boolean fullScreen, boolean inBackground) {
+        if (dialog) {
+            return OnClose.STAY;
+        }
+        if (!goesOn) {
+            return OnClose.QUIT;
+        }
+        if (!icons) { // closed once more, from the dock or the taskbar: then the user means it
+            return inBackground ? OnClose.QUIT : OnClose.MINIMIZE;
+        }
+        return inBackground ? OnClose.STAY : fullScreen ? OnClose.LEAVE_FULL_SCREEN : OnClose.HIDE;
+    }
 
     /** @return whether a link leads to the app's own server; the window shows nothing else */
     static boolean belongsToApp(URI page, String location) {

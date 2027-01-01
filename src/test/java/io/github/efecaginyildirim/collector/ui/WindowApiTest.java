@@ -31,6 +31,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -250,6 +251,18 @@ class WindowApiTest {
         }
     }
 
+    @Test
+    void aCollectionInTheBackgroundIsNotInterruptedByAnotherVersion() throws Exception {
+        window.open(new BackgroundHost());
+        window.pressCloseButton();
+        assertEquals(List.of(), service.updateSettings(Map.of("demo.monitors", "100", "demo.history-days", "3650")));
+        service.startRun();
+
+        assertEquals(new RunningInstance.Shown(), RunningInstance.showWindow(server.sessionUri(), "9.9"));
+
+        assertTrue(service.status().running());
+    }
+
     /** An app that goes on after its window is closed. */
     private static final class BackgroundHost implements WindowToolkit.Host {
         @Override
@@ -275,6 +288,11 @@ class WindowApiTest {
         @Override
         public boolean collecting() {
             return false;
+        }
+
+        @Override
+        public URI newLink() {
+            return URI.create("http://127.0.0.1:1/");
         }
 
         @Override

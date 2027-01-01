@@ -27,6 +27,10 @@
   the file, delete that. Removing the app does not delete it.
 - The desktop UI listens on `127.0.0.1` only and requires the per-launch session token; see the
   "Desktop app" section of the README for the full list of protections.
+- If you choose that the daily collection goes on after the window is closed, the app keeps listening
+  there with the same token, and collects with the saved password, until you quit it with its icon or in
+  the settings. That can be weeks. If you start another version in the meantime, it takes over, unless
+  a collection is running.
 - The desktop app only looks for new versions if you agree, and at most once a day; the time of the last
   look is in `update.properties` in the data folder. It asks `api.github.com` for the latest release of
   this project, or the address that GitHub names if the project has moved. GitHub sees your IP address

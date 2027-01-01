@@ -16,7 +16,6 @@ What changes for the people who use the app or the collector. Dates and download
   day, because GitHub sees your IP address then. It sends nothing about you or your data, and it does
   not download or install anything: a line below the tabs leads to the page of the new version. You
   can change your mind in the settings.
-
 - The daily collection can go on after you close the window. This is off until you choose it in the
   settings, below the daily collection. On macOS and Windows, an icon in the menu bar or near the clock
   then shows that the app is still running. Its menu says when the next collection is and how the last one
