@@ -29,6 +29,12 @@ public interface WindowToolkit {
         boolean collecting();
 
         /**
+         * @return what the app's icon says after the window is closed, if the user wants the app to go on then;
+         *         empty if closing the window ends it
+         */
+        Optional<Background> background();
+
+        /**
          * Closes everything behind the window. The window calls this before it is gone, because the
          * operating system may end the process right after that. Calling it again has no effect.
          */

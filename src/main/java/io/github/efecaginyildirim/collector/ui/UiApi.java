@@ -42,7 +42,7 @@ final class UiApi {
 
     private static final System.Logger LOG = System.getLogger(UiApi.class.getName());
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final String VERSION = Optional.ofNullable(UiApi.class.getPackage().getImplementationVersion()).orElse("dev");
+    static final String VERSION = Optional.ofNullable(UiApi.class.getPackage().getImplementationVersion()).orElse("dev");
     private static final Pattern MONITOR_PATH = Pattern.compile("^/api/monitors/(\\d{1,9})/history$");
     private static final Pattern EXCLUSION_PATH = Pattern.compile("^/api/exclusions/(\\d{1,18})$");
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm").withZone(ZoneOffset.UTC);
@@ -112,14 +112,7 @@ final class UiApi {
                 boolean removed = service.deletePreset(Http.queryParam(ex, "name").orElse(""));
                 Http.sendJson(ex, removed ? 200 : 404, JSON.createObjectNode().put("removed", removed));
             }
-            case "POST /api/window/show" -> {
-                window.ifPresent(AppWindow::toFront);
-                ObjectNode answer = JSON.createObjectNode().put("shown", window.isPresent());
-                if (window.isEmpty()) {
-                    answer.put("token", newLinkToken.get()); // of a link for the browser
-                }
-                Http.sendJson(ex, 200, answer);
-            }
+            case "POST /api/window/show" -> showWindow(ex);
             case "POST /api/shutdown" -> {
                 Http.sendJson(ex, 202, JSON.createObjectNode().put("stopping", true));
                 Thread.ofVirtual().start(onShutdownRequest);
@@ -129,6 +122,22 @@ final class UiApi {
     }
 
     // ─── Endpoints ───────────────────────────────────────────────────────────────
+
+    /** For a second launch. If that is another version, it takes over, unless the user is working with this one. */
+    private void showWindow(HttpExchange ex) throws IOException {
+        boolean sameVersion = Http.queryParam(ex, "version").orElse(VERSION).equals(VERSION);
+        if (!sameVersion && window.isPresent() && window.get().inBackground()) {
+            Http.sendJson(ex, 200, JSON.createObjectNode().put("shown", false).put("leaving", true));
+            Thread.ofVirtual().start(window.get()::close);
+            return;
+        }
+        window.ifPresent(AppWindow::toFront);
+        ObjectNode answer = JSON.createObjectNode().put("shown", window.isPresent());
+        if (window.isEmpty()) {
+            answer.put("token", newLinkToken.get()); // of a link for the browser
+        }
+        Http.sendJson(ex, 200, answer);
+    }
 
     private ObjectNode status() {
         ObjectNode n = UiJson.status(service.status(), VERSION, service.language(), window.isPresent());

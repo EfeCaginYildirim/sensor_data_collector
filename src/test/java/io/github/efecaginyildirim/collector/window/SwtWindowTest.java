@@ -74,6 +74,11 @@ class SwtWindowTest {
             }
 
             @Override
+            public Optional<Background> background() {
+                return Optional.empty();
+            }
+
+            @Override
             public void closing() { }
         }));
     }

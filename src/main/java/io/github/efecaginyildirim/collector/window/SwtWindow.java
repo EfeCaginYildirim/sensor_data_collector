@@ -12,25 +12,36 @@ import org.eclipse.swt.events.KeyListener;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Image;
+import org.eclipse.swt.graphics.ImageData;
+import org.eclipse.swt.graphics.ImageDataProvider;
 import org.eclipse.swt.graphics.ImageLoader;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.program.Program;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.FileDialog;
+import org.eclipse.swt.widgets.Label;
+import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
 import org.eclipse.swt.widgets.MessageBox;
 import org.eclipse.swt.widgets.Monitor;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.swt.widgets.ToolTip;
+import org.eclipse.swt.widgets.Tray;
+import org.eclipse.swt.widgets.TrayItem;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.ZonedDateTime;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -51,6 +62,7 @@ final class SwtWindow implements AppWindow {
 
     private static final String NAME = "Sensor Data Collector";
     private static final String WEBVIEW2_DOWNLOAD = "https://developer.microsoft.com/microsoft-edge/webview2/";
+    private static final String EMPTY_PAGE = "about:blank";
     private static final boolean MACOS = SWT.getPlatform().equals("cocoa");
     private static final boolean WINDOWS = SWT.getPlatform().equals("win32");
     private static final boolean LINUX = SWT.getPlatform().equals("gtk");
@@ -60,10 +72,14 @@ final class SwtWindow implements AppWindow {
     private final Display display;
     private final Shell shell;
     private final Browser browser;
-    private volatile URI page = URI.create("about:blank");
+    private volatile URI page = URI.create(EMPTY_PAGE);
     private WindowPlace place;
+    private Menu iconMenu;
     private int openDialogs;
     private boolean loaded;
+    private TrayItem icon; // in the menu bar or next to the clock, only while the app is in the background
+    private volatile boolean inBackground;
+    private boolean explained; // whether the icon has said that the app is still running
     private boolean ownColors; // whether the app has ever asked for light or dark
 
     private SwtWindow(Display display, Host host) {
@@ -98,6 +114,10 @@ final class SwtWindow implements AppWindow {
         }
         shell.addListener(SWT.Close, this::closeButton);
         display.addListener(SWT.Close, this::quitBySystem);
+        display.addListener(SWT.Activate, e -> comeBack("")); // a click on the icon in the Dock
+        Listener inUse = e -> inBackground = icon != null;
+        shell.addListener(SWT.Activate, inUse);
+        shell.addListener(SWT.Deiconify, inUse);
         Runnable translateMenus = createMenus(); // before the window opens: macOS takes them over when it becomes active
         if (LINUX) { // where the web view may be missing, and no window should flash up before the browser takes over
             browser = createBrowser();
@@ -113,7 +133,7 @@ final class SwtWindow implements AppWindow {
             browser.addKeyListener(KeyListener.keyPressedAdapter(this::undoOrRedo));
         }
         browser.addProgressListener(ProgressListener.completedAdapter(e -> {
-            if (!loaded) {
+            if (!loaded && !browser.getUrl().equals(EMPTY_PAGE)) {
                 loaded = true;
                 browser.setVisible(true);
                 browser.setFocus();
@@ -182,7 +202,7 @@ final class SwtWindow implements AppWindow {
                 }
             } catch (RuntimeException | SWTError e) { // from WebView2, which goes on starting after its constructor
                 LOG.log(System.Logger.Level.ERROR, "the web view failed", e);
-                if (!loaded) {
+                if (!loaded && icon == null) {
                     fail(text(WindowText.WEB_VIEW_FAILED, e.getMessage()));
                 }
             }
@@ -198,9 +218,16 @@ final class SwtWindow implements AppWindow {
     @Override
     public void toFront() {
         later(() -> {
+            comeBack("");
+            inBackground = false;
             shell.setMinimized(false);
             shell.forceActive();
         });
+    }
+
+    @Override
+    public boolean inBackground() {
+        return inBackground;
     }
 
     @Override
@@ -234,7 +261,7 @@ final class SwtWindow implements AppWindow {
 
     @Override
     public void requestClose() {
-        later(shell::close);
+        later(this::quit);
     }
 
     @Override
@@ -271,8 +298,8 @@ final class SwtWindow implements AppWindow {
     private void useColors() {
         String colors = host.colors();
         ownColors |= !colors.equals("system");
-        boolean dark = colors.equals("system") ? Display.isSystemDarkTheme() : colors.equals("dark");
-        shell.setBackground(dark ? new Color(0x13, 0x1a, 0x16) : new Color(0xfc, 0xfd, 0xfb)); // the page's paper
+        boolean dark = dark();
+        shell.setBackground(paper(dark));
         if (WINDOWS) {
             shell.setDarkThemePreferred(dark);
         } else if (ownColors) {
@@ -280,12 +307,29 @@ final class SwtWindow implements AppWindow {
         }
     }
 
+    private boolean dark() {
+        String colors = host.colors();
+        return colors.equals("system") ? Display.isSystemDarkTheme() : colors.equals("dark");
+    }
+
+    /** @return the page's paper */
+    private static Color paper(boolean dark) {
+        return dark ? new Color(0x13, 0x1a, 0x16) : new Color(0xfc, 0xfd, 0xfb);
+    }
+
     // ─── Closing ─────────────────────────────────────────────────────────────────
 
-    /** The window's close button, Alt+F4, or "Quit app" in the page. */
+    /** The window's close button, Cmd+W or Alt+F4. */
     private void closeButton(Event event) {
-        event.doit = mayClose();
+        event.doit = icon == null && !goOnWithoutWindow() && mayClose();
         if (event.doit) {
+            closeNow();
+        }
+    }
+
+    /** "Quit" in the page or in the menu of the icon. */
+    private void quit() {
+        if (mayClose()) {
             closeNow();
         }
     }
@@ -300,8 +344,14 @@ final class SwtWindow implements AppWindow {
 
     /** Not under an open dialog, which would then wait for ever; the Mac's menus still work while one is open. */
     private boolean mayClose() {
-        return openDialogs == 0
-            && (!host.collecting() || ask(WindowText.QUIT_WHILE_COLLECTING, WindowText.QUIT, WindowText.CANCEL));
+        if (openDialogs > 0) {
+            return false;
+        }
+        if (!host.collecting()) {
+            return true;
+        }
+        comeBack(""); // without its window, the question could be behind those of other apps
+        return ask(WindowText.QUIT_WHILE_COLLECTING, WindowText.QUIT, WindowText.CANCEL);
     }
 
     private void closeNow() {
@@ -309,6 +359,7 @@ final class SwtWindow implements AppWindow {
             return;
         }
         rememberPlace();
+        removeIcon();
         shell.setVisible(false); // at once, even if the database takes a moment to close
         savePlace();
         try {
@@ -318,11 +369,154 @@ final class SwtWindow implements AppWindow {
         }
     }
 
+    // ─── Going on in the background ──────────────────────────────────────────────
+
+    /** @return whether the app goes on, because the user wants that */
+    private boolean goOnWithoutWindow() {
+        if (!loaded || openDialogs > 0 || host.background().isEmpty()) {
+            return false;
+        }
+        Tray tray = LINUX ? null : display.getSystemTray(); // SWT's icons for Linux are invisible under Wayland
+        if (tray == null) {
+            if (inBackground) { // closed once more, from the dock or the taskbar
+                return false;
+            }
+            shell.setMinimized(true);
+            inBackground = true;
+        } else if (shell.getFullScreen()) { // macOS would leave an empty screen behind
+            shell.setFullScreen(false);
+            display.timerExec(1000, () -> {
+                if (!shell.isDisposed() && icon == null) {
+                    goIntoBackground(tray);
+                }
+            });
+        } else {
+            goIntoBackground(tray);
+        }
+        return true;
+    }
+
+    private void goIntoBackground(Tray tray) {
+        rememberPlace();
+        savePlace();
+        icon = new TrayItem(tray, SWT.NONE);
+        inBackground = true;
+        shell.setVisible(false);
+        loaded = false;
+        browser.setVisible(false);
+        browser.setUrl(EMPTY_PAGE); // the page would go on asking for news every second
+        Image image = new Image(display, (ImageDataProvider) SwtWindow::iconFor);
+        icon.addDisposeListener(e -> image.dispose());
+        icon.setImage(image);
+        icon.setToolTipText(NAME);
+        icon.addListener(SWT.MenuDetect, e -> showIconMenu());
+        if (WINDOWS) { // on the Mac, every click opens the menu
+            icon.addListener(SWT.Selection, e -> comeBack(""));
+        }
+        if (!explained) {
+            explained = true;
+            display.timerExec(500, this::explainIcon); // macOS needs a moment to find a place for the icon
+        }
+    }
+
+    private void explainIcon() {
+        if (icon == null) { // the window is back already
+            return;
+        }
+        if (WINDOWS) {
+            ToolTip message = new ToolTip(shell, SWT.BALLOON | SWT.ICON_INFORMATION);
+            message.setText(NAME);
+            message.setMessage(text(WindowText.STILL_RUNNING));
+            icon.addDisposeListener(e -> message.dispose());
+            icon.setToolTip(message);
+            message.setVisible(true);
+        } else { // SWT's own message on the Mac is white on light grey if the system is dark
+            showMessage(text(WindowText.STILL_RUNNING));
+        }
+    }
+
+    /** Says something in the corner below the menu bar for some seconds, without taking the keyboard away from anybody. */
+    private void showMessage(String text) {
+        Shell message = new Shell(display, SWT.NO_TRIM | SWT.ON_TOP | SWT.NO_FOCUS);
+        FillLayout margins = new FillLayout();
+        margins.marginWidth = 16;
+        margins.marginHeight = 12;
+        message.setLayout(margins);
+        Label label = new Label(message, SWT.WRAP);
+        label.setText(text);
+        boolean dark = dark();
+        for (Control part : List.of(message, label)) {
+            part.setBackground(paper(dark));
+            part.setForeground(dark ? new Color(0xe6, 0xec, 0xe7) : new Color(0x1c, 0x2a, 0x31));
+            part.addListener(SWT.MouseDown, e -> later(message::dispose));
+        }
+        Point size = message.computeSize(320, SWT.DEFAULT);
+        Rectangle screen = display.getPrimaryMonitor().getClientArea();
+        message.setBounds(screen.x + screen.width - size.x - 12, screen.y + 12, size.x, size.y);
+        message.setVisible(true);
+        icon.addDisposeListener(e -> message.dispose());
+        display.timerExec(10_000, message::dispose);
+    }
+
+    /** A new menu every time, because the times and the language in it change. */
+    private void showIconMenu() {
+        if (iconMenu != null) {
+            iconMenu.dispose();
+        }
+        iconMenu = new Menu(shell, SWT.POP_UP);
+        host.background().ifPresent(background -> {
+            notice(background.next(host.language(), ZonedDateTime.now()));
+            background.last(host.language()).ifPresent(this::notice);
+            new MenuItem(iconMenu, SWT.SEPARATOR);
+        });
+        command(WindowText.OPEN_APP, () -> comeBack(""));
+        command(WindowText.QUIT_APP, this::quit);
+        iconMenu.setVisible(true);
+    }
+
+    private void notice(String text) {
+        MenuItem item = new MenuItem(iconMenu, SWT.PUSH);
+        item.setText(text);
+        item.setEnabled(false);
+    }
+
+    private void command(WindowText text, Runnable action) {
+        MenuItem item = new MenuItem(iconMenu, SWT.PUSH);
+        item.setText(text(text, NAME));
+        item.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> later(action))); // once the menu is closed
+    }
+
+    /** Opens the window again if the icon stands for it. @param place where on the page, such as {@code #settings} */
+    private void comeBack(String place) {
+        if (icon == null || shell.isDisposed()) {
+            return;
+        }
+        removeIcon();
+        inBackground = false;
+        browser.setUrl(page.resolve("/" + place).toString()); // the web view is still signed in
+        shell.setVisible(true);
+        shell.forceActive();
+    }
+
+    private void removeIcon() {
+        if (icon != null) {
+            icon.dispose();
+            icon = null;
+        }
+    }
+
+    /** The app's icon in the size for the menu bar or the taskbar, on a screen with that scale in percent. */
+    private static ImageData iconFor(int zoom) {
+        int size = (MACOS ? 18 : 16) * zoom / 100;
+        return Arrays.stream(iconSizes("/ui/icon.ico")).min(Comparator.comparingInt(data -> Math.abs(data.width - size)))
+            .orElseThrow().scaledTo(size, size);
+    }
+
     // ─── Size and place ──────────────────────────────────────────────────────────
 
     /** Follows the window, because one that fills the screen does not tell where it was before. */
     private void rememberPlace() {
-        if (shell.isDisposed() || shell.getMinimized() || shell.getFullScreen()) {
+        if (shell.isDisposed() || icon != null || shell.getMinimized() || shell.getFullScreen()) {
             return;
         }
         if (!MACOS && shell.getMaximized()) { // on the Mac that is just one more size, which the green button toggles
@@ -410,7 +604,13 @@ final class SwtWindow implements AppWindow {
             switch (item.getID()) {
                 case SWT.ID_ABOUT -> item.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> about()));
                 case SWT.ID_PREFERENCES -> item.addSelectionListener(SelectionListener.widgetSelectedAdapter(
-                    e -> browser.execute("location.hash = 'settings'")));
+                    e -> {
+                        if (icon == null) {
+                            browser.execute("location.hash = 'settings'");
+                        } else {
+                            comeBack("#settings");
+                        }
+                    }));
                 default -> { }
             }
         }
@@ -455,10 +655,14 @@ final class SwtWindow implements AppWindow {
 
     private void setIcons() {
         String file = LINUX ? "/ui/icon.png" : "/ui/icon.ico"; // GTK reads no .ico with PNG pictures before Ubuntu 26.04
+        Image[] sizes = Arrays.stream(iconSizes(file)).map(data -> new Image(display, data)).toArray(Image[]::new);
+        shell.setImages(sizes);
+        shell.addDisposeListener(e -> Arrays.stream(sizes).forEach(Image::dispose));
+    }
+
+    private static ImageData[] iconSizes(String file) {
         try (InputStream in = SwtWindow.class.getResourceAsStream(file)) {
-            Image[] sizes = Arrays.stream(new ImageLoader().load(in)).map(data -> new Image(display, data)).toArray(Image[]::new);
-            shell.setImages(sizes);
-            shell.addDisposeListener(e -> Arrays.stream(sizes).forEach(Image::dispose));
+            return new ImageLoader().load(in);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -472,7 +676,7 @@ final class SwtWindow implements AppWindow {
 
     /** @return whether a link leads to the app's own server; the window shows nothing else */
     static boolean belongsToApp(URI page, String location) {
-        if (location.equals("about:blank")) {
+        if (location.equals(EMPTY_PAGE)) {
             return true;
         }
         try {

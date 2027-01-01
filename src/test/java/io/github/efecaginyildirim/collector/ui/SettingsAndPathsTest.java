@@ -61,6 +61,7 @@ class SettingsAndPathsTest {
         assertEquals("Europe/Paris", s.get("schedule.zone"));
         assertEquals("false", s.get("schedule.enabled"));
         assertEquals("false", s.get("updates.enabled"), "the user has to agree first");
+        assertEquals("false", s.get("ui.background"), "closing the window ends the app");
         assertTrue(SettingsStore.validate(s).isEmpty(), "defaults are valid");
     }
 
@@ -176,6 +177,7 @@ class SettingsAndPathsTest {
         "demo.seed,           lucky,   demo.seed must be an integer",
         "schedule.enabled,    maybe,   schedule.enabled must be true or false",
         "updates.enabled,     maybe,   updates.enabled must be true or false",
+        "ui.background,       maybe,   ui.background must be true or false",
         "schedule.daily-time, 25:00,   schedule.daily-time must look like 09:00",
         "ui.language,         de,      ui.language must be 'en' or 'fr'",
         "ui.colors,           pink,    'ui.colors must be ''system'', ''light'' or ''dark'''"})

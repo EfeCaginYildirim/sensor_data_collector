@@ -64,9 +64,12 @@ public final class SettingsStore {
     /** Whether the app may look for new versions. */
     static final String UPDATES = "updates.enabled";
 
+    /** Whether the daily collection goes on after the window is closed. */
+    static final String BACKGROUND = "ui.background";
+
     /** Every key the store accepts, in display order. */
     public static final List<String> KEYS = List.of(
-        "ui.mode", "ui.language", "ui.colors", PASSWORD_ENTRY,
+        "ui.mode", "ui.language", "ui.colors", BACKGROUND, PASSWORD_ENTRY,
         "demo.monitors", "demo.history-days", "demo.seed", "demo.reference-time",
         "api.base-url", "api.username", "api.password", "api.max-concurrent-requests",
         "collection.plant-id", "collection.monitor-ids", "collection.initial-start-date",
@@ -412,7 +415,7 @@ public final class SettingsStore {
         } catch (NumberFormatException e) {
             problems.add("demo.seed must be an integer");
         }
-        for (String key : List.of("schedule.enabled", UPDATES)) {
+        for (String key : List.of("schedule.enabled", UPDATES, BACKGROUND)) {
             if (!List.of("true", "false").contains(s.getOrDefault(key, ""))) {
                 problems.add(key + " must be true or false");
             }
@@ -468,6 +471,7 @@ public final class SettingsStore {
         d.put("collection.chunk", "P30D");
         d.put("schedule.enabled", "false");
         d.put(UPDATES, "false");
+        d.put(BACKGROUND, "false");
         d.put("schedule.daily-time", "09:00");
         d.put("schedule.zone", defaultZone.getId());
         return d;

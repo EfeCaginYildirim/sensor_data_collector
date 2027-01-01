@@ -284,6 +284,10 @@
             <fieldset>
               <legend data-i18n="settings.schedule">Daily collection</legend>
               <label class="check"><input name="schedule.enabled" type="checkbox"> <span data-i18n="settings.daily">Collect every day while the app is open</span></label>
+              <div id="background" hidden>
+                <label class="check"><input name="ui.background" type="checkbox" aria-describedby="background-text"> <span data-i18n="settings.background">Also after the window is closed</span></label>
+                <p class="meta" id="background-text" data-i18n="settings.backgroundText">Closing the window then leaves an icon in the menu bar or near the clock, which opens or quits the app. On Linux, the window is minimized instead.</p>
+              </div>
               <div class="sixths">
                 <label><span data-i18n="settings.time">Time</span> <input name="schedule.daily-time" type="time" placeholder="HH:MM" data-i18n-placeholder="field.time" required></label>
                 <label class="wide"><span data-i18n="settings.zone">Time zone</span> <select name="schedule.zone" required></select></label>

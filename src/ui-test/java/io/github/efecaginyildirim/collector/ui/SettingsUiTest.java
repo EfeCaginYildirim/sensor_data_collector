@@ -50,6 +50,13 @@ class SettingsUiTest extends AbstractUiTest {
     }
 
     @Test
+    void aBrowserHasNoWindowThatTheAppCouldGoOnWithout() {
+        open("Settings");
+        assertThat(field("Collect every day while the app is open")).isVisible();
+        assertThat(page.getByText("Also after the window is closed")).isHidden();
+    }
+
+    @Test
     void theVendorsPasswordIsKeptButNeverShown() throws Exception {
         try (FakeMonitoringServer vendor = vendor(11, 12)) {
             open("Settings");
