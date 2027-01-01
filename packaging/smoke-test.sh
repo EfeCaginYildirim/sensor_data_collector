@@ -98,8 +98,10 @@ case "$(uname -s)" in
           [DllImport(\"user32.dll\")] public static extern IntPtr GetForegroundWindow();
           [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);'
         \$app = Get-Process -Id (Get-NetTCPConnection -State Listen -LocalPort $port).OwningProcess
-        \$window = [Windows.Automation.AutomationElement]::FromHandle(\$app.MainWindowHandle).GetCurrentPattern(
-          [Windows.Automation.WindowPattern]::Pattern)
+        if (\$app.MainWindowHandle -ne 0) { # there is none while the app is in the background
+          \$window = [Windows.Automation.AutomationElement]::FromHandle(\$app.MainWindowHandle).GetCurrentPattern(
+            [Windows.Automation.WindowPattern]::Pattern)
+        }
         $1" | tr -d '\r'
     }
     stop_app() { app '$app.Kill()'; }
